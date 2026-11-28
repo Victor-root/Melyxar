@@ -1138,14 +1138,11 @@ function EpisodeLine({ child }: { child: Child }) {
 
   return (
     <li className="episode-line">
-      <Card card={card} shape="lying" named={false} cornered={false} />
+      <Card card={card} shape="lying" named={false} />
       <div className="episode-line-words">
-        <div className="episode-line-head">
-          <Link className="episode-line-name" to={`/work/${card.id}`}>
-            {nameOfChild(child, t)}
-          </Link>
-          {card.watched_marks && <SeenButton card={card} small />}
-        </div>
+        <Link className="episode-line-name" to={`/work/${card.id}`}>
+          {nameOfChild(child, t)}
+        </Link>
         <p className="work-facts">
           {card.rating !== null && (
             <span className="work-rating">
