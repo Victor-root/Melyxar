@@ -1,4 +1,5 @@
-//! Finding the opening and closing titles of a season by listening to it.
+//! Finding the opening and closing titles of a season by listening to it and
+//! looking at it.
 //!
 //! Most files say nothing about where their opening titles are. Measured on a
 //! real collection before any of this was written: of fifty episodes taken at
@@ -17,6 +18,13 @@
 //! written down is still per file, and a file nobody has listened to holds its
 //! whole season waiting, which is what puts a season back in the queue the day
 //! an episode is added to it.
+//!
+//! The same two ends are looked at as well as listened to, and the season is
+//! asked the same question of its pictures. Closing titles often keep their
+//! cards and change their music, which only the pictures can see; an opening
+//! often begins on a silent card, which only they see too. Each is judged on
+//! its own, by the same rules, and the two answers are only then put
+//! together (see `together`).
 //!
 //! What it will never find is the reminder of last week. What sits before the
 //! opening is sometimes that reminder and sometimes a real scene of the
@@ -43,7 +51,9 @@ use melyxar_core::time::Millis;
 use melyxar_database::openings::{EpisodeToListenTo, SeasonToListenTo};
 use melyxar_ffmpeg::AskedToStop;
 use melyxar_jobs::JobHandle;
-use melyxar_sound::{what_they_have_in_common, Listened};
+use melyxar_ffmpeg::Card;
+use melyxar_sight::Seen;
+use melyxar_sound::Listened;
 
 use crate::{AppState, Result};
 
@@ -425,11 +435,24 @@ async fn listen_to_one_season(
         "listening to this season"
     );
 
+    // The card that converts films reads the pictures of the ones whose codec
+    // it reads; the processor reads the rest.
+    let card = crate::cards::in_use(state).await?;
+    let cards: Vec<Option<Card>> = tracks
+        .iter()
+        .map(|of_this_file| {
+            card.clone()
+                .filter(|card| the_picture_codec(of_this_file).is_some_and(|codec| card.reads(codec)))
+        })
+        .collect();
+
     let asked_to_stop = AskedToStop::when(handle.cancelled_when());
-    let wanted: Vec<(EpisodeToListenTo, Option<i32>)> = episodes
+    let wanted: Vec<(EpisodeToListenTo, Option<i32>, Option<Card>)> = episodes
         .iter()
         .cloned()
         .zip(chosen.iter().copied())
+        .zip(cards)
+        .map(|((episode, track), card)| (episode, track, card))
         .collect();
     let owned_tools = tools.clone();
     // A season alone is counted by its episodes, the last tenth being left for
@@ -440,13 +463,14 @@ async fn listen_to_one_season(
     let read = melyxar_jobs::for_each_bounded(
         wanted,
         state.config().limits.concurrent_probes,
-        move |(episode, track)| {
+        move |(episode, track, card)| {
             let tools = owned_tools.clone();
             let asked_to_stop = asked_to_stop.clone();
             let handle = owned_handle.clone();
             let heard_so_far = heard_so_far.clone();
             async move {
-                let how = listen_to_one_file(&tools, &episode, track, asked_to_stop).await;
+                let how =
+                    listen_to_one_file(&tools, &episode, track, card.as_ref(), asked_to_stop).await;
                 let heard = heard_so_far.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                 handle.element_at(0.9 * heard as f64 / to_hear as f64);
                 how
@@ -609,6 +633,21 @@ fn say_what_was_found(one: &Found, kept: &[MediaSegment]) {
         );
     }
 
+    // What each of the two came to, before they were put together.
+    for (kind, heard, seen) in &one.by_each {
+        let ends_of = |what: &WhatWasShared| {
+            what.stretch()
+                .map(|stretch| (stretch.start.as_seconds_f64(), stretch.end.as_seconds_f64()))
+        };
+        tracing::debug!(
+            file = one.file_name,
+            what = kind.as_str(),
+            heard = ?ends_of(heard),
+            seen = ?ends_of(seen),
+            "what the sound and the pictures each found here"
+        );
+    }
+
     for (kind, what) in &one.ends {
         if let WhatWasShared::LikeTheRest(stretch) = what {
             tracing::debug!(
@@ -716,7 +755,7 @@ enum HowItWent {
     Stopped,
 }
 
-/// One episode file, listened to at both of its ends.
+/// One episode file, listened to and looked at, at both of its ends.
 struct ListenedTo {
     work_id: WorkId,
     source_id: MediaSourceId,
@@ -725,6 +764,11 @@ struct ListenedTo {
     beginning: Listened,
     /// What its last minutes sound like, and where they begin in the episode.
     ending: Option<(Millis, Listened)>,
+    /// What the same first and last minutes look like, read from the same
+    /// moments. Nothing when the picture would not come back: the sound alone
+    /// then decides, as it did before the pictures were looked at.
+    seen_beginning: Option<Seen>,
+    seen_ending: Option<Seen>,
 }
 
 /// Reads the two ends of one episode and writes them down.
@@ -732,6 +776,7 @@ async fn listen_to_one_file(
     tools: &melyxar_ffmpeg::ToolPaths,
     episode: &EpisodeToListenTo,
     track: Option<i32>,
+    card: Option<&Card>,
     asked_to_stop: AskedToStop,
 ) -> HowItWent {
     let file = name_of_file(&episode.path).to_string();
@@ -743,13 +788,13 @@ async fn listen_to_one_file(
         return HowItWent::NothingToHear(episode.source_id);
     };
 
-    let (beginning, ending) = the_two_ends_of(episode.duration);
+    let (beginning_length, ending) = the_two_ends_of(episode.duration);
     let beginning = match samples(
         tools,
         &episode.path,
         track,
         Millis::ZERO,
-        beginning,
+        beginning_length,
         &asked_to_stop,
     )
     .await
@@ -782,14 +827,34 @@ async fn listen_to_one_file(
         }
     }
 
+    // The same stretches looked at, right after they were listened to: the
+    // disk has just read them, so only the decoding is paid for here.
+    let Some(seen_beginning) =
+        pictures(tools, &episode.path, Millis::ZERO, beginning_length, card, &asked_to_stop).await
+    else {
+        return HowItWent::Stopped;
+    };
+    let seen_ending = match heard_at_the_end.as_ref().zip(ending) {
+        Some((_, (at, how_long))) => {
+            let Some(seen) = pictures(tools, &episode.path, at, how_long, card, &asked_to_stop).await
+            else {
+                return HowItWent::Stopped;
+            };
+            seen
+        }
+        None => None,
+    };
+
     let describing = tokio::task::spawn_blocking(move || {
         (
             Listened::of(&beginning),
             heard_at_the_end.map(|(at, samples)| (at, Listened::of(&samples))),
+            seen_beginning.map(|grey| Seen::of(&grey)).filter(|seen| !seen.is_empty()),
+            seen_ending.map(|grey| Seen::of(&grey)).filter(|seen| !seen.is_empty()),
         )
     })
     .await;
-    let Ok((beginning, ending)) = describing else {
+    let Ok((beginning, ending, seen_beginning, seen_ending)) = describing else {
         tracing::warn!(file, "the sound of this episode could not be written down");
         return HowItWent::NothingToHear(episode.source_id);
     };
@@ -808,6 +873,8 @@ async fn listen_to_one_file(
         file_name: file,
         beginning,
         ending,
+        seen_beginning,
+        seen_ending,
     })
 }
 
@@ -882,6 +949,58 @@ async fn samples(
     }
 }
 
+/// Reads a stretch of the picture, small, on `card` when it reads the film.
+///
+/// Answers nothing at all when somebody stopped the run, and nothing inside
+/// when the picture would not come back: the sound alone then decides about
+/// this episode, as it always did. A card that refuses the film is not the
+/// film refusing, so the processor is asked once more before giving up.
+async fn pictures(
+    tools: &melyxar_ffmpeg::ToolPaths,
+    path: &Path,
+    from: Millis,
+    how_long: Millis,
+    card: Option<&Card>,
+    asked_to_stop: &AskedToStop,
+) -> Option<Option<Vec<u8>>> {
+    let read = |card| {
+        melyxar_ffmpeg::small_pictures::small_pictures_of(
+            tools,
+            path,
+            from,
+            how_long,
+            card,
+            asked_to_stop.clone(),
+        )
+    };
+    let mut answer = read(card).await;
+    if card.is_some()
+        && let Err(error) = &answer
+        && !matches!(error, melyxar_ffmpeg::FfmpegError::GivenUp)
+    {
+        tracing::debug!(
+            file = %name_of_file(path),
+            %error,
+            "the card would not read this stretch of the picture, so the processor does"
+        );
+        answer = read(None).await;
+    }
+    match answer {
+        Ok(grey) if !grey.is_empty() => Some(Some(grey)),
+        Ok(_) => Some(None),
+        Err(melyxar_ffmpeg::FfmpegError::GivenUp) => None,
+        Err(error) => {
+            tracing::debug!(
+                file = %name_of_file(path),
+                %error,
+                "the tool would not give up this stretch of the picture, so the sound \
+                 alone decides about it"
+            );
+            Some(None)
+        }
+    }
+}
+
 /// Which stretch of an episode is its beginning, and which its end.
 ///
 /// Never more than half the episode each, so that the two never meet in the
@@ -902,6 +1021,14 @@ fn the_two_ends_of(duration: Option<Millis>) -> (Millis, Option<(Millis, Millis)
         beginning,
         Some((Millis::new(duration.get() - ending.get()), ending)),
     )
+}
+
+/// The codec of a file's picture, which says whether the card can read it.
+fn the_picture_codec(tracks: &[Track]) -> Option<&str> {
+    tracks.iter().find_map(|track| match &track.kind {
+        TrackKind::Video(details) => Some(details.codec.as_str()),
+        _ => None,
+    })
 }
 
 /// Which sound track of each file is the one to listen to.
@@ -1124,6 +1251,10 @@ struct Found {
     /// What came of each end, so that an episode with no button can say which
     /// of the four kinds of nothing it came away with.
     ends: Vec<(SegmentKind, WhatWasShared)>,
+    /// What the sound and the pictures each came to at each end, before they
+    /// were put together: what tells, in the journal, which of the two a
+    /// button owes its edges to.
+    by_each: Vec<(SegmentKind, WhatWasShared, WhatWasShared)>,
     /// At each end, what every pair this episode was one of heard in it, and
     /// the other episode of the pair: what an episode with no button was
     /// refused on, written down so that it can be told apart from an opening
@@ -1165,26 +1296,44 @@ fn what_a_season_shares(episodes: &[ListenedTo]) -> Vec<Found> {
         .count();
     let enough = if distinct > 2 { 2 } else { 1 };
 
-    let beginnings: Vec<Option<&Listened>> = episodes
-        .iter()
-        .map(|episode| Some(&episode.beginning))
-        .collect();
-    let (opening, opening_pairs) = what_they_share(
-        &beginnings,
-        &vec![Millis::ZERO; episodes.len()],
-        &works,
-        enough,
-    );
-
-    let endings: Vec<Option<&Listened>> = episodes
-        .iter()
-        .map(|episode| episode.ending.as_ref().map(|(_, heard)| heard))
-        .collect();
+    let heard_in_common = |first: &Listened, second: &Listened| {
+        melyxar_sound::what_they_have_in_common(first, second)
+            .map(|shared| (shared.in_the_first(), shared.in_the_second()))
+    };
+    let seen_in_common = |first: &Seen, second: &Seen| {
+        melyxar_sight::what_they_have_in_common(first, second)
+            .map(|shared| (shared.in_the_first(), shared.in_the_second()))
+    };
+    let from_the_start = vec![Millis::ZERO; episodes.len()];
     let where_endings_begin: Vec<Millis> = episodes
         .iter()
         .map(|episode| episode.ending.as_ref().map_or(Millis::ZERO, |(at, _)| *at))
         .collect();
-    let (closing, closing_pairs) = what_they_share(&endings, &where_endings_begin, &works, enough);
+
+    let beginnings: Vec<Option<&Listened>> = episodes
+        .iter()
+        .map(|episode| Some(&episode.beginning))
+        .collect();
+    let (opening, opening_pairs) =
+        what_they_share(&beginnings, &from_the_start, &works, enough, heard_in_common);
+    let endings: Vec<Option<&Listened>> = episodes
+        .iter()
+        .map(|episode| episode.ending.as_ref().map(|(_, heard)| heard))
+        .collect();
+    let (closing, closing_pairs) =
+        what_they_share(&endings, &where_endings_begin, &works, enough, heard_in_common);
+
+    // The same two ends, looked at. Each judged on its own by the very same
+    // rules, and only then put together, so that neither can lend the other
+    // a second opinion it does not have.
+    let seen_beginnings: Vec<Option<&Seen>> =
+        episodes.iter().map(|episode| episode.seen_beginning.as_ref()).collect();
+    let (seen_opening, _) =
+        what_they_share(&seen_beginnings, &from_the_start, &works, enough, seen_in_common);
+    let seen_endings: Vec<Option<&Seen>> =
+        episodes.iter().map(|episode| episode.seen_ending.as_ref()).collect();
+    let (seen_closing, _) =
+        what_they_share(&seen_endings, &where_endings_begin, &works, enough, seen_in_common);
     let named = |pairs: &[(usize, Stretch)]| -> Vec<HeardInAPair> {
         pairs
             .iter()
@@ -1199,10 +1348,14 @@ fn what_a_season_shares(episodes: &[ListenedTo]) -> Vec<Found> {
         .iter()
         .enumerate()
         .map(|(at, episode)| {
-            let ends = vec![
-                (SegmentKind::Intro, opening[at]),
-                (SegmentKind::Outro, closing[at]),
+            let by_each = vec![
+                (SegmentKind::Intro, opening[at], seen_opening[at]),
+                (SegmentKind::Outro, closing[at], seen_closing[at]),
             ];
+            let ends = by_each
+                .iter()
+                .map(|(kind, heard, seen)| (*kind, together(*kind, *heard, *seen)))
+                .collect::<Vec<_>>();
             let segments = ends
                 .iter()
                 .filter_map(|(kind, what)| {
@@ -1219,6 +1372,7 @@ fn what_a_season_shares(episodes: &[ListenedTo]) -> Vec<Found> {
                 file_name: episode.file_name.clone(),
                 segments,
                 ends,
+                by_each,
                 heard_in_pairs: vec![
                     (SegmentKind::Intro, named(&opening_pairs[at])),
                     (SegmentKind::Outro, named(&closing_pairs[at])),
@@ -1230,11 +1384,15 @@ fn what_a_season_shares(episodes: &[ListenedTo]) -> Vec<Found> {
 
 /// What each of a season's files shares with its neighbours, at one end, and
 /// every stretch a pair proposed in it, with the other file of the pair.
-fn what_they_share(
-    heard: &[Option<&Listened>],
+///
+/// Whatever the ends were read as, sound or pictures: `in_common` says where
+/// the longest thing two of them share sits in each.
+fn what_they_share<T>(
+    heard: &[Option<&T>],
     where_each_begins: &[Millis],
     works: &[WorkId],
     enough: usize,
+    in_common: impl Fn(&T, &T) -> Option<(Stretch, Stretch)>,
 ) -> (Vec<WhatWasShared>, Vec<Vec<(usize, Stretch)>>) {
     let mut proposed: Vec<Vec<(usize, Stretch)>> = vec![Vec::new(); heard.len()];
     let mut refused: Vec<Vec<Stretch>> = vec![Vec::new(); heard.len()];
@@ -1253,20 +1411,20 @@ fn what_they_share(
             let (Some(first), Some(second)) = (heard[one], heard[other]) else {
                 continue;
             };
-            let Some(shared) = what_they_have_in_common(first, second) else {
+            let Some((in_the_first, in_the_second)) = in_common(first, second) else {
                 continue;
             };
             // A stretch no button could sit on is still worth remembering:
             // it is the difference between a three second title card and a
             // season that shares nothing at all, and only the journal can
             // tell those two apart afterwards.
-            if !worth_a_button(shared.length()) {
-                refused[one].push(moved(shared.in_the_first(), where_each_begins[one]));
-                refused[other].push(moved(shared.in_the_second(), where_each_begins[other]));
+            if !worth_a_button(in_the_first.length()) {
+                refused[one].push(moved(in_the_first, where_each_begins[one]));
+                refused[other].push(moved(in_the_second, where_each_begins[other]));
                 continue;
             }
-            proposed[one].push((other, moved(shared.in_the_first(), where_each_begins[one])));
-            proposed[other].push((one, moved(shared.in_the_second(), where_each_begins[other])));
+            proposed[one].push((other, moved(in_the_first, where_each_begins[one])));
+            proposed[other].push((one, moved(in_the_second, where_each_begins[other])));
         }
     }
 
@@ -1299,6 +1457,77 @@ fn what_they_share(
         taken_on_the_season(shared, &proposed, where_each_begins),
         proposed,
     )
+}
+
+/// How much earlier than the sound the pictures may begin an opening.
+///
+/// The card that warns about what follows, before the song: silent, so the
+/// sound begins seven seconds after it, measured on three seasons of a
+/// cartoon, and the pictures see it. Further than this, what the pictures
+/// share is something else that only looks alike: a presentation filmed on
+/// the same sofa before every episode made them begin eight seconds and more
+/// too early.
+const SEEN_BEFORE_THE_SOUND_AT_MOST: Millis = Millis::new(10_000);
+
+/// How long an opening the pictures alone found must run to be believed.
+///
+/// A card of a few seconds shared by every episode, the warning before the
+/// titles, is not the titles, and the pictures have no music to say so.
+const SEEN_ALONE_AT_LEAST: Millis = Millis::new(15_000);
+
+/// How far apart what the sound and the pictures found may lie and still be
+/// one stretch: the moment of black between the card and the song, two and a
+/// half seconds on a cartoon's Halloween episode.
+const NEXT_TO_EACH_OTHER: Millis = Millis::new(3_000);
+
+/// What one end of one episode comes to, the sound and the pictures put
+/// together.
+///
+/// At the end, the stretch both cover between them: the sound hears where
+/// the closing titles begin and loses them when the music changes, the
+/// pictures hold on through the cards to the very end. Measured on three
+/// seasons of a cartoon against their chapters, the sound found the closing
+/// titles of no episode of one season and cut the others short by ten
+/// seconds and more; the pictures found 47 episodes of 48. When they do not
+/// meet, the pictures are taken, being the surer of the two there.
+///
+/// At the beginning, the sound stays the measure, the pictures only reaching
+/// it back over the silent card before the song (see
+/// [`SEEN_BEFORE_THE_SOUND_AT_MOST`]), and taken on their own only for a
+/// stretch long enough to be titles rather than a card.
+fn together(kind: SegmentKind, heard: WhatWasShared, seen: WhatWasShared) -> WhatWasShared {
+    let at_the_end = kind == SegmentKind::Outro;
+    match (heard.stretch(), seen.stretch()) {
+        (Some(by_ear), Some(by_eye)) if next_to_each_other(by_ear, by_eye) => {
+            let earlier = Millis::new(by_ear.start.get().min(by_eye.start.get()));
+            let start = if at_the_end
+                || by_ear.start.saturating_sub(by_eye.start) <= SEEN_BEFORE_THE_SOUND_AT_MOST
+            {
+                earlier
+            } else {
+                by_ear.start
+            };
+            let both = Stretch {
+                start,
+                end: Millis::new(by_ear.end.get().max(by_eye.end.get())),
+            };
+            if worth_a_button(both.length()) {
+                WhatWasShared::AStretch(both)
+            } else {
+                heard
+            }
+        }
+        (Some(_), Some(_)) if at_the_end => seen,
+        (Some(_), _) => heard,
+        (None, Some(by_eye)) if at_the_end || by_eye.length() >= SEEN_ALONE_AT_LEAST => seen,
+        (None, _) => heard,
+    }
+}
+
+/// Whether two stretches overlap or lie close enough to be one.
+fn next_to_each_other(one: Stretch, other: Stretch) -> bool {
+    let gap = one.start.get().max(other.start.get()) - one.end.get().min(other.end.get());
+    gap <= NEXT_TO_EACH_OTHER.get()
 }
 
 /// Gives a button to the episodes only one pair heard something in, where
@@ -1786,7 +2015,111 @@ mod tests {
             file_name: format!("Distant.Signal.S01E{seed:02}.mkv"),
             beginning: Listened::of(&sound),
             ending: None,
+            seen_beginning: None,
+            seen_ending: None,
         }
+    }
+
+    /// Made up pictures, two a second, each its own pattern of blocks, as the
+    /// tool hands them over.
+    fn made_up_pictures(seconds: u32, seed: u64) -> Vec<u8> {
+        let mut state = seed.wrapping_mul(2_862_933_555_777_941_757).wrapping_add(3_037_000_493);
+        let side = melyxar_sight::SIDE;
+        let mut grey = Vec::new();
+        for _ in 0..seconds * melyxar_sight::PICTURES_A_SECOND {
+            let shades: Vec<u8> = (0..64)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1_442_695_040_888_963_407);
+                    ((state >> 33) % 256) as u8
+                })
+                .collect();
+            grey.extend((0..side * side).map(|at| shades[(at / side / 4) * 8 + (at % side) / 4]));
+        }
+        grey
+    }
+
+    /// One made up episode whose last minutes sound like nothing any other
+    /// does, and show the season's closing `cards` after `before` seconds of
+    /// pictures of its own.
+    fn an_episode_ending_on_cards(seed: u32, before: u32, cards: &[u8]) -> ListenedTo {
+        let mut episode = an_episode(WorkId::new(), 2.0, &a_tune(14.0, 7), seed);
+        let mut seen = made_up_pictures(before, u64::from(seed));
+        seen.extend_from_slice(cards);
+        seen.extend(made_up_pictures(3, u64::from(seed) + 1_000));
+        episode.ending = Some((Millis::new(1_200_000), Listened::of(&a_tune(60.0, seed.wrapping_add(900)))));
+        episode.seen_ending = Some(Seen::of(&seen));
+        episode
+    }
+
+    #[test]
+    fn closing_titles_only_the_pictures_share_get_their_button() {
+        let cards = made_up_pictures(25, 42);
+        let episodes: Vec<ListenedTo> = [(11u32, 30u32), (22, 41), (33, 35), (44, 50)]
+            .into_iter()
+            .map(|(seed, before)| an_episode_ending_on_cards(seed, before, &cards))
+            .collect();
+
+        let found = what_a_season_shares(&episodes);
+        for (one, before) in found.iter().zip([30.0f64, 41.0, 35.0, 50.0]) {
+            let closing = one
+                .segments
+                .iter()
+                .find(|segment| segment.kind == SegmentKind::Outro)
+                .unwrap_or_else(|| panic!("{one:?} has its closing titles"));
+            assert!(
+                (closing.start.as_seconds_f64() - (1_200.0 + before)).abs() < 1.0,
+                "where the cards begin: {closing:?}"
+            );
+            assert!(
+                (closing.end.saturating_sub(closing.start).as_seconds_f64() - 25.0).abs() < 1.0,
+                "for as long as they run: {closing:?}"
+            );
+        }
+    }
+
+    fn a_stretch(from: f64, to: f64) -> WhatWasShared {
+        WhatWasShared::AStretch(Stretch {
+            start: Millis::new((from * 1_000.0) as i64),
+            end: Millis::new((to * 1_000.0) as i64),
+        })
+    }
+
+    fn edges(what: WhatWasShared) -> Option<(f64, f64)> {
+        what.stretch()
+            .map(|stretch| (stretch.start.as_seconds_f64(), stretch.end.as_seconds_f64()))
+    }
+
+    #[test]
+    fn at_the_end_the_sound_says_where_the_titles_begin_and_the_pictures_where_they_end() {
+        // As measured: the sound hears the titles begin and loses them when
+        // the music changes, the pictures hold on to the last card.
+        let outro = |heard, seen| edges(together(SegmentKind::Outro, heard, seen));
+        assert_eq!(outro(a_stretch(1382.6, 1395.5), a_stretch(1383.5, 1406.5)), Some((1382.6, 1406.5)));
+        assert_eq!(outro(a_stretch(1418.1, 1426.1), a_stretch(1404.2, 1426.2)), Some((1404.2, 1426.2)));
+        assert_eq!(outro(WhatWasShared::Nothing, a_stretch(1313.0, 1324.0)), Some((1313.0, 1324.0)));
+        assert_eq!(outro(a_stretch(1300.0, 1310.0), WhatWasShared::Nothing), Some((1300.0, 1310.0)));
+        // Far apart, the pictures are the surer of the two at an end.
+        assert_eq!(outro(a_stretch(1200.0, 1210.0), a_stretch(1300.0, 1320.0)), Some((1300.0, 1320.0)));
+        assert_eq!(outro(WhatWasShared::Nothing, WhatWasShared::Nothing), None);
+    }
+
+    #[test]
+    fn at_the_beginning_the_pictures_only_reach_the_sound_back_over_the_silent_card() {
+        let intro = |heard, seen| edges(together(SegmentKind::Intro, heard, seen));
+        // The warning card before the song, seen and not heard.
+        assert_eq!(intro(a_stretch(7.2, 33.5), a_stretch(1.0, 34.0)), Some((1.0, 34.0)));
+        // A black moment between the card and the song.
+        assert_eq!(intro(a_stretch(9.5, 33.2), a_stretch(1.0, 7.0)), Some((1.0, 33.2)));
+        // A presentation filmed on the same sofa every week, which only looks
+        // alike: the sound keeps the start.
+        assert_eq!(intro(a_stretch(100.6, 126.9), a_stretch(86.2, 115.8)), Some((100.6, 126.9)));
+        // Alone, the pictures need titles rather than a card.
+        assert_eq!(intro(WhatWasShared::Nothing, a_stretch(1.0, 7.0)), None);
+        assert_eq!(intro(WhatWasShared::Nothing, a_stretch(1.0, 34.0)), Some((1.0, 34.0)));
+        // Far apart at the beginning, the sound stays the measure.
+        assert_eq!(intro(a_stretch(100.0, 126.0), a_stretch(10.0, 40.0)), Some((100.0, 126.0)));
     }
 
     fn opening_of(found: &Found) -> Option<&MediaSegment> {

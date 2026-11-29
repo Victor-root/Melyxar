@@ -2130,6 +2130,7 @@ dependencies = [
  "melyxar-media-probe",
  "melyxar-metadata",
  "melyxar-playback",
+ "melyxar-sight",
  "melyxar-sound",
  "melyxar-streaming",
  "melyxar-system",

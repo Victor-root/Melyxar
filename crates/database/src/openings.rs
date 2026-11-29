@@ -1045,4 +1045,45 @@ mod tests {
             "so the season is waiting again rather than done and silent"
         );
     }
+
+    #[tokio::test]
+    async fn every_season_is_listened_to_again_and_keeps_its_buttons_meanwhile() {
+        let (database, library_id, root_id) = library().await;
+        let seasons = a_series_ready_to_be_listened_to(
+            &database,
+            library_id,
+            root_id,
+            "Distant Signal",
+            &[(1, &[1, 2])],
+        )
+        .await;
+        for file in files_of(&database, seasons[0]).await {
+            database
+                .store_openings(file, &[a_found_opening()])
+                .await
+                .expect("kept");
+        }
+        assert_eq!(
+            database.count_seasons_to_listen_to(library_id).await.expect("read"),
+            0
+        );
+
+        sqlx::query(include_str!("../migrations/0145_look_at_every_season_too.sql"))
+            .execute(database.writer())
+            .await
+            .expect("run");
+
+        assert_eq!(
+            database.count_seasons_to_listen_to(library_id).await.expect("read"),
+            1,
+            "waiting to be looked at as well"
+        );
+        for file in files_of(&database, seasons[0]).await {
+            assert_eq!(
+                database.segments_of_source(file).await.expect("read"),
+                vec![a_found_opening()],
+                "until it is read again, the button stays"
+            );
+        }
+    }
 }

@@ -62,7 +62,12 @@ fn a_tune(seconds: f32, seed: u32) -> Vec<i16> {
     samples
 }
 
-/// Writes one episode out as a real file: a picture, and the sound given.
+/// Writes one episode out as a real file: a picture of its own, and the sound
+/// given.
+///
+/// Its own picture, because the pictures are compared too: one picture shared
+/// by every episode from end to end would be one long title sequence, which
+/// is not the season these tests build.
 async fn an_episode(tool: &Path, folder: &Path, number: u32, sound: &[i16]) {
     let raw = folder.join(format!("{number}.raw"));
     std::fs::write(
@@ -86,7 +91,7 @@ async fn an_episode(tool: &Path, folder: &Path, number: u32, sound: &[i16]) {
         "-f",
         "lavfi",
         "-i",
-        &format!("testsrc2=size=128x72:rate=5:duration={seconds}"),
+        &format!("cellauto=seed={number}:size=128x72:rate=5,trim=duration={seconds}"),
     ]);
     making.args(["-f", "s16le", "-ar", &MADE_AT.to_string(), "-ac", "1", "-i"]);
     making.arg(&raw);

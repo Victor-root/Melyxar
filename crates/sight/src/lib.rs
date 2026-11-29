@@ -326,7 +326,10 @@ mod tests {
     }
 
     fn joined(parts: &[&[Vec<u8>]]) -> Vec<u8> {
-        parts.iter().flat_map(|part| part.iter().flatten().copied()).collect()
+        parts
+            .iter()
+            .flat_map(|part| part.iter().flatten().copied())
+            .collect()
     }
 
     fn black(how_many: usize) -> Vec<Vec<u8>> {
@@ -336,8 +339,16 @@ mod tests {
     #[test]
     fn titles_shared_at_different_places_are_found_where_each_has_them() {
         let titles = MadeUpFilm::new(7).pictures(60);
-        let first = joined(&[&MadeUpFilm::new(1).pictures(40), &titles, &MadeUpFilm::new(2).pictures(100)]);
-        let second = joined(&[&MadeUpFilm::new(3).pictures(90), &titles, &MadeUpFilm::new(4).pictures(30)]);
+        let first = joined(&[
+            &MadeUpFilm::new(1).pictures(40),
+            &titles,
+            &MadeUpFilm::new(2).pictures(100),
+        ]);
+        let second = joined(&[
+            &MadeUpFilm::new(3).pictures(90),
+            &titles,
+            &MadeUpFilm::new(4).pictures(30),
+        ]);
 
         let shared = what_they_have_in_common(&Seen::of(&first), &Seen::of(&second))
             .expect("the titles are shared");
@@ -357,19 +368,33 @@ mod tests {
             .map(|picture| {
                 picture
                     .iter()
-                    .map(|&value| (i32::from(value) + 10 + (noise.number() % 13) as i32 - 6).clamp(0, 255) as u8)
+                    .map(|&value| {
+                        (i32::from(value) + 10 + (noise.number() % 13) as i32 - 6).clamp(0, 255)
+                            as u8
+                    })
                     .collect()
             })
             .collect();
-        let shared = what_they_have_in_common(&Seen::of(&joined(&[&titles])), &Seen::of(&joined(&[&blurred])))
-            .expect("the same pictures");
+        let shared = what_they_have_in_common(
+            &Seen::of(&joined(&[&titles])),
+            &Seen::of(&joined(&[&blurred])),
+        )
+        .expect("the same pictures");
         assert_eq!(shared.length(), Millis::new(20_000));
     }
 
     #[test]
     fn a_black_screen_is_shared_by_everybody_and_is_never_a_likeness() {
-        let first = joined(&[&MadeUpFilm::new(1).pictures(20), &black(30), &MadeUpFilm::new(2).pictures(20)]);
-        let second = joined(&[&MadeUpFilm::new(3).pictures(20), &black(30), &MadeUpFilm::new(4).pictures(20)]);
+        let first = joined(&[
+            &MadeUpFilm::new(1).pictures(20),
+            &black(30),
+            &MadeUpFilm::new(2).pictures(20),
+        ]);
+        let second = joined(&[
+            &MadeUpFilm::new(3).pictures(20),
+            &black(30),
+            &MadeUpFilm::new(4).pictures(20),
+        ]);
         let shared = what_they_have_in_common(&Seen::of(&first), &Seen::of(&second));
         assert!(
             shared.is_none_or(|shared| shared.length() <= A_MOMENT),
@@ -393,16 +418,22 @@ mod tests {
         // One second that differs: still one stretch.
         other[10] = MadeUpFilm::new(11).picture();
         other[11] = MadeUpFilm::new(12).picture();
-        let shared = what_they_have_in_common(&Seen::of(&joined(&[&titles])), &Seen::of(&joined(&[&other])))
-            .expect("shared");
+        let shared = what_they_have_in_common(
+            &Seen::of(&joined(&[&titles])),
+            &Seen::of(&joined(&[&other])),
+        )
+        .expect("shared");
         assert_eq!(shared.length(), Millis::new(20_000));
 
         // Two seconds that differ: two stretches, the longer kept.
         for (at, picture) in other.iter_mut().enumerate().take(14).skip(10) {
             *picture = MadeUpFilm::new(20 + at as u64).picture();
         }
-        let shared = what_they_have_in_common(&Seen::of(&joined(&[&titles])), &Seen::of(&joined(&[&other])))
-            .expect("shared");
+        let shared = what_they_have_in_common(
+            &Seen::of(&joined(&[&titles])),
+            &Seen::of(&joined(&[&other])),
+        )
+        .expect("shared");
         assert_eq!(shared.in_the_first().start, Millis::new(7_000));
         assert_eq!(shared.length(), Millis::new(13_000));
     }

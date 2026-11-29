@@ -1,0 +1,15 @@
+-- Every season already listened to is put back in the queue, to be looked at
+-- as well.
+--
+-- The two ends of each episode are now read for their pictures too, and the
+-- closing titles that change their music every week are found by them: on
+-- three seasons of a cartoon, the sound had found the closing titles of no
+-- episode of one season, the pictures found nearly all of them. A row here
+-- means never reading that season again, so forgetting it is the only way
+-- the seasons already read get the pictures' answer.
+--
+-- What was found before stays until each file is read again, which replaces
+-- it: a library read over several nights keeps its buttons in the meantime
+-- rather than losing them all at once. What a person said themselves, and
+-- what a chapter names, are never this reading's to touch.
+DELETE FROM media_source_openings;

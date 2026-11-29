@@ -48,7 +48,11 @@ pub fn small_pictures_arguments(
         .map(OsString::from)
         .collect();
     if let Some(card) = card {
-        arguments.extend(card.opening_arguments(true, false).into_iter().map(OsString::from));
+        arguments.extend(
+            card.opening_arguments(true, false)
+                .into_iter()
+                .map(OsString::from),
+        );
     }
 
     // Two a second first, so that nothing is made smaller or brought down
@@ -157,14 +161,29 @@ mod tests {
             Millis::new(240_000),
             None,
         ));
-        let input = arguments.iter().position(|value| value == "-i").expect("an input");
-        let moved = arguments.iter().position(|value| value == "-ss").expect("moved");
-        assert!(moved < input, "the tool moves before it reads: {arguments:?}");
+        let input = arguments
+            .iter()
+            .position(|value| value == "-i")
+            .expect("an input");
+        let moved = arguments
+            .iter()
+            .position(|value| value == "-ss")
+            .expect("moved");
+        assert!(
+            moved < input,
+            "the tool moves before it reads: {arguments:?}"
+        );
         assert_eq!(after(&arguments, "-ss"), "2400.000");
         assert_eq!(after(&arguments, "-t"), "240.000");
         assert_eq!(after(&arguments, "-map"), "0:v:0");
-        assert_eq!(after(&arguments, "-vf"), "fps=2,scale=32:32:flags=area,format=gray");
-        assert!(!arguments.iter().any(|value| value == "-hwaccel"), "{arguments:?}");
+        assert_eq!(
+            after(&arguments, "-vf"),
+            "fps=2,scale=32:32:flags=area,format=gray"
+        );
+        assert!(
+            !arguments.iter().any(|value| value == "-hwaccel"),
+            "{arguments:?}"
+        );
     }
 
     #[test]
@@ -176,7 +195,10 @@ mod tests {
             Millis::new(240_000),
             Some(&card),
         ));
-        let input = arguments.iter().position(|value| value == "-i").expect("an input");
+        let input = arguments
+            .iter()
+            .position(|value| value == "-i")
+            .expect("an input");
         let read_on_the_card = arguments
             .iter()
             .position(|value| value == "-hwaccel")
@@ -195,7 +217,15 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let source = directory.path().join("film.mkv");
         let made = tokio::process::Command::new("ffmpeg")
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+            ])
             .arg("testsrc2=size=320x180:rate=24:duration=8")
             .args(["-c:v", "libx264", "-preset", "ultrafast"])
             .arg(&source)
@@ -215,7 +245,11 @@ mod tests {
         )
         .await
         .expect("the pictures are read");
-        assert_eq!(pictures.len(), 8 * SIDE * SIDE, "four seconds, two a second");
+        assert_eq!(
+            pictures.len(),
+            8 * SIDE * SIDE,
+            "four seconds, two a second"
+        );
 
         let past_the_end = small_pictures_of(
             &tools,

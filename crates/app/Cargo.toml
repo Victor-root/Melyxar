@@ -22,6 +22,7 @@ melyxar-import = { workspace = true }
 melyxar-translate = { workspace = true }
 melyxar-playback = { workspace = true }
 melyxar-sound = { workspace = true }
+melyxar-sight = { workspace = true }
 melyxar-streaming = { workspace = true }
 melyxar-system = { workspace = true }
 melyxar-tags = { workspace = true }
