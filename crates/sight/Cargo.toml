@@ -1,0 +1,11 @@
+[package]
+name = "melyxar-sight"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Writing small pictures down small enough to compare a stretch of film with another."
+
+[dependencies]
+melyxar-core = { workspace = true }

@@ -55,6 +55,7 @@ pub use spectrum::{
 };
 pub use wave::{WAVE_MOMENTS_A_SECOND, WaveReading};
 
+use melyxar_core::segments::Stretch;
 use melyxar_core::time::Millis;
 
 use crate::transform::{Complex, Transform};
@@ -224,19 +225,6 @@ impl Listened {
 
     pub fn is_empty(&self) -> bool {
         self.frames.is_empty()
-    }
-}
-
-/// Where in a stretch of sound something begins and ends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Stretch {
-    pub start: Millis,
-    pub end: Millis,
-}
-
-impl Stretch {
-    pub fn length(self) -> Millis {
-        self.end.saturating_sub(self.start)
     }
 }
 

@@ -9,6 +9,7 @@ members = [
     "crates/container",
     "crates/media_probe",
     "crates/sound",
+    "crates/sight",
     "crates/tags",
     "crates/translate",
     "crates/system",
@@ -39,6 +40,7 @@ melyxar-ffmpeg = { path = "crates/ffmpeg" }
 melyxar-container = { path = "crates/container" }
 melyxar-media-probe = { path = "crates/media_probe" }
 melyxar-sound = { path = "crates/sound" }
+melyxar-sight = { path = "crates/sight" }
 melyxar-tags = { path = "crates/tags" }
 melyxar-translate = { path = "crates/translate" }
 melyxar-system = { path = "crates/system" }

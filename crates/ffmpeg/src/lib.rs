@@ -23,6 +23,7 @@ pub mod images;
 pub mod listening;
 pub mod painting;
 pub mod probe;
+pub mod small_pictures;
 pub mod formats;
 pub mod process;
 mod reading;

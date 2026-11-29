@@ -2327,6 +2327,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "melyxar-sight"
+version = "0.1.0"
+dependencies = [
+ "melyxar-core",
+]
+
+[[package]]
 name = "melyxar-sound"
 version = "0.1.0"
 dependencies = [

@@ -17,6 +17,22 @@
 use crate::media::Chapter;
 use crate::time::Millis;
 
+/// Where something begins and ends, in a stretch of a film that was read.
+///
+/// What comparing two episodes answers with, by their sound or by their
+/// pictures alike: in what was read of each, not yet in the episode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stretch {
+    pub start: Millis,
+    pub end: Millis,
+}
+
+impl Stretch {
+    pub fn length(self) -> Millis {
+        self.end.saturating_sub(self.start)
+    }
+}
+
 /// What a stretch of a film is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SegmentKind {
