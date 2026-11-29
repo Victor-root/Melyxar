@@ -83,11 +83,19 @@ const BLACK: u8 = 30;
 
 /// How much of a picture has to be black for it to be words on black.
 ///
-/// Measured on three seasons of a cartoon: the closing titles written on
-/// black run from 0.89 to 0.97 of black pixels; the last shot of an episode
-/// closing in on a picture in the middle of a dark screen, which a lower line
-/// took for titles, ran to 0.85.
-const MOSTLY_BLACK: f32 = 0.88;
+/// Measured on pictures read the way the server reads them, on a cartoon's
+/// closing titles written on black: from 0.76 of black pixels to 0.97, a
+/// screen full of names being the least black of them.
+const MOSTLY_BLACK: f32 = 0.75;
+
+/// How bright the brightest of what is not black may be, on a scale of 255,
+/// for a picture to be words: the ninth tenth of its lit pixels.
+///
+/// Thin letters made tiny average into greys: 100 to 136 on the same
+/// closing titles. A real picture left in the middle of a dark screen keeps
+/// its light, 170 on the last shot of an episode closing in on one, which is
+/// otherwise as black as a screen of names.
+const WORDS_ARE_DIMMER_THAN: u8 = 150;
 
 /// One picture, written down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,11 +316,16 @@ fn written_down(pixels: &[u8]) -> Picture {
         .fold(0u64, |bits, (at, _)| bits | (1 << at));
 
     let worth_comparing = spread >= ALL_ONE_SHADE;
-    let black = pixels.iter().filter(|&&value| value < BLACK).count() as f32 / count;
+    let mut lit: Vec<u8> = pixels.iter().copied().filter(|&value| value >= BLACK).collect();
+    let black = 1.0 - lit.len() as f32 / count;
+    lit.sort_unstable();
+    let brightest_of_the_lit = lit.get(lit.len() * 9 / 10).copied().unwrap_or(0);
     Picture {
         bits,
         worth_comparing,
-        words_on_black: worth_comparing && black >= MOSTLY_BLACK,
+        words_on_black: worth_comparing
+            && black >= MOSTLY_BLACK
+            && brightest_of_the_lit < WORDS_ARE_DIMMER_THAN,
     }
 }
 
@@ -507,7 +520,8 @@ mod tests {
                     .map(|at| {
                         let (down, across) = (at / SIDE, at % SIDE);
                         let lit = (down == line || down == line + 3) && (8..24).contains(&across);
-                        if lit { 200 } else { 2 }
+                        // Letters made tiny average into greys.
+                        if lit { 110 } else { 2 }
                     })
                     .collect()
             })
@@ -522,7 +536,7 @@ mod tests {
                 (0..A_PICTURE)
                     .map(|at| {
                         let (down, across) = (at / SIDE, at % SIDE);
-                        if (10..22).contains(&down) && (10..22).contains(&across) { 150 } else { 12 }
+                        if (10..22).contains(&down) && (10..22).contains(&across) { 170 } else { 12 }
                     })
                     .collect()
             })

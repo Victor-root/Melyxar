@@ -1359,6 +1359,7 @@ fn what_a_season_shares(episodes: &[ListenedTo]) -> Vec<Found> {
                     let both = match kind {
                         SegmentKind::Outro => over_the_closing_words(
                             both,
+                            *heard,
                             episode.seen_ending.as_ref(),
                             where_endings_begin[at],
                         ),
@@ -1535,24 +1536,44 @@ fn together(kind: SegmentKind, heard: WhatWasShared, seen: WhatWasShared) -> Wha
     }
 }
 
-/// Reaches closing titles back over the names written on black before them.
+/// How much of the closing titles the sound has to have heard for its start
+/// to be the start of the titles: their music, rather than the few seconds
+/// of a jingle every episode ends on.
+const HEARD_THE_CLOSING_MUSIC: Millis = Millis::new(12_000);
+
+/// Reaches closing titles back over the names written on black before them,
+/// when the sound did not hear them begin.
 ///
-/// The names are a different list every week, so neither the sound nor the
-/// comparison of pictures finds them: what both find is what comes after,
-/// the cards every episode ends on, fifteen seconds and more after the titles
-/// really began. Measured on three seasons of a cartoon, reaching back over
-/// what looks like words on black brought the start of the closing titles
-/// from fifteen seconds late to within a second, on 36 episodes of 48
-/// instead of 14. One episode ended on a joke written white on black, which
-/// is taken with the titles: nothing in a picture tells the two apart.
+/// The names are a different list every week, and when their music is too,
+/// neither the sound nor the comparison of pictures finds them: what both
+/// find is the cards every episode ends on, fifteen seconds and more after
+/// the titles really began. Measured on a cartoon whose early seasons are
+/// made that way, reaching back over what looks like words on black brought
+/// the start of the closing titles from fifteen seconds late to within a
+/// second, on 35 episodes of 48 instead of 14.
+///
+/// Not when the sound heard the closing music: its start is then the start
+/// of the titles, and what comes before it written on black is the episode,
+/// a joke ending on a card or a question to be answered next week. Measured
+/// on later seasons of the same cartoon, which end on such cards and whose
+/// closing music the sound hears, reaching back there took them every time.
+/// An episode whose titles' music is not heard and which ends on such a card
+/// still has it taken: nothing in a picture tells the two apart.
 fn over_the_closing_words(
     closing: WhatWasShared,
+    heard: WhatWasShared,
     seen: Option<&Seen>,
     where_it_begins: Millis,
 ) -> WhatWasShared {
     let (Some(stretch), Some(seen)) = (closing.stretch(), seen) else {
         return closing;
     };
+    if heard
+        .stretch()
+        .is_some_and(|by_ear| by_ear.length() >= HEARD_THE_CLOSING_MUSIC)
+    {
+        return closing;
+    }
     let in_what_was_read = stretch.start.saturating_sub(where_it_begins);
     let reached =
         Millis::new(where_it_begins.get() + seen.words_on_black_before(in_what_was_read).get());
@@ -2129,7 +2150,7 @@ mod tests {
                 let line = ((seed + picture * 7) % 20 + 4) as usize;
                 (0..side * side).map(move |at| {
                     let (down, across) = (at / side, at % side);
-                    if (down == line || down == line + 3) && (8..24).contains(&across) { 200u8 } else { 2 }
+                    if (down == line || down == line + 3) && (8..24).contains(&across) { 110u8 } else { 2 }
                 })
             })
             .collect()
@@ -2161,6 +2182,33 @@ mod tests {
                 "from the first name, not from the cards: {closing:?}"
             );
         }
+    }
+
+    #[test]
+    fn closing_titles_whose_music_was_heard_keep_the_start_the_sound_gave() {
+        // Names on black right before what was found, and the sound heard
+        // the whole of the closing music: what is written before it is the
+        // episode's own last card.
+        let mut grey = made_up_pictures(30, 5);
+        grey.extend(names_on_black(10, 9));
+        grey.extend(made_up_pictures(30, 6));
+        let seen = Seen::of(&grey);
+        let begins = Millis::new(1_200_000);
+        let found = a_stretch(1_240.0, 1_270.0);
+        let heard_the_music = a_stretch(1_240.0, 1_268.0);
+        let heard_a_jingle = a_stretch(1_262.0, 1_268.0);
+        assert_eq!(
+            edges(over_the_closing_words(found, heard_the_music, Some(&seen), begins)),
+            Some((1_240.0, 1_270.0))
+        );
+        assert_eq!(
+            edges(over_the_closing_words(found, heard_a_jingle, Some(&seen), begins)),
+            Some((1_230.0, 1_270.0))
+        );
+        assert_eq!(
+            edges(over_the_closing_words(found, WhatWasShared::Nothing, Some(&seen), begins)),
+            Some((1_230.0, 1_270.0))
+        );
     }
 
     fn a_stretch(from: f64, to: f64) -> WhatWasShared {
