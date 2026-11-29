@@ -77,12 +77,27 @@ const ALL_ONE_SHADE: f32 = 6.0;
 /// different instants disagrees now and then where it moves fastest.
 const A_DISAGREEMENT_AT_MOST: usize = PICTURES_A_SECOND as usize;
 
+/// How dark a pixel is to be black, on a scale of 255, once the picture is
+/// made tiny: a line of words on black averages into pixels well above it.
+const BLACK: u8 = 30;
+
+/// How much of a picture has to be black for it to be words on black.
+///
+/// Measured on three seasons of a cartoon: the closing titles written on
+/// black run from 0.89 to 0.97 of black pixels; the last shot of an episode
+/// closing in on a picture in the middle of a dark screen, which a lower line
+/// took for titles, ran to 0.85.
+const MOSTLY_BLACK: f32 = 0.88;
+
 /// One picture, written down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Picture {
     bits: u64,
     /// Whether this picture says anything a comparison can use.
     worth_comparing: bool,
+    /// Whether it is words on black, the way closing titles are written: as
+    /// good as all black, and not all of one shade.
+    words_on_black: bool,
 }
 
 /// A stretch of film, written down small enough to compare.
@@ -111,6 +126,35 @@ impl Seen {
 
     pub fn is_empty(&self) -> bool {
         self.pictures.is_empty()
+    }
+
+    /// How far back from `from` the words on black reach, unbroken: the
+    /// moment the earliest of them begins, or `from` itself when the picture
+    /// just before it is no such thing.
+    ///
+    /// What closing titles written on black are made of is names, a
+    /// different list every week, so the comparison of two episodes finds
+    /// only what comes after them, the cards every episode ends on. They are
+    /// found again here, by what they look like rather than by what they
+    /// share. A black screen is carried, being the pause between two names,
+    /// and one second of something else is too; more ends the reach.
+    pub fn words_on_black_before(&self, from: Millis) -> Millis {
+        let from_picture = (from.get() / A_MOMENT.get()).clamp(0, self.pictures.len() as i64) as usize;
+        let mut reached = from_picture;
+        let mut something_else = 0;
+        for at in (0..from_picture).rev() {
+            let picture = self.pictures[at];
+            if picture.words_on_black {
+                reached = at;
+                something_else = 0;
+            } else if picture.worth_comparing {
+                something_else += 1;
+                if something_else > A_DISAGREEMENT_AT_MOST {
+                    break;
+                }
+            }
+        }
+        moment_of(reached).min(from)
     }
 }
 
@@ -263,9 +307,12 @@ fn written_down(pixels: &[u8]) -> Picture {
         .filter(|(_, value)| **value > middle)
         .fold(0u64, |bits, (at, _)| bits | (1 << at));
 
+    let worth_comparing = spread >= ALL_ONE_SHADE;
+    let black = pixels.iter().filter(|&&value| value < BLACK).count() as f32 / count;
     Picture {
         bits,
-        worth_comparing: spread >= ALL_ONE_SHADE,
+        worth_comparing,
+        words_on_black: worth_comparing && black >= MOSTLY_BLACK,
     }
 }
 
@@ -447,6 +494,70 @@ mod tests {
             shared.is_none_or(|shared| shared.length() < Millis::new(2_000)),
             "a coincidence at most: {shared:?}"
         );
+    }
+
+    /// Words on black: a few lines of light on a black screen, each picture
+    /// its own list of names.
+    fn names_on_black(how_many: usize, seed: u64) -> Vec<Vec<u8>> {
+        let mut film = MadeUpFilm::new(seed);
+        (0..how_many)
+            .map(|_| {
+                let line = (film.number() % 20) as usize + 4;
+                (0..A_PICTURE)
+                    .map(|at| {
+                        let (down, across) = (at / SIDE, at % SIDE);
+                        let lit = (down == line || down == line + 3) && (8..24).contains(&across);
+                        if lit { 200 } else { 2 }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The last shot closing in on a picture in the middle of a dark screen:
+    /// dark all round, a bright patch at its heart, about four fifths black.
+    fn closing_in(how_many: usize) -> Vec<Vec<u8>> {
+        (0..how_many)
+            .map(|_| {
+                (0..A_PICTURE)
+                    .map(|at| {
+                        let (down, across) = (at / SIDE, at % SIDE);
+                        if (10..22).contains(&down) && (10..22).contains(&across) { 150 } else { 12 }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn closing_words_on_black_are_reached_back_over_from_the_cards_after_them() {
+        // An episode, its closing names on black, a black pause among them,
+        // then the cards every episode ends on.
+        let film = joined(&[
+            &MadeUpFilm::new(1).pictures(40),
+            &names_on_black(20, 3),
+            &black(3),
+            &names_on_black(17, 4),
+            &MadeUpFilm::new(9).pictures(20),
+        ]);
+        let seen = Seen::of(&film);
+        let cards_begin = moment_of(80);
+        assert_eq!(seen.words_on_black_before(cards_begin), moment_of(40));
+    }
+
+    #[test]
+    fn words_on_black_stop_at_the_scene_before_them_and_a_dark_shot_is_no_words() {
+        let film = joined(&[
+            &MadeUpFilm::new(1).pictures(30),
+            &closing_in(10),
+            &black(2),
+            &names_on_black(20, 3),
+            &MadeUpFilm::new(9).pictures(10),
+        ]);
+        let seen = Seen::of(&film);
+        assert_eq!(seen.words_on_black_before(moment_of(62)), moment_of(42));
+        // Nothing of the kind just before: the start stays where it was.
+        assert_eq!(seen.words_on_black_before(moment_of(20)), moment_of(20));
     }
 
     #[test]
