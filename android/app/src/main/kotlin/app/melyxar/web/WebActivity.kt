@@ -266,8 +266,15 @@ class WebActivity : ComponentActivity() {
         server = KnownServer(origin = origin, name = intent.getStringExtra(NAME).orEmpty())
         music.stop()
         passkeys?.listenTo(origin)
+        leavingAServer = true
         page.loadUrl(origin)
     }
+
+    /** Set while another server's first page is on its way. The pages of the
+     *  server left are then taken out of the history: going back into them
+     *  showed that server while this screen held the new one, and choosing
+     *  the new one again then changed nothing. */
+    private var leavingAServer = false
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun interfacePage() = WebView(this).apply {
@@ -349,6 +356,13 @@ class WebActivity : ComponentActivity() {
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             film.pageLeft()
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (leavingAServer && isTheServers(url)) {
+                leavingAServer = false
+                view.clearHistory()
+            }
         }
 
         /** The engine drawing the page was stopped, by the system short of
