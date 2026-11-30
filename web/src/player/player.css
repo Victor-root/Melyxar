@@ -2104,6 +2104,9 @@ melyxar-picture.player-video {
      clear of. */
   padding: var(--player-drawer-swell);
   overflow-x: auto;
+  /* Scrolled by the graphics card, as the rows of the home page are and for
+     the same reason. */
+  will-change: scroll-position;
   /* Scrolled by the hand or by the arrows, never by a bar drawn under it: the
      picture is right there and a scrollbar across it is a scrollbar across a
      film. */
