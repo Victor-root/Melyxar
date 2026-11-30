@@ -87,6 +87,10 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* Scrolled by the graphics card, for the reason given on the box the page
+     scrolls in: a long form in a window was otherwise put together again on
+     the page's own thread at every frame of its scrolling. */
+  will-change: scroll-position;
   padding: var(--gap) var(--gap-wide) var(--gap-wide);
 }
 

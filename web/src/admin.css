@@ -479,6 +479,11 @@
 .log {
   max-height: 70vh;
   overflow: auto;
+  /* Scrolled by the graphics card, for the reason given on the box the page
+     scrolls in. Its see-through ground kept it off the card on a laptop at
+     125 %, and every frame of its scrolling was put together again on the
+     page's own thread. */
+  will-change: scroll-position;
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface-deep) 80%, transparent);
@@ -1148,6 +1153,8 @@
   padding-right: var(--gap);
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Scrolled by the graphics card, as the journal is and for its reason. */
+  will-change: scroll-position;
 }
 
 @container (max-width: 1000px) {
