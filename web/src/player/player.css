@@ -167,12 +167,12 @@
    everything under it in the page go see-through, and the rest of the page,
    which the player covers anyway, is not drawn at all. The veil below stays
    as it is, since covering the picture is still its whole point. */
-body:has(melyxar-picture) {
+body[data-app-picture] {
   background: transparent;
   visibility: hidden;
 }
 
-body:has(melyxar-picture) .player {
+body[data-app-picture] .player {
   visibility: visible;
 }
 

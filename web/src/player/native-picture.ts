@@ -121,6 +121,18 @@ class NativeWords extends HTMLElement implements WordsHolder {
 
 let pictures = 0;
 
+/** How many pictures stand in the page, said to the stylesheet by a mark on
+ *  the body for as long as there is one: asked of the page instead, by a
+ *  rule for a body holding one, the whole page was looked through for it
+ *  each time the body was styled again, which a long scroll through a
+ *  library does many times a second, in a browser that never holds one. */
+let standing = 0;
+
+function markThePage(change: number) {
+  standing += change;
+  document.body.toggleAttribute("data-app-picture", standing > 0);
+}
+
 export class NativePicture extends HTMLElement implements Picture {
   /** Told apart from the picture before it, whose last words may still be
    *  on their way when this one opens. */
@@ -186,7 +198,12 @@ export class NativePicture extends HTMLElement implements Picture {
     }
   }
 
+  connectedCallback() {
+    markThePage(1);
+  }
+
   disconnectedCallback() {
+    markThePage(-1);
     this.stopHearing?.();
     this.stopHearing = null;
     this.ask((player, id) => player.close(id));
