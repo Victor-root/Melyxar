@@ -1358,7 +1358,12 @@ fn what_a_season_shares(episodes: &[ListenedTo]) -> Vec<Found> {
                     let both = together(*kind, *heard, *seen);
                     let both = match kind {
                         SegmentKind::Outro => over_the_closing_words(
-                            both,
+                            seen_near_the_end(
+                                both,
+                                *heard,
+                                episode.seen_ending.as_ref(),
+                                where_endings_begin[at],
+                            ),
                             *heard,
                             episode.seen_ending.as_ref(),
                             where_endings_begin[at],
@@ -1534,6 +1539,34 @@ fn together(kind: SegmentKind, heard: WhatWasShared, seen: WhatWasShared) -> Wha
         (None, Some(by_eye)) if at_the_end || by_eye.length() >= SEEN_ALONE_AT_LEAST => seen,
         (None, _) => heard,
     }
+}
+
+/// How far from the end of an episode closing titles the pictures alone found
+/// may end.
+///
+/// Closing titles end the episode, give or take a scene after them, which
+/// the sound then hears too. Measured on twenty eight seasons of a cartoon:
+/// the pictures alone found what ends the episode within its last few
+/// seconds every time but twice, where they took five seconds shared three
+/// minutes before the end for the closing titles.
+const SEEN_ALONE_THIS_CLOSE_TO_THE_END: Millis = Millis::new(60_000);
+
+/// Keeps closing titles only the pictures found when they end the episode,
+/// and refuses them otherwise.
+fn seen_near_the_end(
+    closing: WhatWasShared,
+    heard: WhatWasShared,
+    seen: Option<&Seen>,
+    where_it_begins: Millis,
+) -> WhatWasShared {
+    let (Some(stretch), Some(seen), None) = (closing.stretch(), seen, heard.stretch()) else {
+        return closing;
+    };
+    let read_until = where_it_begins.get() + melyxar_sight::moment_of(seen.pictures()).get();
+    if read_until - stretch.end.get() > SEEN_ALONE_THIS_CLOSE_TO_THE_END.get() {
+        return WhatWasShared::Nothing;
+    }
+    closing
 }
 
 /// How much of the closing titles the sound has to have heard for its start
@@ -2182,6 +2215,28 @@ mod tests {
                 "from the first name, not from the cards: {closing:?}"
             );
         }
+    }
+
+    #[test]
+    fn closing_titles_the_pictures_alone_found_far_from_the_end_are_refused() {
+        // Four minutes read, from twenty minutes in.
+        let seen = Seen::of(&made_up_pictures(240, 3));
+        let begins = Millis::new(1_200_000);
+        let far = a_stretch(1_270.0, 1_275.5);
+        let at_the_end = a_stretch(1_420.0, 1_437.0);
+        assert_eq!(
+            edges(seen_near_the_end(far, WhatWasShared::Nothing, Some(&seen), begins)),
+            None
+        );
+        assert_eq!(
+            edges(seen_near_the_end(at_the_end, WhatWasShared::Nothing, Some(&seen), begins)),
+            Some((1_420.0, 1_437.0))
+        );
+        // Heard as well: a scene after the titles is the sound's to vouch for.
+        assert_eq!(
+            edges(seen_near_the_end(far, far, Some(&seen), begins)),
+            Some((1_270.0, 1_275.5))
+        );
     }
 
     #[test]
