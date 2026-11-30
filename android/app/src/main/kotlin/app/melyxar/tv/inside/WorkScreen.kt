@@ -44,6 +44,9 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
@@ -111,6 +114,8 @@ fun WorkScreen(id: String, comebacks: Int) {
 private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
     val chrome = LocalChrome.current
     val list = rememberLazyListState()
+    // Learnt as the page is laid out at its top, before the remote moves.
+    var tabsOnFirstScreen by remember(work.id) { mutableStateOf(false) }
     // A series and a season are nothing but what they hold: neither
     // is played.
     val chaptered = work.versions.firstOrNull()?.takeIf { !it.missing }?.id
@@ -126,9 +131,22 @@ private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
                 }
             }
             if (work.kind == "series") {
-                // The tabs stand on the first screen: the page keeps still on them and
-                // scrolls only once the remote goes down to the episodes.
-                item("seasons") { Seasons(work, memory, Modifier.head(head, "seasons")) }
+                // Where the tabs stand on the first screen, the page keeps still on
+                // them and scrolls only once the remote goes down to the episodes.
+                // A long overview pushes them below it: kept still at its top,
+                // the page would then leave the tab the remote is on out of sight.
+                item("seasons") {
+                    Seasons(
+                        work,
+                        memory,
+                        tabs = if (tabsOnFirstScreen) Modifier.head(head, "seasons") else Modifier,
+                        onTabsPlaced = { foot, screen ->
+                            if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) {
+                                tabsOnFirstScreen = foot <= screen
+                            }
+                        },
+                    )
+                }
             }
             if (work.kind == "season") {
                 section("episodes", work.children) { Episodes(stringResource(R.string.tv_episodes), work.children, memory) }
@@ -390,7 +408,13 @@ private fun Actions(work: Work, memory: FocusMemory, first: FocusRequester) {
 /** The seasons of a series as tabs, and the episodes of the one chosen. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Seasons(work: Work, memory: FocusMemory, tabs: Modifier) {
+private fun Seasons(
+    work: Work,
+    memory: FocusMemory,
+    tabs: Modifier,
+    /** Where the tabs end and the screen ends, from its top, as they are laid out. */
+    onTabsPlaced: (foot: Float, screen: Float) -> Unit,
+) {
     if (work.children.isEmpty()) {
         return
     }
@@ -406,6 +430,9 @@ private fun Seasons(work: Work, memory: FocusMemory, tabs: Modifier) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRowScrolling()) {
             Row(
                 modifier = tabs
+                    .onGloballyPositioned { placed ->
+                        onTabsPlaced(placed.positionInRoot().y + placed.size.height, placed.findRootCoordinates().size.height.toFloat())
+                    }
                     .focusRestorer(shown)
                     .horizontalScroll(rememberScrollState())
                     .padding(start = Gutter, end = Gutter, bottom = 4.dp),
