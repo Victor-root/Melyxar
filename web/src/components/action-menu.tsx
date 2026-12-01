@@ -54,7 +54,7 @@ export function ActionMenu({
       it never seemed to close at all. */
   openedBy: HTMLElement | null;
   onClose: () => void;
-  /** Where a sheet is drawn, when not at the end of the page. */
+  /** Where it is drawn, sheet or menu, when not at the end of the page. */
   into?: Element;
   /** A sheet whatever the width, for a place that is a phone's without being
    *  narrow, such as the player held sideways. */
@@ -82,6 +82,7 @@ export function ActionMenu({
       beside={beside}
       openedBy={openedBy}
       onClose={onClose}
+      into={into}
     />
   );
 }
@@ -92,12 +93,16 @@ function FloatingMenu({
   beside,
   openedBy,
   onClose,
+  into,
 }: {
   groups: MenuEntry[][];
   from: DOMRect;
   beside?: DOMRect;
   openedBy: HTMLElement | null;
   onClose: () => void;
+  /** Where it is drawn, when not at the end of the page: the player's own
+   *  stage, which is all a screen filled by a film still shows. */
+  into?: Element;
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -176,7 +181,7 @@ function FloatingMenu({
         }}
       />
     </div>,
-    document.body,
+    into ?? document.body,
   );
 }
 

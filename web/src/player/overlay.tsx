@@ -31,6 +31,8 @@ import type { Appearance } from "./appearance";
 import { appPlayer } from "./app-player";
 import type { Arrangement, Control, Zone } from "./arrangement";
 import { chapterStep } from "./chapters";
+import { GIVES_WAY, givenWay, inTheMenu, phoneFloor, separates, stepsOf, useCrowding } from "./crowding";
+import type { GivingWay } from "./crowding";
 import { asClock } from "../clock";
 import { Drawer, SHEETS } from "./drawer";
 import type { SheetName } from "./drawer";
@@ -227,9 +229,12 @@ export function Overlay(props: Props) {
   }, [props.panel]);
 
   /* Shown while anything is moving, while nothing is playing, and while a
-     panel is open: a paused film is a film somebody is about to do something
-     with, and a viewer reading a list of soundtracks is not idle. */
-  const held = !playing || props.panel !== null || props.settings.keepTheControlsUp;
+     panel or the menu of what gave way for want of room is open: a paused film
+     is a film somebody is about to do something with, a viewer reading a list
+     of soundtracks is not idle, and a menu left open behind a faded row would
+     float on its own. */
+  const [menuOpen, setMenuOpen] = useState(false);
+  const held = !playing || props.panel !== null || menuOpen || props.settings.keepTheControlsUp;
   useEffect(() => {
     const surface = stage.current;
     if (!surface) {
@@ -383,6 +388,20 @@ export function Overlay(props: Props) {
     [stage, props],
   );
 
+  /* What gives way in the row under the bar when the window is too narrow
+     for all of it, measured on the row itself. */
+  const row = useRef<HTMLDivElement>(null);
+  const upright = useMediaQuery(PHONE_UPRIGHT);
+  const sideways = useMediaQuery(PHONE_SIDEWAYS);
+  const phone = upright || sideways;
+  const inRow = [...props.arrangement.bottom_left, ...props.arrangement.bottom_right];
+  const level = useCrowding(row, stepsOf(inRow).length, phone ? phoneFloor(inRow) : 0);
+  const gaveWay = givenWay(level, inRow);
+  const menuControls = inTheMenu(gaveWay, inRow);
+  const first = GIVES_WAY.find((one) => menuControls.includes(one as Control));
+  const menuZone: Zone | null =
+    first === undefined ? null : props.arrangement.bottom_left.includes(first as Control) ? "bottom_left" : "bottom_right";
+
   const chapters = playback.plan?.chapters ?? [];
   const thumbnails = playback.plan?.thumbnails ?? null;
   const surroundings: Surroundings = {
@@ -392,6 +411,10 @@ export function Overlay(props: Props) {
     length,
     anchor,
     openFrom,
+    away: gaveWay,
+    menu: { controls: menuControls, zone: menuZone },
+    onMenu: setMenuOpen,
+    phone,
   };
 
   return (
@@ -443,7 +466,7 @@ export function Overlay(props: Props) {
             after={<ZoneOnTheBar zone="after_bar" surroundings={surroundings} />}
             t={props.t}
           />
-          <div className="player-row">
+          <div className="player-row" ref={row} data-quiet={gaveWay.includes("loudness") ? "yes" : undefined}>
             <Place zone="bottom_left" surroundings={surroundings} />
             <Place zone="bottom_right" surroundings={surroundings} />
           </div>
@@ -536,72 +559,189 @@ export interface Surroundings extends Props {
   /** Where the button that opened the panel stands, across the picture. */
   anchor: number | null;
   openFrom: (panel: Panel | null, from?: HTMLElement | null) => void;
+  /** What has given way in the row under the bar, for want of room. */
+  away: GivingWay[];
+  /** What of it is listed in the menu, and the place the menu stands in. */
+  menu: { controls: Control[]; zone: Zone | null };
+  /** Told whether that menu is open, which holds the controls up. */
+  onMenu: (open: boolean) => void;
+  /** Held as a phone, where the menu is a sheet from the foot of the screen. */
+  phone: boolean;
 }
 
-/** The buttons a phone puts away in a menu, since the row they
- *  stood in has no room for them all. */
-const IN_THE_MENU: Control[] = ["info", "chapters", "cast", "favourite"];
+/** Whether a place is one of the two of the row under the bar. */
+function inTheRow(zone: Zone): boolean {
+  return zone === "bottom_left" || zone === "bottom_right";
+}
 
-/** One of the places a control can sit, drawn from the arrangement. */
+/** One of the places a control can sit, drawn from the arrangement. The menu
+ *  stands where the first of what it holds would have stood. */
 function Place({ zone, surroundings }: { zone: Zone; surroundings: Surroundings }) {
-  const upright = useMediaQuery(PHONE_UPRIGHT);
-  const sideways = useMediaQuery(PHONE_SIDEWAYS);
   const named = surroundings.arrangement[zone] ?? [];
-  const putAway = (upright || sideways) && zone === "bottom_right" ? named.filter((one) => IN_THE_MENU.includes(one)) : [];
+  const away = inTheRow(zone) ? surroundings.away : [];
+  const { menu } = surroundings;
+  const menuAt = menu.zone === zone ? named.findIndex((one) => menu.controls.includes(one)) : -1;
   return (
     <div className={`player-zone player-zone-${zone.replace("_", "-")}`}>
-      {named.map((control) => {
-        if (!putAway.includes(control)) {
-          return <One key={control} control={control} surroundings={surroundings} />;
+      {named.map((control, at) => {
+        if (at === menuAt) {
+          return <MoreMenu key="more" surroundings={surroundings} />;
         }
-        // The menu takes the place of the first of them.
-        return control === putAway[0] ? (
-          <MoreMenu key="more" surroundings={surroundings} />
-        ) : null;
+        if (away.includes(control)) {
+          return null;
+        }
+        if (control === "separator" && !separates(named, at, away, menuAt)) {
+          return null;
+        }
+        return <One key={control} control={control} surroundings={surroundings} />;
       })}
     </div>
   );
 }
 
-/** The buttons put away, as the lines of a sheet from the foot of the screen. */
+/** The families the menu's lines fall into, a rule between each. */
+const MENU_FAMILIES: Control[][] = [
+  ["info", "chapters", "cast", "episodes"],
+  ["favourite"],
+  ["subtitles", "audio", "settings"],
+  ["previous_chapter", "next_chapter", "previous_episode", "next_episode"],
+  ["corner"],
+];
+
+/** The size an icon is drawn at in a line of the menu. */
+const MENU_ICON = 17;
+
+/** What gave way for want of room, as the lines of a menu: a sheet from the
+ *  foot of the screen on a phone, a menu over the button anywhere else. */
 function MoreMenu({ surroundings }: { surroundings: Surroundings }) {
-  const { t, onPanel, work, stage } = surroundings;
+  const { t, onPanel, work, stage, playback, menu, phone, onMenu } = surroundings;
   const marks = useMarks();
   const [from, setFrom] = useState<DOMRect | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setFrom(null), []);
+  // Said shut as well when the menu goes, the row having found room again.
+  useEffect(() => {
+    onMenu(from !== null);
+    return () => onMenu(false);
+  }, [from, onMenu]);
   const card = work.card;
-  const favourite = card ? marks.favouriteOf(card) : false;
-  const sheet = (name: "info" | "chapters" | "cast", mark: React.ReactNode): MenuEntry => ({
-    key: name,
-    mark,
-    said: t(`player.sheet.${name}`),
-    act: () => onPanel(name),
-  });
-  const groups: MenuEntry[][] = [
-    [
-      sheet("info", <AboutIcon size={17} />),
-      sheet("chapters", <ChaptersIcon size={17} />),
-      sheet("cast", <CastIcon size={17} />),
-    ],
-    card
-      ? [
-          {
-            key: "favourite",
-            mark: <HeartIcon filled={favourite} size={17} />,
-            said: t(favourite ? "player.unfavourite" : "player.favourite"),
-            act: () => marks.setFavourite(card, !favourite),
-          },
-        ]
-      : [],
-  ];
+  const plan = playback.plan;
+
+  /** The line of a control, or none when this film has nothing for it, the
+   *  same as the button it stands for would draw nothing. */
+  const line = (control: Control): MenuEntry | null => {
+    switch (control) {
+      case "info":
+      case "chapters":
+      case "cast":
+      case "episodes": {
+        if (control === "episodes" && work.kind !== "episode") {
+          return null;
+        }
+        const Drawn = { info: AboutIcon, chapters: ChaptersIcon, cast: CastIcon, episodes: UpNextIcon }[control];
+        return {
+          key: control,
+          mark: <Drawn size={MENU_ICON} />,
+          said: t(`player.sheet.${control}`),
+          act: () => onPanel(control),
+        };
+      }
+      case "favourite": {
+        if (!card) {
+          return null;
+        }
+        const favourite = marks.favouriteOf(card);
+        return {
+          key: control,
+          mark: <HeartIcon filled={favourite} size={MENU_ICON} />,
+          said: t(favourite ? "player.unfavourite" : "player.favourite"),
+          act: () => marks.setFavourite(card, !favourite),
+        };
+      }
+      case "subtitles":
+      case "audio": {
+        const tracks = control === "subtitles" ? plan?.subtitles : plan?.audio;
+        if (!tracks || tracks.length === 0) {
+          return null;
+        }
+        const Drawn = control === "subtitles" ? SubtitlesIcon : AudioIcon;
+        return {
+          key: control,
+          mark: <Drawn size={MENU_ICON} />,
+          said: t(`work.${control}`),
+          act: () => surroundings.openFrom(control, button.current),
+        };
+      }
+      case "settings":
+        return {
+          key: control,
+          mark: <GearIcon size={MENU_ICON} />,
+          said: t("player.settings"),
+          act: () => surroundings.openFrom("settings", button.current),
+        };
+      case "corner":
+        if (!canGoIntoTheCorner()) {
+          return null;
+        }
+        return {
+          key: control,
+          mark: <CornerIcon size={MENU_ICON} />,
+          said: t("player.corner"),
+          act: playback.intoTheCorner,
+        };
+      case "previous_chapter":
+      case "next_chapter": {
+        if (surroundings.chapters.length === 0) {
+          return null;
+        }
+        const back = control === "previous_chapter";
+        const step = chapterStep(surroundings.chapters, surroundings.at, surroundings.length, back);
+        if (!step.possible) {
+          return null;
+        }
+        const Drawn = back ? PreviousChapterIcon : NextChapterIcon;
+        return {
+          key: control,
+          mark: <Drawn size={MENU_ICON} />,
+          said: t(back ? "player.previous_chapter" : "player.next_chapter"),
+          act: () => playback.goTo(step.to),
+        };
+      }
+      case "previous_episode":
+        return surroundings.onPreviousEpisode
+          ? {
+              key: control,
+              mark: <PreviousEpisodeIcon size={MENU_ICON} />,
+              said: t("player.previous_episode"),
+              act: surroundings.onPreviousEpisode,
+            }
+          : null;
+      case "next_episode":
+        return surroundings.onNextEpisode
+          ? {
+              key: control,
+              mark: <NextEpisodeIcon size={MENU_ICON} />,
+              said: t(work.kind === "episode" ? "player.next_episode" : "player.next"),
+              act: surroundings.onNextEpisode,
+            }
+          : null;
+      default:
+        return null;
+    }
+  };
+
+  const lines = menu.controls.map(line).filter((one): one is MenuEntry => one !== null);
+  if (lines.length === 0) {
+    return null;
+  }
+  const groups = MENU_FAMILIES.map((family) => lines.filter((one) => family.includes(one.key as Control)));
   return (
     <>
       <button
         ref={button}
         className="player-button"
         aria-label={t("card.more")}
-        aria-haspopup="dialog"
+        aria-haspopup={phone ? "dialog" : "menu"}
         aria-expanded={from !== null}
         onClick={() => setFrom(from ? null : (button.current?.getBoundingClientRect() ?? null))}
       >
@@ -615,11 +755,16 @@ function MoreMenu({ surroundings }: { surroundings: Surroundings }) {
           openedBy={button.current}
           onClose={close}
           into={stage.current ?? undefined}
-          asASheet
+          asASheet={phone}
         />
       )}
     </>
   );
+}
+
+/** Whether a picture can be put in the corner of the screen here. */
+function canGoIntoTheCorner(): boolean {
+  return appPlayer !== null || "requestPictureInPicture" in HTMLVideoElement.prototype;
 }
 
 /**
@@ -882,7 +1027,7 @@ function One({ control, surroundings }: { control: Control; surroundings: Surrou
       );
 
     case "corner":
-      if (!appPlayer && !("requestPictureInPicture" in HTMLVideoElement.prototype)) {
+      if (!canGoIntoTheCorner()) {
         return null;
       }
       return (
