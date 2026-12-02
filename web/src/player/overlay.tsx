@@ -32,7 +32,6 @@ import { appPlayer } from "./app-player";
 import type { Arrangement, Control, Zone } from "./arrangement";
 import { chapterStep } from "./chapters";
 import { GIVES_WAY, givenWay, inTheMenu, phoneFloor, separates, stepsOf, useCrowding } from "./crowding";
-import type { GivingWay } from "./crowding";
 import { asClock } from "../clock";
 import { Drawer, SHEETS } from "./drawer";
 import type { SheetName } from "./drawer";
@@ -398,7 +397,7 @@ export function Overlay(props: Props) {
   const level = useCrowding(row, stepsOf(inRow).length, phone ? phoneFloor(inRow) : 0);
   const gaveWay = givenWay(level, inRow);
   const menuControls = inTheMenu(gaveWay, inRow);
-  const first = GIVES_WAY.find((one) => menuControls.includes(one as Control));
+  const first = GIVES_WAY.find((one) => menuControls.includes(one));
   const menuZone: Zone | null =
     first === undefined ? null : props.arrangement.bottom_left.includes(first as Control) ? "bottom_left" : "bottom_right";
 
@@ -466,7 +465,7 @@ export function Overlay(props: Props) {
             after={<ZoneOnTheBar zone="after_bar" surroundings={surroundings} />}
             t={props.t}
           />
-          <div className="player-row" ref={row} data-quiet={gaveWay.includes("loudness") ? "yes" : undefined}>
+          <div className="player-row" ref={row}>
             <Place zone="bottom_left" surroundings={surroundings} />
             <Place zone="bottom_right" surroundings={surroundings} />
           </div>
@@ -560,7 +559,7 @@ export interface Surroundings extends Props {
   anchor: number | null;
   openFrom: (panel: Panel | null, from?: HTMLElement | null) => void;
   /** What has given way in the row under the bar, for want of room. */
-  away: GivingWay[];
+  away: Control[];
   /** What of it is listed in the menu, and the place the menu stands in. */
   menu: { controls: Control[]; zone: Zone | null };
   /** Told whether that menu is open, which holds the controls up. */

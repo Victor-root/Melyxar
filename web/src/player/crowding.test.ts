@@ -10,12 +10,12 @@ import { givenWay, inTheMenu, phoneFloor, separates, stepsOf } from "./crowding"
 const held: Control[] = [...DEFAULT_ARRANGEMENT.bottom_left, ...DEFAULT_ARRANGEMENT.bottom_right];
 
 describe("what gives way as the room runs out", () => {
-  it("is what tells before what does, and the sound slider before any button", () => {
-    expect(givenWay(2, held)).toEqual(["ends_at", "loudness"]);
-    expect(givenWay(3, held)).toEqual(["ends_at", "loudness", "info"]);
+  it("is what tells before what does", () => {
+    expect(givenWay(1, held)).toEqual(["ends_at"]);
+    expect(givenWay(2, held)).toEqual(["ends_at", "info"]);
   });
 
-  it("never takes the transport, the sound button or the way out of fullscreen", () => {
+  it("never takes the transport, the sound or the way out of fullscreen", () => {
     const all = givenWay(99, held);
     for (const kept of ["play", "step_back", "step_on", "volume", "fullscreen"] as Control[]) {
       expect(all).not.toContain(kept);
@@ -24,7 +24,7 @@ describe("what gives way as the room runs out", () => {
 
   it("only counts what the row holds", () => {
     expect(stepsOf(["play", "subtitles", "fullscreen"])).toEqual(["subtitles"]);
-    expect(stepsOf(["play", "volume"])).toEqual(["loudness"]);
+    expect(stepsOf(["play", "volume"])).toEqual([]);
   });
 
   it("takes nothing at no level", () => {
@@ -46,7 +46,7 @@ describe("a phone", () => {
 
 describe("the menu", () => {
   it("lists what gave way in the order of the row, leaving out what is only hidden", () => {
-    const away = givenWay(6, held);
+    const away = givenWay(5, held);
     expect(inTheMenu(away, held)).toEqual(["info", "chapters", "cast", "favourite"]);
   });
 });

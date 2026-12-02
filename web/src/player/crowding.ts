@@ -3,9 +3,9 @@
  * all of it, and the watch that decides how much has to.
  *
  * Nothing is ever lost: what gives way first is what tells rather than does
- * (when the film ends, then the sound slider, the sound button staying), and
- * after that each button moves into the menu at the end of the row, the least
- * reached for first. The transport and the way out of fullscreen never move.
+ * (when the film ends), and after that each button moves into the menu at the
+ * end of the row, the least reached for first. The transport, the sound and its
+ * slider, and the way out of fullscreen never move.
  * Measured rather than chosen by width: the row holds what the arrangement and
  * the film put in it, which no width written down can know.
  */
@@ -13,16 +13,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Control } from "./arrangement";
 
-/** The slider of the sound, which is not a control of its own: its button
- *  stays, and the sound is still set by its keys. */
-export type Loudness = "loudness";
-
-export type GivingWay = Control | Loudness;
-
 /** What gives way, in order, as the room runs out. */
-export const GIVES_WAY: readonly GivingWay[] = [
+export const GIVES_WAY: readonly Control[] = [
   "ends_at",
-  "loudness",
   "info",
   "cast",
   "chapters",
@@ -39,18 +32,18 @@ export const GIVES_WAY: readonly GivingWay[] = [
 ];
 
 /** What a phone puts away whatever its room: its row was drawn without them. */
-const A_PHONE_PUTS_AWAY: readonly GivingWay[] = ["info", "cast", "chapters", "favourite"];
+const A_PHONE_PUTS_AWAY: readonly Control[] = ["info", "cast", "chapters", "favourite"];
 
 /** What gives way only by not being drawn, having nothing to do from a menu. */
-const ONLY_HIDDEN: readonly GivingWay[] = ["ends_at", "loudness"];
+const ONLY_HIDDEN: readonly Control[] = ["ends_at"];
 
 /** The steps the row can take, of what it holds. */
-export function stepsOf(held: readonly Control[]): GivingWay[] {
-  return GIVES_WAY.filter((one) => held.includes(one === "loudness" ? "volume" : one));
+export function stepsOf(held: readonly Control[]): Control[] {
+  return GIVES_WAY.filter((one) => held.includes(one));
 }
 
 /** What has given way once `level` steps are taken. */
-export function givenWay(level: number, held: readonly Control[]): GivingWay[] {
+export function givenWay(level: number, held: readonly Control[]): Control[] {
   return stepsOf(held).slice(0, Math.max(0, level));
 }
 
@@ -62,7 +55,7 @@ export function phoneFloor(held: readonly Control[]): number {
 }
 
 /** What of what has given way is listed in the menu, in the row's order. */
-export function inTheMenu(away: readonly GivingWay[], held: readonly Control[]): Control[] {
+export function inTheMenu(away: readonly Control[], held: readonly Control[]): Control[] {
   return held.filter((one) => away.includes(one) && !ONLY_HIDDEN.includes(one));
 }
 
@@ -71,7 +64,7 @@ export function inTheMenu(away: readonly GivingWay[], held: readonly Control[]):
  * with nothing on one side of it separates nothing. `menuAt` is where the menu
  * stands in the place, or -1.
  */
-export function separates(place: readonly Control[], at: number, away: readonly GivingWay[], menuAt: number): boolean {
+export function separates(place: readonly Control[], at: number, away: readonly Control[], menuAt: number): boolean {
   const drawn = (one: Control) => one !== "separator" && !away.includes(one);
   const before = place.slice(0, at).some(drawn) || (menuAt !== -1 && menuAt < at);
   const after = place.slice(at + 1).some(drawn) || menuAt > at;

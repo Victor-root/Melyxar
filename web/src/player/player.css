@@ -798,12 +798,6 @@ melyxar-picture.player-video {
   gap: var(--gap-tight);
 }
 
-/* The slider gives way first when the row runs out of room, the button
-   staying (player/crowding.ts). */
-.player-row[data-quiet] .player-loudness {
-  display: none;
-}
-
 .player-loudness {
   position: relative;
   display: inline-flex;
