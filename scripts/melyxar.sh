@@ -8,11 +8,15 @@ umask 022
 # ──────────────────────────────────────────────────────────────────────────────
 
 REPO_URL="https://github.com/Victor-root/melyxar.git"
-BRANCH="develop"
+BRANCH="main"
 # This script on its own, without the repository around it. Running it from
 # here is what keeps it current: a copy saved on the machine is a copy that
 # stops being the published one the day it is changed, and nothing says so.
 SCRIPT_URL="https://raw.githubusercontent.com/Victor-root/melyxar/${BRANCH}/scripts/melyxar.sh"
+# The branch fetched into the copy that tracks it, named in full: a copy
+# cloned from another branch, or a shallow one, follows that branch alone,
+# and a fetch by name would leave what it tracks where it was.
+TRACKED="+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
 
 APP_USER="melyxar"
 APP_GROUP="melyxar"
@@ -368,16 +372,8 @@ en|update_diff_up_to_date|Already up to date.
 fr|update_diff_up_to_date|Déjà à jour.
 en|section_lines|Code statistics
 fr|section_lines|Statistiques du code
-en|step_fetch_main|Fetching branch %s
-fr|step_fetch_main|Récupération de la branche %s
 en|lines_on|%s: %s lines
 fr|lines_on|%s : %s lignes
-en|lines_ahead|%s has %s more lines than %s
-fr|lines_ahead|%s compte %s lignes de plus que %s
-en|lines_behind|%s has %s fewer lines than %s
-fr|lines_behind|%s compte %s lignes de moins que %s
-en|lines_same|%s and %s have the same number of lines
-fr|lines_same|%s et %s ont le même nombre de lignes
 en|lines_changed|%s lines added and %s removed in %s files
 fr|lines_changed|%s lignes ajoutées et %s supprimées dans %s fichiers
 en|section_bench|Performance benchmark
@@ -1427,11 +1423,12 @@ fetch_source() {
     # never kept, and every update after this one depends on that history
     # still being there.
     if [[ "$(git -C "$SOURCE_DIR" rev-parse --is-shallow-repository 2>/dev/null)" == "true" ]]; then
-      step "$(tr_msg step_unshallow)" git -C "$SOURCE_DIR" fetch --unshallow origin "$BRANCH"
+      step "$(tr_msg step_unshallow)" git -C "$SOURCE_DIR" fetch --unshallow origin "$TRACKED"
     else
-      step "$(tr_msg step_pull)" git -C "$SOURCE_DIR" fetch origin "$BRANCH"
+      step "$(tr_msg step_pull)" git -C "$SOURCE_DIR" fetch origin "$TRACKED"
     fi
-    step "$(tr_msg step_pull)" git -C "$SOURCE_DIR" reset --hard "origin/${BRANCH}"
+    # Onto the branch by its own name, whatever an older copy was cloned from.
+    step "$(tr_msg step_pull)" git -C "$SOURCE_DIR" checkout --force -B "$BRANCH" "origin/${BRANCH}"
   else
     rm -rf "$SOURCE_DIR"
     # No --depth: the full history of the branch, kept from here on, is what
@@ -1883,9 +1880,6 @@ action_status() {
   "$BINARY_PATH" --config "$CONFIG_FILE" doctor 2>/dev/null
 }
 
-# What the branch being deployed is measured against.
-COUNTED_AGAINST="main"
-
 # What is written by hand rather than produced. The lock files and the
 # pictures are large enough to drown everything else, and a count they take
 # part in says nothing about the work.
@@ -1897,7 +1891,7 @@ LINES_LEFT_OUT=(
   ':!*.ico'
 )
 
-# How many lines one branch is made of.
+# How many lines the code is made of.
 lines_written_on() {
   local ref="$1"
   # One line per file, ending in its count. A path can hold a colon, so the
@@ -2261,47 +2255,8 @@ action_writes() {
 
 action_lines() {
   fetch_source
-
-  if [[ "$BRANCH" == "$COUNTED_AGAINST" ]]; then
-    section "$(tr_msg section_lines)"
-    info "$(tr_fmt lines_on "$BRANCH" "$(lines_written_on "origin/${BRANCH}")")"
-    info "$(tr_msg lines_counted)"
-    return 0
-  fi
-
-  # The branch is cloned on its own, so the one it is compared with has to be
-  # asked for by name and put where a comparison can find it.
-  step "$(tr_fmt step_fetch_main "$COUNTED_AGAINST")" \
-    git -C "$SOURCE_DIR" fetch --depth 1 origin \
-    "+refs/heads/${COUNTED_AGAINST}:refs/remotes/origin/${COUNTED_AGAINST}"
-
   section "$(tr_msg section_lines)"
-
-  local here there
-  there="$(lines_written_on "origin/${COUNTED_AGAINST}")"
-  here="$(lines_written_on "origin/${BRANCH}")"
-
-  info "$(tr_fmt lines_on "$COUNTED_AGAINST" "$there")"
-  info "$(tr_fmt lines_on "$BRANCH" "$here")"
-
-  if ((here > there)); then
-    success "$(tr_fmt lines_ahead "$BRANCH" "$((here - there))" "$COUNTED_AGAINST")"
-  elif ((here < there)); then
-    success "$(tr_fmt lines_behind "$BRANCH" "$((there - here))" "$COUNTED_AGAINST")"
-  else
-    success "$(tr_fmt lines_same "$BRANCH" "$COUNTED_AGAINST")"
-  fi
-
-  # What moved, which is a different question from how long each side is: a
-  # line rewritten counts on both sides and changes neither total.
-  local moved=()
-  read -r -a moved < <(
-    git -C "$SOURCE_DIR" diff --numstat \
-      "origin/${COUNTED_AGAINST}" "origin/${BRANCH}" -- "${LINES_LEFT_OUT[@]}" |
-      awk '$1 != "-" { added += $1; removed += $2; files += 1 }
-           END { printf "%d %d %d\n", added + 0, removed + 0, files + 0 }'
-  )
-  info "$(tr_fmt lines_changed "${moved[@]}")"
+  info "$(tr_fmt lines_on "$BRANCH" "$(lines_written_on "origin/${BRANCH}")")"
   info "$(tr_msg lines_counted)"
 }
 
