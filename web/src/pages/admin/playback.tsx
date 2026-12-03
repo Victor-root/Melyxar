@@ -18,6 +18,7 @@ import { DeviceKindIcon } from "../../components/device-lines";
 import { deviceKind, deviceName } from "../../devices";
 import { refusalKey } from "../../i18n";
 import {
+  ChipIcon,
   DeviceIcon,
   FilmIcon,
   GraphicsCardIcon,
@@ -242,6 +243,9 @@ function WatchCard({
   const position = positionNow(watched, heardAt, Math.max(now, heardAt));
   const share = shareWatched(watched, position);
   const { decision, producing } = watched;
+  // Only the picture can be rebuilt by the card. Everything else that is
+  // converted on its way (the sound above all) is the processor's work.
+  const worker = decision?.rebuild?.by ?? "processor";
   const Placeholder =
     watched.kind === "song"
       ? MusicIcon
@@ -327,9 +331,12 @@ function WatchCard({
               <span
                 className={`watch-speed${producing.speed < KEEPING_UP ? " watch-speed-behind" : ""}`}
               >
-                <GraphicsCardIcon size={15} />
-                {decision?.rebuild &&
-                  t(`admin.rebuilt_by.${decision.rebuild.by}`)}
+                {worker === "card" ? (
+                  <GraphicsCardIcon size={15} />
+                ) : (
+                  <ChipIcon size={15} />
+                )}
+                {t(`admin.rebuilt_by.${worker}`)}
                 {" · "}
                 {asWork(producing, t)}
               </span>
