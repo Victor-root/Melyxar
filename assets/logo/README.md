@@ -11,7 +11,7 @@ au navigateur. Ce qui est servi vit dans `web/public/` et en est dérivé.
 | `web/public/melyxar-1024.webp` | 1024 | L'écran de démarrage, où le logo est affiché grand |
 | `web/public/melyxar-shade-512.png` | 512 | Le relief du logo, pour tout usage au-delà de 64 pixels (écran de connexion) |
 | `web/public/melyxar-shade-64.png` | 64 | Le relief du logo, pour la barre du haut et l'administration |
-| `web/public/apple-touch-icon.png` | 180 | Écran d'accueil sur téléphone et tablette |
+| `web/public/melyxar-shade-inset-512.png` | 512 | Le relief réduit au centre du carré, d'où le serveur dessine l'icône de l'application installée et de l'écran d'accueil |
 | `web/public/favicon-32.png` | 32 | Onglet du navigateur, écran dense |
 | `web/public/favicon-16.png` | 16 | Onglet du navigateur, écran ordinaire |
 
@@ -59,8 +59,10 @@ l'original, recadrées et marginées comme les autres tailles.
 L'icône de l'onglet suit aussi : dès qu'un compte a choisi une autre couleur,
 la page la redessine de la même façon à partir du relief à 64 pixels et la met
 à la place des icônes rouges, qui restent celles du premier affichage et de
-la couleur par défaut. L'icône d'écran d'accueil garde le rouge : le téléphone
-la copie une fois pour toutes au moment où on l'épingle.
+la couleur par défaut. L'icône de l'application installée et de l'écran
+d'accueil suit aussi : le serveur la dessine dans la couleur du logo à partir
+des reliefs à 512 pixels, le relief réduit servant aux systèmes qui découpent
+l'icône en cercle, et la couleur voyage dans l'adresse de l'icône.
 
 ## Pourquoi des images fixes et pas un SVG
 

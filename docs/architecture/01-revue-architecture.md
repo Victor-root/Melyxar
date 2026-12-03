@@ -5,7 +5,7 @@ Avis technique sur les fondations d'un serveur multimédia en Rust, pensé pour 
 - Cible V0.1 : Linux, Brave/Chromium, films uniquement.
 - Horizon : plusieurs années, complexité type Jellyfin.
 
-> **Note.** La question de la base de données était laissée ouverte dans cette première revue. Elle a été tranchée ensuite en faveur de SQLite (voir [02-reactivite.md](02-reactivite.md) et le [README](README.md)). Le texte ci-dessous est conservé tel quel pour garder la trace du raisonnement.
+> **Note.** La question de la base de données était laissée ouverte dans cette première revue. Elle a été tranchée ensuite en faveur de SQLite (voir [02-reactivite.md](02-reactivite.md) et le [README](README.md)). Le choix de FFmpeg aussi : Melyxar fait tourner son propre FFmpeg, ffmpeg-melyxar, et aucun autre (voir le [README](README.md)). Le texte ci-dessous est conservé tel quel pour garder la trace du raisonnement.
 
 ## Verdict global
 
@@ -166,7 +166,7 @@ Trois sujets structurent tout : le **modèle de données** (une œuvre n'est pas
 | Crate | Rôle |
 |---|---|
 | `core` | Types métier (bibliothèque, œuvre, source, piste, décision de lecture, profil client), identifiants, erreurs, traits des ports vraiment interchangeables. Aucune dépendance technique. |
-| `config` (nouveau) | Chargement de la configuration (TOML, variables d'environnement) : chemins des données, du cache, des transcodages, du binaire FFmpeg, limites. |
+| `config` (nouveau) | Chargement de la configuration (fichier TOML) : chemins des données, du cache, des transcodages, du binaire FFmpeg, limites. |
 | `database` | SQLx, migrations, fonctions d'accès renvoyant des types de `core`. Seul endroit où du SQL existe. |
 | `ffmpeg` (nouveau) | Bas niveau : trouve le binaire, détecte version et capacités, constructeur de commande typé, lancement et supervision de processus (arrêt propre, délai de grâce, progression). Seul endroit qui lance FFmpeg ou ffprobe. |
 | `container` (nouveau) | Lit l'index que le fichier porte déjà, pour savoir où son image peut être démarrée sans le traverser : tables d'un MP4, MOV ou M4V, repères de recherche d'un MKV ou d'un WebM. Ne lance aucun binaire et ne devine rien : un conteneur inconnu ou un index d'une forme incertaine ne répond rien, et l'appelant retombe sur la lecture complète par `ffmpeg`. |
@@ -177,7 +177,12 @@ Trois sujets structurent tout : le **modèle de données** (une œuvre n'est pas
 | `streaming` (remplace `transcoder`) | Sessions de lecture : dossier temporaire, playlist générée par le serveur, segments à la demande, limite de transcodages simultanés, battement de cœur, nettoyage. Utilise `ffmpeg`. |
 | `jobs` | File de tâches en mémoire persistée en base : scan, identification, images. Priorités, annulation, progression par étape. Une tâche coupée par un redémarrage est marquée comme telle, et relancée seule en priorité basse : le travail reprend là où il en était parce que chaque passe demande ce qui reste à faire. |
 | `app` (nouveau) | Cas d'usage : « scanner cette bibliothèque », « démarrer une lecture », « enregistrer la progression ». Assemble les modules. |
-| `auth` | Utilisateurs, mots de passe, jetons. Dès la V0.1 sous forme minimale (un utilisateur par défaut). |
+| `auth` | Mots de passe, jetons de session et secrets scellés : pur, sans base, sans HTTP, sans horloge. Dès la V0.1 sous forme minimale (un utilisateur par défaut). |
+| `tags` (nouveau) | Lit en place ce qu'un fichier de musique dit de lui-même (balises, sonorité), sans lancer d'outil. Voir [06-musique.md](06-musique.md). |
+| `sound` et `sight` (nouveaux) | Écrivent un passage de son (`sound`) ou d'images (`sight`) sous une forme assez petite pour le comparer à un autre : repérage des génériques d'une série. |
+| `translate` (nouveau) | Traduction des sous-titres de l'anglais vers le français, sur la machine. Texte pur, le modèle est derrière un moteur interchangeable. |
+| `system` (nouveau) | Ce que dépense la machine (processeur, mémoire, réseau, cartes graphiques), lu dans les fichiers du noyau et les pilotes. |
+| `import` (nouveau) | Lit les fichiers d'un serveur Emby ou Jellyfin (comptes, vus, reprises, favoris, listes) à partir d'une copie, sans le faire tourner. |
 | `server` | Axum : routes, objets de transfert (jamais les types de la base), OpenAPI, service du frontend statique, authentification. |
 | `melyxar` (binaire) | Lit la configuration, ouvre la base, applique les migrations, détecte FFmpeg, démarre les tâches de fond et le serveur, gère l'arrêt propre sur SIGTERM. |
 
@@ -196,13 +201,23 @@ graph TD
   app --> jobs
   app --> auth
   app --> container
+  app --> database
+  app --> ffmpeg
+  app --> media_probe
+  app --> sound
+  app --> sight
+  app --> tags
+  app --> translate
+  app --> import
+  app --> system
   container --> core
-  library --> media_probe
-  library --> database
-  metadata --> database
+  library --> tags
+  sound --> core
+  sight --> core
+  metadata --> core
   streaming --> ffmpeg
+  streaming --> media_probe
   jobs --> database
-  auth --> database
   media_probe --> ffmpeg
   media_probe --> core
   database --> core
@@ -211,7 +226,7 @@ graph TD
   core[core + config, aucune dépendance interne]
 ```
 
-`playback` ne dépend que de `core`, ce qui garantit qu'elle reste testable sans base ni FFmpeg. `container` non plus : elle ne fait que lire des octets dans un fichier. `media_probe` et `streaming` passent tous deux par `ffmpeg`.
+`playback` ne dépend que de `core`, ce qui garantit qu'elle reste testable sans base ni FFmpeg. `container` non plus : elle ne fait que lire des octets dans un fichier. `media_probe` et `streaming` passent tous deux par `ffmpeg`. `auth`, `tags`, `translate`, `system` et `import` n'ont aucune dépendance interne (non dessinées). `config` ne dépend que de `core`. `app` seule assemble les briques et `server` ne dépend que d'elle, de `jobs`, de `config` et de `core`.
 
 ### Gain et coût des trois ajustements
 

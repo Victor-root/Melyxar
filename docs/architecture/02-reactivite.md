@@ -39,7 +39,7 @@ Les PC du mainteneur sont sous Windows et le LXC est facile d'accès : **la comp
 
 **LXC retenu : 100 Go de disque, 16 Go de mémoire, 12 threads** (monter à 16 si les autres services de l'hôte le permettent ; le gain ne concerne que la compilation). Le 16 Go se justifie par la compilation, pas par le serveur. Deux précautions : la compilation tourne en priorité basse pour ne pas faire saccader une lecture en cours, et les métadonnées SQLx restent versionnées dans le dépôt pour que la compilation ne dépende jamais de l'état de la base. Plus tard, GitHub pourra compiler automatiquement et publier un exécutable prêt ; ce sera la bonne façon de distribuer Melyxar à d'autres.
 
-**L'Intel Arc A380** est l'une des meilleures cartes bon marché pour un serveur multimédia : décodage et encodage H.264, HEVC et AV1, tonemapping HDR sur la carte. Elle demande un noyau récent sur l'hôte Proxmox, le pilote Intel dans le LXC, et le passage de `/dev/dri` au conteneur. La distribution FFmpeg de Jellyfin est la référence pour cette carte.
+**L'Intel Arc A380** est l'une des meilleures cartes bon marché pour un serveur multimédia : décodage et encodage H.264, HEVC et AV1, tonemapping HDR sur la carte. Elle demande un noyau récent sur l'hôte Proxmox, le pilote Intel dans le LXC, et le passage de `/dev/dri` au conteneur. Melyxar fait tourner pour elle, comme pour les autres, son propre FFmpeg (ffmpeg-melyxar).
 
 ## 2. Jellyfin contre Emby : faits et hypothèses
 
@@ -78,8 +78,8 @@ Ces chiffres deviennent les cibles de Melyxar.
 
 | Chemin chaud (à chaque clic, moins de 50 ms) | Chemin froid (en arrière-plan, sans budget) |
 |---|---|
-| Navigateur : grille virtualisée, cache des réponses, images gardées par le navigateur | Scan et identité des fichiers : parcours, détection des ajouts, renommages, absences |
-| API de navigation : une requête par écran, réponse légère, ETag, pagination par curseur | ffprobe, TMDb, images sources : parallélisme borné, priorité basse, annulable |
+| Navigateur : grille en blocs que le navigateur saute hors écran, cache des réponses, images gardées par le navigateur | Scan et identité des fichiers : parcours, détection des ajouts, renommages, absences |
+| API de navigation : une requête par écran, réponse légère, pagination par curseur | ffprobe, TMDb, images sources : parallélisme borné, priorité basse, annulable |
 | Lecture indexée : colonnes de navigation, tri par index, aucun calcul, aucun décodage | Précalcul : titre de tri, couleur dominante, tailles d'images, comptages, index de recherche |
 | Images déjà prêtes : fichiers WebP aux tailles fixes, URL avec empreinte, cache un an | Écriture par lots : transactions courtes, une seule connexion d'écriture, événement « bibliothèque modifiée » |
 
@@ -106,11 +106,11 @@ Une grille affiche des **cartes** (titre, année, affiche, note, progression, vu
 - Pagination par curseur (« les cent suivants après ce titre ») plutôt que par décalage : instantané au 90 000e élément. Gratuit dès le début, coûteux à changer après.
 - Filtres courants (genre, décennie, non vu, résolution) par tables de liaison indexées.
 - Comptages recalculés à l'écriture et stockés, jamais comptés à la lecture.
-- Recherche par FTS5, alimenté à l'écriture, recherche par préfixe pour la saisie en direct.
+- Recherche par `LIKE` sur le titre et le titre de tri, tenue sous le budget à 100 000 œuvres (pas de FTS5 pour l'instant).
 
 ### Les images : le poste qui décide tout
 
-- Générer à l'écriture un jeu de tailles fixes (par exemple 240, 480, 960 px de large pour les affiches, deux tailles pour les fonds), en WebP. Pour 100 000 films : environ 10 Go de cache sur le NVMe.
+- Générer à l'écriture un jeu de tailles fixes (200, 400 et 800 px de large pour les affiches, cinq tailles de 640 à 3840 px pour les fonds), en WebP. Pour 100 000 films : environ 10 Go de cache sur le NVMe.
 - Des URL qui portent une empreinte du contenu : l'URL change quand l'affiche change, donc le navigateur peut garder l'image un an. Mécanisme le plus rentable de la liste.
 - Une couleur dominante ou un flou miniature stockés en base et renvoyés dans la liste : la grille s'affiche colorée avant la première image, sans sauts de mise en page.
 - Jamais de redimensionnement sur le chemin chaud. Si une taille manque, renvoyer la plus proche et planifier la génération en tâche de fond.
@@ -118,9 +118,8 @@ Une grille affiche des **cartes** (titre, année, affiche, note, progression, vu
 
 ### Le cache serveur : moins qu'on ne croit
 
-Avec SQLite sur NVMe et des index bien posés, le cache du système tient la base en mémoire. Un cache applicatif générique serait prématuré. Deux exceptions dès le début :
-- ETags sur les réponses de l'API.
-- Un numéro de version par bibliothèque, incrémenté à chaque écriture, qui sert aux ETags, à l'invalidation du cache client et aux notifications temps réel.
+Avec SQLite sur NVMe et des index bien posés, le cache du système tient la base en mémoire. Un cache applicatif générique serait prématuré. Une exception dès le début :
+- Un numéro de version par bibliothèque, incrémenté à chaque écriture, qui sert à l'invalidation du cache client et aux notifications temps réel. Les réponses de l'API n'ont pas d'ETag pour l'instant (seule l'interface servie en porte).
 
 ## 5. Empêcher les travaux de fond de ralentir la navigation
 
@@ -135,9 +134,9 @@ Avec SQLite sur NVMe et des index bien posés, le cache du système tient la bas
 
 ## 6. Côté client
 
-- **Cache des réponses et rafraîchissement silencieux.** TanStack Query garde chaque réponse, l'affiche immédiatement au retour, revalide en arrière-plan avec l'ETag. Le numéro de version de bibliothèque (WebSocket ou événements serveur) invalide exactement ce qui a changé.
+- **Cache des réponses et rafraîchissement silencieux.** Le client garde ce que chaque écran a montré en dernier (`web/src/kept.ts`, une quarantaine d'écrans en mémoire), le redessine tout de suite au retour et interroge le serveur en silence pour le mettre à jour. Une ligne en direct (`web/src/live.tsx`) dit quand les bibliothèques ont bougé.
 - **Préchargement ciblé.** Survoler une carte 100 ms précharge sa fiche et son fond. Ouvrir une bibliothèque précharge la page suivante aux deux tiers du défilement. L'accueil précharge les premières cartes de chaque section visible, pas plus. Jamais « toute la bibliothèque ».
-- **Virtualisation des grilles.** Une grille de 5 000 cartes n'existe dans la page que pour la centaine visible. Indispensable dès quelques centaines d'éléments, donc dès la V0.1. Les cartes ont une taille prévisible.
+- **Grilles en blocs.** Les cartes sont groupées en blocs de quelques rangées entières, que le navigateur saute tant qu'ils sont hors écran (`content-visibility`) ; seuls les premiers blocs sont fabriqués avec la grille, les autres suivent par étapes. Les cartes ont une taille prévisible.
 - **Images adaptées.** `srcset` et `sizes` pour demander la taille juste au-dessus de l'affichage réel. Chargement paresseux natif hors écran, priorité haute pour le visible. Couleur dominante en fond immédiat, aucun saut de mise en page.
 - **Ce qui ne doit pas être fait côté client.** Trier ou filtrer en mémoire une liste chargée en entier, dupliquer la logique métier, maintenir une copie locale de la base. Le client est un cache d'affichage, pas une seconde source de vérité.
 
@@ -155,8 +154,8 @@ Avec SQLite sur NVMe et des index bien posés, le cache du système tient la bas
 | WAL, écrivain unique, transactions courtes | Discipline de code dans `database`. |
 | Parallélisme borné et priorité basse des tâches de fond | Quelques lignes dans `jobs`. |
 | Rien de lourd sur les threads asynchrones | Règle de revue de code. |
-| Version de bibliothèque et ETags | Deux colonnes et un en-tête. |
-| Virtualisation des grilles et cache des réponses côté client | Fondations du frontend. |
+| Version de bibliothèque | Une colonne. |
+| Grilles en blocs et cache des réponses côté client | Fondations du frontend. |
 | Journalisation des temps par requête et générateur de bibliothèque synthétique | Sans mesure dès le premier jour, on ne saura jamais quand on a régressé. |
 
 ### Prématuré, voire nuisible
@@ -189,10 +188,9 @@ Avec SQLite sur NVMe et des index bien posés, le cache du système tient la bas
 
 ### Instrumentation dès la V0.1
 
-- Un temps par requête dans les journaux : route, durée totale, durée en base, nombre de requêtes SQL. Le nombre de requêtes SQL par page est l'indicateur le plus précieux (détecte le « N+1 »).
+- Un temps par requête dans les journaux : méthode, route, statut et durée totale, pour les réponses d'au moins 5 ms. Le nombre de requêtes SQL par réponse n'est volontairement pas rapporté (le pilote les lance sur ses propres threads, on ne pourrait pas les attribuer à la requête) : le banc le lit autrement.
 - L'en-tête Server-Timing sur chaque réponse, visible dans Brave.
-- Des histogrammes exposés (format Prometheus) pour les routes, les tâches de fond et la file d'écriture.
-- Le client mesure le temps entre le clic et la grille affichée, et l'envoie au serveur.
+- Côté client, un enregistreur intégré (`melyxar.measure()` puis `melyxar.report()` dans la console), local au navigateur. Pas d'histogrammes Prometheus, et le client n'envoie pas ses temps au serveur.
 
 ### Banc d'essai synthétique
 
@@ -208,7 +206,7 @@ Reste à faire : la mesure pendant un scan et deux transcodages, qui demande une
 
 ### Ce que le banc a trouvé
 
-Trois défauts qu'une collection de cinquante films ne pouvait pas montrer, tous corrigés le jour où ils ont été mesurés :
+Quatre défauts qu'une collection de cinquante films ne pouvait pas montrer, tous corrigés le jour où ils ont été mesurés :
 
 0. **Une requête sait désormais qui la pose.** Chaque réponse commence par retrouver le compte derrière le cookie : une lecture par empreinte, indexée, plus la liste des médiathèques accordées. Mesuré en release sur cent mille œuvres inventées, cela coûte moins d'une milliseconde, et le dernier usage d'une session n'est réécrit qu'une fois périmé, au plus une fois par heure et par appareil. Sans ce délai, un film regardé demanderait une écriture par segment derrière chaque scan, sur l'unique connexion d'écriture. Le filtrage par médiathèque autorisée ne coûte rien au compte qui les voit toutes, qui est celui auquel ce serveur répond presque toujours : la question est tranchée avant toute lecture.
 
@@ -225,11 +223,11 @@ Mesuré à 100 000 œuvres, la cible, et vérifié à 500 000, cinq fois la cibl
 
 ### Détection des régressions
 
-Le banc tourne en intégration continue à chaque changement, sur la base de 50 000, et compare aux centiles de référence. **Une dégradation de plus de 20 % sur une cible fait échouer la vérification**, en nommant la route.
+Pas d'intégration continue : `melyxar bench run` se lance à la main (ou par l'entrée de menu du script d'installation) et sort en erreur dès qu'un budget est dépassé, en nommant la page. Il ne compare pas à des centiles de référence enregistrés.
 
 ## 9. Outils pour un mainteneur non-développeur
 
-- **Une commande de diagnostic** (`melyxar doctor`) : version de FFmpeg et accélérations détectées, accès à `/dev/dri`, permissions sur chaque racine, mode WAL, taille de la base et du cache, temps des cinq requêtes de référence. Résultat à coller dans une conversation.
+- **Une commande de diagnostic** (`melyxar doctor`) : version de FFmpeg et accélérations détectées, accès à `/dev/dri`, permissions sur chaque racine, mode WAL, taille de la base, état de l'entretien et du catalogue. Résultat à coller dans une conversation.
 - **Une page « Diagnostic » dans l'interface** avec les mêmes informations, plus les tâches de fond, la file d'écriture, les sessions de lecture et leurs décisions.
 - **Des journaux structurés lisibles** : une ligne par requête avec sa durée, une par décision de lecture avec ses raisons, une par lot de scan. Niveau réglable sans recompiler.
 - **Un export de diagnostic en un clic** : journaux récents, résultat de la commande, configuration sans les secrets.

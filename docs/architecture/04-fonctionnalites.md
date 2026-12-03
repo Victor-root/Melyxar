@@ -51,7 +51,7 @@ L'administrateur doit pouvoir remplacer facilement l'identité par défaut de Me
   3. Le serveur accepte une position accompagnée de son horodatage, et ne l'écrase jamais avec une plus ancienne. Sans cette règle, une position en retard arrivant après une plus récente ferait reculer la reprise.
 - L'écriture de progression ne bloque jamais une réponse : elle est mise en file et confirmée immédiatement.
 
-**Quand.** Progression et reprise au jalon 4. Favoris, lu/non lu manuel et compteurs au jalon 3 pour le modèle, visibles dans l'interface au même moment. Les compteurs de séries n'ont de sens qu'avec les séries, donc après la V0.1, mais **les colonnes et le mécanisme de mise à jour sont posés dès le départ**.
+**Quand.** Progression et reprise au jalon 4. Favoris, lu/non lu manuel et compteurs au jalon 3 pour le modèle, visibles dans l'interface au même moment. Les compteurs de séries n'ont de sens qu'avec les séries, donc au jalon 10 (séries), mais **les colonnes et le mécanisme de mise à jour sont posés dès le départ**.
 
 ## 4. Lecture
 
@@ -76,9 +76,9 @@ L'anneau de chargement affiche donc une progression réelle sur les étapes 3 et
 
 Le réglage du volume doit répondre de façon régulière de 0 à 100 %, sans que tout se joue dans la moitié haute.
 
-**Ce que cela implique.** L'erreur habituelle est de brancher directement la position du curseur sur la propriété de volume de l'élément vidéo, ou d'y appliquer une courbe trop agressive (cubique, ou basée sur les décibels). L'oreille ne perçoit pas l'amplitude linéairement : il faut une courbe de puissance modérée entre la position du curseur et l'amplitude appliquée, de l'ordre de 1,5 à 2, puis **vérifier à l'oreille sur toute la course**, notamment à 10, 25, 50 et 75 %. C'est un réglage court à écrire mais qui doit être testé, pas supposé. Le volume choisi est mémorisé dans les préférences de l'utilisateur.
+**Ce que cela implique.** L'erreur habituelle est de brancher directement la position du curseur sur la propriété de volume de l'élément vidéo, ou d'y appliquer une courbe trop agressive (cubique, ou basée sur les décibels). L'oreille ne perçoit pas l'amplitude linéairement : il faut une courbe de puissance modérée entre la position du curseur et l'amplitude appliquée, de l'ordre de 1,5 à 2, puis **vérifier à l'oreille sur toute la course**, notamment à 10, 25, 50 et 75 %. C'est un réglage court à écrire mais qui doit être testé, pas supposé. Le volume choisi est mémorisé par le navigateur (volume et sourdine), d'un film à l'autre.
 
-**Quand.** Jalon 4, dès le premier lecteur.
+**Décision.** Pas de courbe finalement : le curseur règle le volume tel quel, et c'est jugé juste à l'oreille.
 
 ### Bandes annonces
 
@@ -105,7 +105,7 @@ Le modèle doit donc accepter qu'une œuvre possède des **vidéos annexes** (ba
 - **La normalisation audio se mesure au scan, pas à la lecture.** La mesure de sonie selon la norme EBU R128 se fait par une analyse du fichier, qui prend du temps : c'est du chemin froid. Le résultat (sonie intégrée et crête) est stocké par piste audio, puis appliqué à la lecture sous forme de simple gain, ce qui ne coûte rien. Deux modes à prévoir : ramener chaque morceau au même niveau, ou conserver les écarts au sein d'un même album. Pour les films, le sujet voisin est la compression de plage dynamique lors du passage du multicanal à la stéréo, qui évite les dialogues inaudibles et les explosions assourdissantes.
 - **Décision à prendre maintenant : ajouter la colonne de sonie aux pistes audio dès la première migration**, même si le calcul n'arrive qu'au jalon musique. Sinon il faudra réanalyser toute la bibliothèque.
 
-**Quand.** Le modèle générique et les colonnes de sonie dès le jalon 0. La bibliothèque musicale complète est un jalon à part entière, après la V0.1. La normalisation pour les films peut arriver avec le transcodage.
+**Quand.** Le modèle générique et les colonnes de sonie dès le jalon 0. La bibliothèque musicale complète est un chantier à part entière, livré (voir `06-musique.md`), avec la normalisation de la musique (mesure au scan, modes morceau et album). La normalisation pour les films n'est pas faite : leur sonie n'est pas mesurée.
 
 ## 6. Administration
 
@@ -134,7 +134,7 @@ Quand l'administrateur doit intervenir, les utilisateurs doivent être prévenus
 
 ## 7. Accès et chiffrement
 
-Trois possibilités proposées à l'administrateur, sans le noyer sous la technique :
+Les possibilités proposées à l'administrateur, sans le noyer sous la technique :
 
 1. **Derrière un reverse proxy** : Melyxar sert en HTTP simple, le proxy s'occupe du chiffrement. C'est la configuration du mainteneur et la plus courante.
 2. **Certificat auto-signé généré par Melyxar** : le serveur fabrique son certificat et sert directement en HTTPS.
@@ -168,7 +168,7 @@ Le mainteneur utilise la télévision, pas le téléphone. La question est de sa
 
 **Ce que cela implique côté serveur.** Rien de neuf si les règles déjà posées sont respectées : authentification par jeton et non par cookie, images disponibles en plusieurs tailles, pagination partout, profil de capacités envoyé par le client, aucune logique métier côté client. Un client de télévision enverra simplement un profil différent. Le travail se fera bien plus tard, mais chaque écart à ces règles se paiera à ce moment-là.
 
-**Quand.** Bien après la V0.1.
+**Quand.** Après la V0.1. Fait pour l'essentiel : un seul APK pour le téléphone et la télévision, dans `android/`. Sur le téléphone, l'interface web dans une vue web, avec le natif réduit au choix du serveur, au moteur audio et à l'image de la vidéo ; sur la télévision, une interface native (voir le README des décisions et `03-plan.md`).
 
 ## 10. Ce que cela change dans les fondations
 
@@ -195,11 +195,11 @@ Résumé des décisions à intégrer **avant la première migration**, parce qu'
 - **Jalon 1** gagne : détection des bandes annonces locales pendant le scan.
 - **Jalon 2** gagne : récupération des liens de bandes annonces depuis TMDb.
 - **Jalon 3** gagne : jetons de thème et internationalisation dès le premier composant, disposition inspirée d'Emby, lu/non lu, favoris, route publique d'identité visuelle.
-- **Jalon 4** gagne : courbe de volume vérifiée à l'oreille, sauvegarde de progression résistante aux coupures.
+- **Jalon 4** gagne : volume vérifié à l'oreille, sauvegarde de progression résistante aux coupures.
 - **Jalon 5** gagne : état de préparation de lecture avec étapes nommées et progression réelle, lecture des bandes annonces.
 - **Nouveau jalon 8** : personnalisation et administration (thème, couleur d'accentuation, CSS personnalisé, identité visuelle, page de connexion, mode maintenance).
 - **Nouveau jalon 9** : accès et chiffrement, avec les quatre options.
-- **Après la V0.1** : séries et compteurs visibles, bibliothèque musicale et normalisation, clients Android TV puis Android.
+- **Après la V0.1** : séries et compteurs visibles (jalon 10, fait), bibliothèque musicale et normalisation de la musique (faites ; reste la normalisation des films), clients Android TV et Android (faits pour l'essentiel).
 
 ## 12. Utilisateurs, droits et confidentialité
 
@@ -213,7 +213,7 @@ Décisions validées.
 
 **Ce que cela implique.** Une table de droits par utilisateur et une table de journal d'activité. Le journal grossit vite : il est indexé par date, purgé automatiquement, et jamais lu sur le chemin chaud. Les sessions en cours vivent en mémoire et sont diffusées au tableau de bord par le flux d'événements, elles ne s'écrivent pas en base à chaque seconde.
 
-**Quand.** Le modèle au jalon 0, l'application des droits au jalon 8, le journal et les sessions au jalon 7.
+**Quand.** Le modèle au jalon 0, l'application des droits au jalon 8, le journal et les sessions au jalon 7. La limite de classification d'âge est stockée par compte mais ne sert encore qu'à trier les annonces de nouveau contenu : rien n'est filtré des grilles, de la recherche ni de la lecture.
 
 ## 13. Personnes, collections, étiquettes et listes
 
@@ -226,7 +226,7 @@ Décisions validées.
 
 **Ce que cela implique.** Trois groupes de tables nouvelles, toutes à créer dès la première migration parce qu'elles s'insèrent dans des requêtes de navigation qu'il serait pénible de reprendre ensuite.
 
-- **Personnes** : une table des personnes (nom, photo, identifiants externes) et une table de participation qui relie une personne à une œuvre avec son rôle (acteur, réalisateur, scénariste), le nom du personnage joué et l'ordre d'affichage. Une même personne ne doit exister qu'une fois, quelle que soit le nombre de films où elle apparaît, sinon la filmographie devient impossible.
+- **Personnes** : une table des personnes (nom, photo, identifiants externes) et une table de participation qui relie une personne à une œuvre avec son rôle (acteur, réalisateur, scénariste), le nom du personnage joué et l'ordre d'affichage. Une même personne ne doit exister qu'une fois, quel que soit le nombre de films où elle apparaît, sinon la filmographie devient impossible.
 - **Collections** : une table de collections et une table de liaison. Les collections viennent de deux sources : celles que TMDb connaît (une saga officielle) et celles créées à la main. Les deux cohabitent dans la même table avec une origine indiquée, sinon un rafraîchissement des métadonnées effacerait les collections manuelles.
 - **Étiquettes et listes de lecture** : une table chacune plus une liaison. Les listes de lecture sont ordonnées et appartiennent à un utilisateur ; les étiquettes sont partagées.
 
@@ -263,15 +263,15 @@ Décisions validées.
 
 **Ce que cela implique.**
 
-- La conversion des couleurs est aujourd'hui automatique et sans appel : un film à large gamme est converti parce qu'aucun navigateur ici ne l'affiche correctement. C'est juste par défaut et ça le reste. Mais sur un PC dont l'écran est en HDR et dont le système l'a activé, cette conversion fait perdre exactement ce que le film contient, et coûte en plus une reconstruction complète de l'image, puisque changer les couleurs oblige à redessiner chaque pixel. Le serveur ne peut pas savoir ce qu'il y a devant l'écran ; la personne qui regarde, si.
+- La conversion des couleurs était au départ automatique et sans appel : un film à large gamme est converti parce qu'aucun navigateur ici ne l'affiche correctement. C'est juste par défaut et ça le reste. Mais sur un PC dont l'écran est en HDR et dont le système l'a activé, cette conversion fait perdre exactement ce que le film contient, et coûte en plus une reconstruction complète de l'image, puisque changer les couleurs oblige à redessiner chaque pixel. Le serveur ne peut pas savoir ce qu'il y a devant l'écran ; la personne qui regarde, si.
 - Donc deux endroits pour dire non, et pas un seul. **Pendant la lecture**, un interrupteur valable pour ce film-là, qui relance la lecture puisque l'image est reconstruite autrement, et qui revient à l'automatique au film suivant. **Dans les paramètres du spectateur**, un « ne jamais convertir » qui devient son défaut, que l'interrupteur peut encore contredire film par film. Décoché par défaut dans les deux cas : personne ne doit tomber dessus par accident.
 - **Un cas à traiter à part.** Une image Dolby Vision de profil 5 servie sans conversion n'est pas délavée, elle est verte et violette. L'interrupteur doit le dire à cet endroit plutôt que laisser quelqu'un casser sa lecture sans comprendre pourquoi.
 - **Refuser la conversion ne donne pas la lecture directe pour autant.** Le film peut rester reconstruit pour son codec, pour son son ou pour ses sous-titres. Ce que le panneau des données de lecture montre déjà, et qui doit continuer à dire la vérité quand l'interrupteur est mis.
 - L'image dans l'image et la vitesse de lecture sont des fonctions natives du navigateur, disponibles aussi bien en lecture directe qu'en flux HLS. Peu de travail, à condition que le lecteur soit écrit comme un module isolé possédant l'élément vidéo, ce qui est déjà la règle.
 - **Le saut d'intro demande un vrai travail.** Aucune métadonnée publique ne dit où commence un générique. Trois sources possibles, à combiner : les chapitres présents dans le fichier quand ils existent et portent un nom explicite ; une détection automatique qui compare les empreintes sonores des épisodes d'une même saison pour trouver le passage commun, ce qui est la méthode utilisée par l'extension correspondante de Jellyfin ; et la correction manuelle. C'est une analyse de fond coûteuse, à l'échelle d'une saison entière, mais elle ne se fait qu'une fois.
-- Le modèle doit donc prévoir des **segments repérés** dans une source média : début et fin, avec un type (récapitulatif, générique de début, générique de fin, publicité). Le même mécanisme sert au bouton « épisode suivant » qui apparaît pendant le générique de fin. Cette table est à créer dès le départ même si elle ne se remplit qu'avec les séries.
+- Le modèle doit donc prévoir des **segments repérés** dans une source média : début et fin, avec un type (récapitulatif, générique de début, générique de fin, publicité). Le même mécanisme sert au bouton « épisode suivant » qui apparaît pendant le générique de fin, ou pendant les trente dernières secondes d'un épisode dont le générique n'est pas repéré. Cette table est à créer dès le départ même si elle ne se remplit qu'avec les séries.
 
-**Quand.** Reprise, langues, vitesse, image dans l'image et raccourcis au jalon 4. Apparence des sous-titres au jalon 5. Refus de la conversion des couleurs au jalon 8, avec les autres réglages du spectateur. Enchaînement et saut d'intro avec les séries, après la V0.1 ; la table des segments dès le jalon 0.
+**Quand.** Reprise, langues, vitesse, image dans l'image et raccourcis au jalon 4. Apparence des sous-titres au jalon 5. Refus de la conversion des couleurs au jalon 8, avec les autres réglages du spectateur. Enchaînement et saut d'intro avec les séries (jalon 10, faits) ; la table des segments dès le jalon 0.
 
 ## 16. Correction et gestion des médias
 
@@ -286,7 +286,7 @@ Décisions validées.
 
 - La recherche manuelle demande une route qui interroge le fournisseur avec un texte libre et une année facultative, et une route qui applique la correspondance choisie. Elle doit aussi permettre de saisir directement un identifiant TMDb ou IMDb, ce qui est souvent le plus rapide quand le titre est ambigu.
 - **La suppression du fichier sur le disque est l'opération la plus dangereuse de tout le projet.** Règles sans exception : jamais de chemin venant du client, seulement un identifiant interne que le serveur résout lui-même ; vérification que le chemin résolu est bien sous une racine déclarée ; case décochée par défaut et texte explicite disant ce qui sera effacé ; réservée à un administrateur disposant du droit correspondant ; et une entrée dans le journal d'activité. Une suppression seulement en base, sans toucher au disque, reste l'option par défaut.
-- **Point pratique sur les permissions du LXC.** Vos dossiers médias appartiennent à l'utilisateur et au groupe `jellyfin` avec les droits d'écriture pour le groupe. Pour que Melyxar puisse effacer un fichier, son utilisateur système devra appartenir à ce groupe. Tant que ce n'est pas fait, la lecture fonctionnera parfaitement mais la suppression sur disque échouera. À traiter au moment où la fonction sera activée, pas avant.
+- **Point pratique sur les permissions.** Pour que Melyxar puisse effacer un fichier, son utilisateur système doit pouvoir écrire dans les dossiers de médias, par exemple en appartenant au groupe qui en est propriétaire. Sans cela, la lecture fonctionne parfaitement mais la suppression sur disque échoue.
 - Le téléchargement sert le fichier d'origine avec le droit correspondant vérifié. Il ne doit pas passer par le chemin de transcodage.
 
 **Quand.** Correction d'identification au jalon 2. Modification manuelle au jalon 3. Suppression et téléchargement au jalon 8, avec les droits.
@@ -295,7 +295,7 @@ Décisions validées.
 
 Décision validée : sauvegarde automatique de la base, quotidienne, avec quelques copies conservées. La base étant un simple fichier, la sauvegarde se fait avec le mécanisme prévu par SQLite, qui produit une copie cohérente pendant que le serveur tourne. Les fichiers envoyés par l'administrateur (logo, fonds) sont inclus. Le cache d'images et les transcodages ne le sont pas, ils se régénèrent.
 
-**Quand.** Jalon 8.
+**Quand.** Jalon 8. En partie fait : le script d'installation sauvegarde la base avec ce mécanisme, depuis son menu et avant chaque mise à jour, et garde sept copies ; rien de quotidien, et les fichiers envoyés ne sont pas inclus.
 
 ## 18. Hors périmètre
 
@@ -303,7 +303,7 @@ Exclus définitivement : télévision en direct, enregistrement, extensions tier
 
 **Trakt** est écarté pour l'instant, sans conséquence sur les fondations : la synchronisation se brancherait plus tard sur les événements de progression déjà prévus. Le paragraphe ci-dessous décrit ce dont il s'agit, pour mémoire.
 
-**Trakt, pour mémoire.** C'est un service en ligne qui tient l'historique de tout ce qu'une personne regarde, quelle que soit l'application utilisée. Marquer un film comme vu dans Melyxar le ferait apparaître sur le profil Trakt, et une autre application saurait qu'il est vu. Cela sert à ceux qui utilisent plusieurs applications, qui veulent des statistiques annuelles ou qui suivent des listes publiques. En contrepartie, cela demande un compte chez un tiers et cela envoie l'historique de visionnage à ce tiers. Ce n'est pas structurant : la synchronisation se brancherait plus tard sur les événements de progression déjà prévus. Décision reportée, sans conséquence sur les fondations.
+**Trakt, pour mémoire.** C'est un service en ligne qui tient l'historique de tout ce qu'une personne regarde, quelle que soit l'application utilisée. Marquer un film comme vu dans Melyxar le ferait apparaître sur le profil Trakt, et une autre application saurait qu'il est vu. Cela sert à ceux qui utilisent plusieurs applications, qui veulent des statistiques annuelles ou qui suivent des listes publiques. En contrepartie, cela demande un compte chez un tiers et cela envoie l'historique de visionnage à ce tiers.
 
 ## 19. Métadonnées, recherche et navigation
 
@@ -319,7 +319,7 @@ Décisions validées.
 
 **Ce que cela implique.** Les métadonnées textuelles sont stockées par langue, ce qui veut dire une table de traductions plutôt que des colonnes de texte sur l'œuvre. C'est une décision de schéma à prendre maintenant. L'écran de choix d'utilisateur passe par la route publique déjà prévue, qui renverra alors la liste des comptes et leurs avatars : c'est une divulgation volontaire, d'où le réglage pour la désactiver. Les statistiques se calculent depuis le journal d'activité, sans table supplémentaire, mais sur des données historiques qui doivent survivre à la purge du journal : un résumé mensuel agrégé est conservé au-delà.
 
-**Quand.** Langue et traductions au jalon 2. Recherche, tri, filtres et liste à voir au jalon 3. Choix d'utilisateur et statistiques au jalon 8. Sous-titres en ligne après la V0.1.
+**Quand.** Langue et traductions au jalon 2. Recherche, tri, filtres et liste à voir au jalon 3. Choix d'utilisateur et statistiques au jalon 8. Sous-titres en ligne faits : recherche et téléchargement par l'administrateur depuis OpenSubtitles, avec la clé et le compte réglés dans l'administration.
 
 ## 20. Plusieurs versions d'une même œuvre
 
@@ -331,15 +331,15 @@ Décision révisée : **un sélecteur de version est bien voulu.** Le mainteneur
 - Une version est proposée par défaut, choisie sur des critères simples et prévisibles : la résolution la plus haute, puis le débit le plus élevé. Pas de choix dépendant de la connexion ou de l'appareil, qui rendrait le comportement imprévisible pendant les tests.
 - Le choix d'une version est mémorisé pour la session en cours, pas de façon permanente : relancer le film plus tard repart sur la version par défaut.
 - La progression reste attachée à l'œuvre, pas à la version. Regarder la moitié d'un film puis reprendre sur une autre copie reprend au bon endroit.
-- Le sélecteur n'apparaît que lorsqu'il y a plus d'une version, ce qui est le cas ordinaire.
+- Le sélecteur n'apparaît que lorsqu'il y a plus d'une version, ce qui n'est pas le cas ordinaire.
 
 **Quand.** Modèle au jalon 0, déjà présent. Sélecteur et choix par défaut au jalon 3 pour l'affichage, actif à la lecture au jalon 4.
 
 ## 21. Contrôle à distance
 
-Piloter la lecture d'un appareil depuis un autre est souhaité mais explicitement **sans priorité**, à traiter bien plus tard. L'envoi vers un Chromecast n'est pas décidé.
+Piloter la lecture d'un appareil depuis un autre était souhaité mais explicitement **sans priorité**. C'est fait depuis (module `remote` de la crate `app`, bouton « cast » de l'en-tête) : un appareil d'un compte pilote un autre appareil du même compte par la ligne en direct. L'envoi vers un Chromecast n'est pas décidé, et le projet n'a aucune dépendance à Google.
 
-**Ce que cela implique dès maintenant.** Rien, à une condition déjà respectée : les sessions de lecture sont identifiées côté serveur et diffusées par le flux d'événements. Un pilotage à distance consiste alors à envoyer une commande à une session existante, ce que la structure permettra sans refonte.
+**Ce que cela impliquait.** Rien, à une condition respectée : les sessions de lecture sont identifiées côté serveur et diffusées par le flux d'événements. Un pilotage à distance consiste alors à envoyer une commande à une session existante, sans refonte.
 
 ## 22. Installation, mise à jour et publication
 
@@ -362,7 +362,7 @@ L'installation et la première configuration dans le LXC se font par un **script
 - Sauvegarde avant toute modification, et restauration possible.
 - Aucune dépendance à installer au-delà de bash.
 
-Ce que le script fera pour Melyxar : vérifier le système, installer les outils nécessaires, créer l'utilisateur système et les répertoires, récupérer et compiler le projet, écrire la configuration, installer le service, proposer le mode d'accès, et afficher l'adresse à ouvrir. Il servira aussi aux mises à jour et à la désinstallation propre.
+Ce que le script fera pour Melyxar : vérifier le système, installer les outils nécessaires, créer l'utilisateur système et les répertoires, récupérer et compiler le projet, écrire la configuration, installer le service, et afficher l'adresse à ouvrir. Le mode d'accès et les médiathèques se règlent ensuite dans le navigateur, par l'assistant de première configuration. Il sert aussi aux mises à jour et à la désinstallation propre.
 
 ### Publication et notification de mise à jour
 
@@ -407,12 +407,12 @@ Pour Melyxar, ce serait, dans l'ordre :
 
 1. Choix de la langue de l'interface.
 2. Création du compte administrateur, avec son nom et son mot de passe.
-3. Ajout des bibliothèques : donner un nom, choisir le type (films, séries, animés, musique), et désigner les dossiers en parcourant l'arborescence du serveur plutôt qu'en tapant un chemin. Plusieurs dossiers par bibliothèque, ce qui correspond aux quatre disques du mainteneur.
-4. Langue préférée des métadonnées et clé du fournisseur.
-5. Mode d'accès, si le script d'installation ne l'a pas déjà réglé.
-6. Écran final proposant de lancer le premier scan.
+3. Nom du serveur.
+4. Ajout des bibliothèques : donner un nom, choisir le type (films, séries, animés, émissions, musique, photos et vidéos perso, caméras), et désigner les dossiers en parcourant l'arborescence du serveur plutôt qu'en tapant un chemin. Plusieurs dossiers par bibliothèque, ce qui correspond aux quatre disques du mainteneur. Puis les clés OMDb et OpenSubtitles (notes et sous-titres). La langue des métadonnées se règle par médiathèque et la clé TMDb est embarquée, donc aucune n'est demandée ici.
+5. La carte graphique trouvée, et l'heure des tâches de nuit.
+6. Mode d'accès (l'avant-dernière étape), puis écran final. Chaque médiathèque est analysée dès qu'elle est ajoutée : il n'y a plus de premier scan à lancer à la main.
 
-**Déclenchement.** L'assistant s'ouvre automatiquement tant que la configuration initiale n'est pas terminée, quelle que soit l'adresse demandée, et se marque comme achevé une fois parcouru. Une partie de ces étapes peut déjà avoir été remplie par le script d'installation : l'assistant saute alors ce qui est connu plutôt que de le redemander.
+**Déclenchement.** L'assistant s'ouvre automatiquement tant que la configuration initiale n'est pas terminée, quelle que soit l'adresse demandée, et se marque comme achevé une fois parcouru. Le script d'installation ne pose aucune question sur les médiathèques : il termine en donnant l'adresse où poursuivre. Chaque étape reprend le panneau de l'administration correspondant et peut être passée.
 
 **Quand.** Jalon 8, sauf la création du compte administrateur qui existe dès le jalon 0 sous une forme minimale.
 
@@ -570,7 +570,7 @@ Quatre états distincts, à ne pas confondre :
 
 ### Reprise depuis une installation existante
 
-Import ponctuel de l'historique de visionnage et des favoris depuis une base Jellyfin, **après la V0.1**. Le modèle actuel l'accueille sans modification : il s'agit de faire correspondre les identifiants externes déjà stockés puis d'écrire des lignes de progression. Rien à prévoir de plus aujourd'hui.
+Import ponctuel de l'historique de visionnage et des favoris depuis une installation Jellyfin ou Emby. **Fait** : la crate `import` lit une copie des fichiers de l'autre serveur (comptes, vus, positions de reprise, favoris, listes de lecture, collections faites à la main) en reconnaissant ce qu'elle trouve par les tables et non par un numéro de version, et le serveur fait correspondre les identifiants externes déjà stockés puis écrit les lignes de progression.
 
 ### Fichiers non identifiés
 
@@ -594,7 +594,7 @@ Le mainteneur compile et essaie lui-même, mais certaines erreurs ne se voient p
 
 ### Restauration
 
-La sauvegarde automatique était décidée, la remise en place ne l'était pas. Elle se fait par une entrée du menu du script d'installation : arrêt du service, remplacement de la base et des fichiers envoyés, vérification, redémarrage. Le script liste les sauvegardes disponibles avec leur date.
+La sauvegarde automatique était décidée, la remise en place ne l'était pas. Elle se fait par une entrée du menu du script d'installation : arrêt du service, mise de côté de la base actuelle, remplacement de la base par la copie choisie, redémarrage. Les fichiers envoyés ne sont pas restaurés, puisqu'ils ne sont pas sauvegardés. Le script liste les sauvegardes disponibles avec leur date.
 
 ### Le type de bibliothèque « Émissions »
 
@@ -614,7 +614,7 @@ Le port retenu est le **2100**. Vérification faite dans le registre officiel de
 
 **Une pratique courante.** Plusieurs outils très répandus de ce milieu occupent des ports attribués à des services obsolètes, exactement comme nous le ferions ici. Ce n'est donc ni inhabituel ni problématique.
 
-**Conclusion.** Le 2100 est conservé. Il reste **modifiable dans la configuration**, et le script d'installation le propose au moment de l'installation en vérifiant qu'il est libre avant de continuer. Un conflit éventuel se règle donc en une question, sans toucher au code.
+**Conclusion.** Le 2100 est conservé. Il reste **modifiable dans la configuration**, et le script d'installation le propose au moment de l'installation et signale s'il est déjà utilisé. Un conflit éventuel se règle donc en une question, sans toucher au code.
 
 ## 33. Mixage vers la stéréo et gain associé
 
@@ -678,7 +678,7 @@ Les méthodes de repliement sont des **jeux de coefficients appliqués par un fi
 
 - Chaque notification a un **type**, et chaque type a un **public**. Les types réservés à l'administration (disque plein, base en panne, tâches échouées, etc.) ne sont envoyés qu'aux administrateurs et ne sont jamais visibles des autres comptes.
 - Un compte ne reçoit que ce qui concerne les bibliothèques auxquelles il a accès.
-- Types voulus pour les comptes ordinaires : nouveau contenu, et **message de l'administrateur à tous** (maintenance prévue, ou message libre). Les autres types (titre de « À voir plus tard » arrivé, nouvel épisode d'une série suivie, titre demandé disponible, alerte de sécurité) dépendent de la fonction de demande de titres (section 35) et seront décidés avec elle.
+- Types voulus pour les comptes ordinaires : nouveau contenu, et **message de l'administrateur à tous** (maintenance prévue, ou message libre). Le type des demandes de titres (section 35) existe : nouvelle demande, puis demande acceptée, refusée ou ajoutée. Les autres (titre de « À voir plus tard » arrivé, nouvel épisode d'une série suivie, alerte de sécurité) ne sont pas faits.
 - Les demandes entre serveurs (section du partage entre serveurs) passent aussi par ce système.
 
 *Nouveau contenu.*
@@ -727,7 +727,7 @@ Les méthodes de repliement sont des **jeux de coefficients appliqués par un fi
 *Historique et contrôle.*
 
 - La cloche est ouverte à tous les comptes et garde un **historique**. Chaque notification est **lue ou non lue**, par compte, et le compte peut la marquer lue ou non lue, **la faire disparaître ou la laisser**.
-- **Rien n'est jamais effacé par un redémarrage ou par le serveur de sa propre initiative sans règle écrite : c'est le compte qui a la main.** Durée de conservation : pas de limite, ou très large (un an), à confirmer.
+- **Rien n'est jamais effacé par un redémarrage ou par le serveur de sa propre initiative sans règle écrite : c'est le compte qui a la main.** Durée de conservation : une notification lue est effacée un an après son arrivée par le balayage quotidien ; une notification non lue n'est jamais effacée par le serveur.
 - La notification est **cliquable** (elle ouvre la fiche concernée) et **montre l'affiche** quand il y en a une.
 
 *Où elle apparaît.*
@@ -735,18 +735,18 @@ Les méthodes de repliement sont des **jeux de coefficients appliqués par un fi
 - Dans le navigateur, **en direct dans le coin de l'écran** quand la page est ouverte, mais **jamais pendant une lecture**.
 - **Exception : les notifications prioritaires** (maintenance, urgence) s'affichent même pendant une lecture.
 - Sur **Android**, par une notification de l'appareil, et dans le navigateur aussi.
-- **Aucune dépendance à Google.** Pour joindre un téléphone dont l'application est fermée, l'application garde une connexion ouverte avec le serveur du mainteneur, au lieu de passer par le service de notifications de Google.
+- **Aucune dépendance à Google.** Pour joindre un téléphone dont l'application est fermée, l'application garde une connexion ouverte avec le serveur de la personne, au lieu de passer par le service de notifications de Google.
 - Pas de courriel.
 
 *Réglages.*
 
-- Dans « Mes réglages » : un tableau avec une ligne par type de notification et un interrupteur par canal (cloche, navigateur, appareil).
+- Dans « Mes réglages » : un tableau avec une ligne par type de notification et un interrupteur par canal (cloche, écran ; le canal de l'appareil Android s'ajoutera avec l'application).
 - L'administrateur pose des **valeurs par défaut** pour les nouveaux comptes.
 - Une notification peut être **rendue obligatoire** par l'administrateur (les maintenances) : aucun compte ne peut la couper.
 
 **Réglé au moment de coder** : voir les lignes « Notifications » du README des décisions (une ligne par destinataire, conservation, ligne en direct ouverte à tous, notifications du système page ouverte seulement, choix de chaque compte, nouveau contenu, formulaire d'envoi).
 
-**Reste à décider** : la connexion permanente avec l'application Android (économie de batterie, reconnexion), avec l'application ; la fin des tâches longues.
+**Reste à décider** : la connexion permanente avec l'application Android (économie de batterie, reconnexion) ; la fin des tâches longues.
 
 **Quand.** Livré pour le navigateur. Le canal de l'appareil viendra avec l'application Android.
 
@@ -758,7 +758,7 @@ Les méthodes de repliement sont des **jeux de coefficients appliqués par un fi
 
 *Activation et droits.*
 
-- **La fonction est facultative et s'active depuis le tableau de bord.** Désactivée, elle n'apparaît nulle part dans l'interface.
+- **La fonction est facultative et s'active depuis l'administration.** Désactivée, elle n'apparaît nulle part dans l'interface.
 - **Demander est un droit de compte**, comme les autres droits (supprimer du disque, etc.), donné compte par compte.
 - **Pas de limite du nombre de demandes par compte.**
 - **Melyxar ne télécharge rien** et n'a aucun lien avec un outil de téléchargement automatique : une demande est une liste que l'administrateur lit.
