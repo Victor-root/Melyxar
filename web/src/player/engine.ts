@@ -41,6 +41,7 @@ import { markTheOpening } from "./opening";
 import { watchTheReading, whatIsHeldAround } from "./watch";
 import { watchStill } from "./sound-hole";
 import { standsAtItsEnd, waitsAtItsLastPicture } from "./film-end";
+import { mayOpenAgainAfterDecodeError } from "./decode-retry";
 import { filmLeftOutAhead, forgetThrownAway, stretchesHeld, whereItLies } from "./skipped-film";
 import type { Stretch } from "./skipped-film";
 import type { Watch } from "./sound-hole";
@@ -1415,9 +1416,33 @@ export function usePlayback({
     }
   }, []);
 
+  /* When the film was last opened again for a decoding error. */
+  const decodeTriedAt = useRef<number | null>(null);
+
   const notePictureRefused = useCallback((refused: MediaError | null) => {
-    setFailed("player.cannot_play");
     const because = refused ? `${refused.code} · ${refused.message || "no reason given"}` : null;
+    /* A decoder lost during a long pause: a film opened again where the viewer
+       stands plays, and nothing is said to them (see `decode-retry.ts`). Only
+       for a film made of a session, which is what can be opened again. */
+    const now = Date.now();
+    if (
+      refused?.code === MediaError.MEDIA_ERR_DECODE &&
+      session.current &&
+      mayOpenAgainAfterDecodeError(decodeTriedAt.current, now)
+    ) {
+      decodeTriedAt.current = now;
+      api
+        .tellTheJournal({
+          session: session.current,
+          saw: "library_hiccup",
+          because: `decoder lost, film opened again · ${because}`,
+          segment: null,
+        })
+        .catch(() => {});
+      setAfresh((times) => times + 1);
+      return;
+    }
+    setFailed("player.cannot_play");
     setRefusal(because);
     // The one other way a film stops playing outright, beside the library
     // giving up on it: the browser's own decoder failing beneath it, with
