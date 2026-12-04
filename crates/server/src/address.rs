@@ -45,6 +45,16 @@ impl<S: Send + Sync> FromRequestParts<S> for Caller {
     }
 }
 
+/// Where a request came from, read off the request itself, for the gate that
+/// has no [`Caller`] to take.
+pub(crate) fn of_request(request: &axum::extract::Request) -> Option<IpAddr> {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<Peer>>()
+        .map(|ConnectInfo(peer)| peer.address.ip());
+    address_of(peer, request.headers())
+}
+
 /// Whether a proxy in front says the browser spoke to it encrypted.
 fn proxy_encrypted(peer: Option<IpAddr>, headers: &HeaderMap) -> bool {
     peer.is_some_and(nearby)

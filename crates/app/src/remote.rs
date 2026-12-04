@@ -389,6 +389,7 @@ mod tests {
             device,
             device_name: "Living room".into(),
             browser: None,
+            address: None,
         }
     }
 

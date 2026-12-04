@@ -57,6 +57,8 @@ pub struct Viewer {
     /// The browser the page itself found, when it could tell better than
     /// the line above.
     pub browser: Option<String>,
+    /// Where the device was last reached from, as written down.
+    pub address: Option<String>,
 }
 
 /// One film playing on one device.
@@ -597,6 +599,7 @@ fn viewing_of(ended: Ended) -> crate::activity::Viewing {
         user_name: ended.viewer.user_name,
         device: ended.viewer.device_name,
         browser: ended.viewer.browser,
+        address: ended.viewer.address,
         work: ended.work,
         method: ended.method,
         played: ended.played,
@@ -1042,6 +1045,7 @@ mod tests {
             device,
             device_name: "a browser".to_string(),
             browser: None,
+            address: None,
         }
     }
 

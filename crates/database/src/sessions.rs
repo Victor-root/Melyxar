@@ -116,6 +116,8 @@ pub struct SignedIn {
     /// The identifier the browser gave itself, when it gave one: a session
     /// handed to it again replaces this one rather than sitting beside it.
     pub client: Option<String>,
+    /// Where it was last reached from, as written down.
+    pub address: Option<String>,
 }
 
 /// One device signed in, as a list of them shows it.
@@ -135,6 +137,8 @@ pub struct SignedInDevice {
     pub signed_in_at: Timestamp,
     /// When it was last used, as written down: up to an hour behind.
     pub last_seen_at: Timestamp,
+    /// Where it was last reached from, when that was ever told.
+    pub address: Option<String>,
 }
 
 /// The devices one account is signed in on, as the list of accounts shows
@@ -250,7 +254,7 @@ impl Database {
         // paid for over and over.
         let Some(row) = sqlx::query(AssertSqlSafe(crate::users::reading_accounts(
             ", d.id AS device_id, d.name AS device_name, d.browser AS device_browser, \
-             d.last_seen_at, d.remembered, d.client_id",
+             d.last_seen_at, d.remembered, d.client_id, d.address",
             "JOIN devices d ON d.user_id = u.id
              WHERE d.token_hash = ?",
         )))
@@ -280,7 +284,18 @@ impl Database {
             device_browser: row.try_get("device_browser")?,
             remembered: Remembered::from_int(row.try_get("remembered")?),
             client: row.try_get("client_id")?,
+            address: row.try_get("address")?,
         }))
+    }
+
+    /// Writes down where a device was reached from, when that is news.
+    pub async fn note_the_address(&self, device: DeviceId, address: &str) -> Result<()> {
+        sqlx::query("UPDATE devices SET address = ?1 WHERE id = ?2 AND address IS NOT ?1")
+            .bind(address)
+            .bind(device.to_db_string())
+            .execute(self.writer())
+            .await?;
+        Ok(())
     }
 
     /// Writes down which browser a device is, as its own page found.
@@ -307,7 +322,7 @@ impl Database {
     pub async fn signed_in_devices(&self, of: Option<UserId>) -> Result<Vec<SignedInDevice>> {
         let rows = sqlx::query(
             "SELECT d.id, d.user_id, u.name AS user_name, u.avatar_path, u.face_picture, d.name, d.browser,
-                    d.remembered, d.created_at, d.last_seen_at
+                    d.remembered, d.created_at, d.last_seen_at, d.address
              FROM devices d
              JOIN users u ON u.id = d.user_id
              WHERE ?1 IS NULL OR d.user_id = ?1
@@ -330,6 +345,7 @@ impl Database {
                     remembered: Remembered::from_int(row.try_get("remembered")?),
                     signed_in_at: parse_timestamp(&row.try_get::<String, _>("created_at")?)?,
                     last_seen_at: parse_timestamp(&row.try_get::<String, _>("last_seen_at")?)?,
+                    address: row.try_get("address")?,
                 })
             })
             .collect()
@@ -1166,6 +1182,36 @@ mod tests {
             .expect("lookup works")
             .expect("account found");
         assert_eq!(stored, None);
+    }
+
+    #[tokio::test]
+    async fn a_device_keeps_where_it_was_last_reached_from() {
+        let (database, user) = a_server_with_one_account().await;
+        let device = database
+            .open_session(user, "a phone", "its token", Remembered::Yes, A_MOMENT, None)
+            .await
+            .expect("opened");
+        let held = |database: &Database| {
+            let database = database.clone();
+            async move {
+                database
+                    .session_holder("its token", A_MOMENT)
+                    .await
+                    .expect("read")
+                    .expect("signed in")
+            }
+        };
+        assert_eq!(held(&database).await.address, None);
+
+        database.note_the_address(device, "192.0.2.7").await.expect("noted");
+        assert_eq!(held(&database).await.address.as_deref(), Some("192.0.2.7"));
+
+        // Seen from somewhere else, it is the new address that stands, and the
+        // list the administration reads says it.
+        database.note_the_address(device, "198.51.100.4").await.expect("noted");
+        let listed = database.signed_in_devices(Some(user)).await.expect("listed");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].address.as_deref(), Some("198.51.100.4"));
     }
 
     /// When the one session in the database was last used.

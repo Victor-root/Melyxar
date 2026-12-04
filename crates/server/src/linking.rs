@@ -83,10 +83,10 @@ struct WaitingView {
 /// left to wait on.
 async fn standing(
     State(state): State<AppState>,
-    Caller { encrypted, .. }: Caller,
+    Caller { address, encrypted, .. }: Caller,
     Json(holding): Json<Holding>,
 ) -> Result<Response> {
-    match melyxar_app::linking::standing(&state, &holding.secret).await? {
+    match melyxar_app::linking::standing(&state, &holding.secret, address).await? {
         Standing::Waiting { seconds_left } => Ok(Json(WaitingView { seconds_left }).into_response()),
         Standing::Opened(opened) => Ok(answered_with_a_session(*opened, Remembered::Yes, encrypted)),
         Standing::Gone => Err(ServerError::not_found("no device waits with that secret")),

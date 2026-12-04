@@ -35,6 +35,8 @@ pub enum Event {
         device_id: DeviceId,
         /// Opened by a passkey rather than a password or another device.
         by_passkey: bool,
+        /// Where it signed in from, as the server saw it.
+        address: Option<String>,
     },
     /// A name and a password that were not a pair. The name is what was
     /// typed, which may be nobody's.
@@ -56,6 +58,8 @@ pub enum Event {
         user_name: String,
         device: String,
         browser: Option<String>,
+        /// Where that device was last reached from.
+        address: Option<String>,
     },
     PasswordChanged { user: UserId, user_name: String },
     /// A passkey given to an account, or taken off it, under the name the
@@ -88,6 +92,8 @@ pub enum Event {
         user_name: String,
         device: String,
         browser: Option<String>,
+        /// Where that device was last reached from.
+        address: Option<String>,
         by: String,
     },
     Watched(Viewing),
@@ -123,6 +129,8 @@ pub struct Viewing {
     /// What the browser said it was, and the browser its page found.
     pub device: String,
     pub browser: Option<String>,
+    /// Where the device was last reached from, as written down.
+    pub address: Option<String>,
     pub work: WorkId,
     /// How it reached the device, when what was decided for it was heard.
     pub method: Option<&'static str>,
@@ -349,11 +357,12 @@ async fn line_of(database: &Database, event: Event) -> Result<Line> {
             device,
             device_id,
             by_passkey,
+            address,
         } => line(
             SIGNED_IN,
             Some(user),
             Some(device),
-            json!({ "user_name": user_name, "device_id": device_id.to_db_string(), "passkey": by_passkey }),
+            json!({ "user_name": user_name, "device_id": device_id.to_db_string(), "passkey": by_passkey, "address": address }),
         ),
         Event::SignInRefused {
             name,
@@ -377,11 +386,12 @@ async fn line_of(database: &Database, event: Event) -> Result<Line> {
             user_name,
             device,
             browser,
+            address,
         } => line(
             SIGNED_OUT,
             Some(user),
             Some(device),
-            json!({ "user_name": user_name, "browser": browser }),
+            json!({ "user_name": user_name, "browser": browser, "address": address }),
         ),
         Event::PasswordChanged { user, user_name } => {
             line(PASSWORD_CHANGED, Some(user), None, json!({ "user_name": user_name }))
@@ -438,12 +448,13 @@ async fn line_of(database: &Database, event: Event) -> Result<Line> {
             user_name,
             device,
             browser,
+            address,
             by,
         } => line(
             DEVICE_SIGNED_OUT,
             Some(user),
             Some(device),
-            json!({ "user_name": user_name, "browser": browser, "by": by }),
+            json!({ "user_name": user_name, "browser": browser, "address": address, "by": by }),
         ),
         Event::OtherDevicesSignedOut {
             user,
@@ -459,6 +470,7 @@ async fn line_of(database: &Database, event: Event) -> Result<Line> {
             let mut details = what_was_watched(database, viewing.work).await?;
             details["user_name"] = json!(viewing.user_name);
             details["browser"] = json!(viewing.browser);
+            details["address"] = json!(viewing.address);
             details["method"] = json!(viewing.method);
             details["played_seconds"] = json!(viewing.played.as_secs());
             details["reached_seconds"] = json!(viewing.reached.as_seconds_f64().round());
@@ -540,7 +552,12 @@ impl Journal {
 
     /// Writes one line, and tells whoever follows the journal.
     pub async fn write(&self, event: Event) {
-        match write_line(&self.database, event).await {
+        self.write_from(event, the_request_s_address()).await;
+    }
+
+    /// The same, for a line caused by a request from this address.
+    async fn write_from(&self, event: Event, address: Option<String>) {
+        match write_line(&self.database, event, address).await {
             Ok(()) => self
                 .written
                 .send_modify(|count| *count = count.wrapping_add(1)),
@@ -574,8 +591,16 @@ impl Journal {
     }
 }
 
-async fn write_line(database: &Database, event: Event) -> Result<()> {
-    let line = line_of(database, event).await?;
+async fn write_line(database: &Database, event: Event, address: Option<String>) -> Result<()> {
+    let mut line = line_of(database, event).await?;
+    // Every line a request causes says where the request came from, unless
+    // the line already says where it is about: a device signed out by an
+    // administrator is the device's address, not theirs.
+    if let (Some(address), Some(details)) = (address, line.details.as_object_mut())
+        && !details.contains_key("address")
+    {
+        details.insert("address".to_string(), Value::String(address));
+    }
     let details = line.details.to_string();
     database
         .record_activity(&NewActivity {
@@ -598,7 +623,25 @@ pub async fn record(state: &AppState, event: Event) {
 /// Writes one line without waiting for it, from somewhere that cannot wait.
 pub fn record_later(state: &AppState, event: Event) {
     let journal = state.journal().clone();
-    tokio::spawn(async move { journal.write(event).await });
+    let address = the_request_s_address();
+    tokio::spawn(async move { journal.write_from(event, address).await });
+}
+
+tokio::task_local! {
+    /// Where the request being answered came from.
+    static REQUEST_ADDRESS: Option<String>;
+}
+
+/// Answers a request: every line of the journal written while `answering`
+/// runs says it came from this address, when it is known. The one place that
+/// knows, so that no line has to be handed it one by one, and no new kind of
+/// line can forget it.
+pub async fn on_behalf_of<F: std::future::Future>(address: Option<std::net::IpAddr>, answering: F) -> F::Output {
+    REQUEST_ADDRESS.scope(address.map(|address| address.to_string()), answering).await
+}
+
+fn the_request_s_address() -> Option<String> {
+    REQUEST_ADDRESS.try_with(Clone::clone).ok().flatten()
 }
 
 /// Moved on every time a line is written, for the administration's live
@@ -768,6 +811,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_line_written_while_a_request_is_answered_says_where_it_came_from() {
+        let (_held, state) = a_server().await;
+        let user = state
+            .database()
+            .create_user("somebody", None, &melyxar_core::user::Permissions::viewer())
+            .await
+            .expect("account created")
+            .id;
+        let from: std::net::IpAddr = "203.0.113.9".parse().expect("an address");
+        on_behalf_of(Some(from), async {
+            record(&state, Event::PasswordChanged { user, user_name: "somebody".to_string() }).await;
+            // A line that already says where it is about is left as it says.
+            record(
+                &state,
+                Event::SignInRefused {
+                    name: "somebody".to_string(),
+                    device: "a browser".to_string(),
+                    address: Some("198.51.100.4".to_string()),
+                    by_passkey: false,
+                },
+            )
+            .await;
+        })
+        .await;
+        // And one written by the server on its own does not.
+        record(&state, Event::MaintenanceEnded).await;
+
+        let lines = page(&state, &[], &[], None, 10).await.expect("read");
+        let of = |kind: &str| lines.iter().find(|line| line.kind == kind).expect("written");
+        assert_eq!(of("password_changed").details["address"], "203.0.113.9");
+        assert_eq!(of("sign_in_refused").details["address"], "198.51.100.4");
+        assert!(of("server_maintenance_ended").details.get("address").is_none());
+    }
+
+    #[tokio::test]
     async fn a_viewing_is_written_with_what_was_watched_and_read_back_in_its_family() {
         let (_held, state) = a_server().await;
         let work = a_film(&state, "Quiet Harbour").await;
@@ -784,6 +862,7 @@ mod tests {
                 user_name: "somebody".to_string(),
                 device: "a browser".to_string(),
                 browser: Some("Brave".to_string()),
+                address: Some("192.0.2.9".to_string()),
                 work,
                 method: Some("direct_play"),
                 played: Duration::from_secs(1500),
@@ -863,6 +942,7 @@ mod tests {
                 user_name: "somebody".to_string(),
                 device: "a browser".to_string(),
                 browser: None,
+                address: None,
                 work: song,
                 method: None,
                 played: Duration::from_secs(200),

@@ -48,6 +48,8 @@ struct DeviceView {
     signed_in_at: String,
     /// Up to an hour behind the real last use.
     last_seen_at: String,
+    /// Where it was last reached from, as the server saw it.
+    address: Option<String>,
     /// Whether this is the device the list is being looked at from.
     is_this_one: bool,
 }
@@ -64,6 +66,7 @@ fn device_view(device: &SignedInDevice, this_one: DeviceId) -> DeviceView {
         remembered: device.remembered == melyxar_app::accounts::Remembered::Yes,
         signed_in_at: melyxar_core::time::to_text(device.signed_in_at),
         last_seen_at: melyxar_core::time::to_text(device.last_seen_at),
+        address: device.address.clone(),
         is_this_one: device.id == this_one,
     }
 }

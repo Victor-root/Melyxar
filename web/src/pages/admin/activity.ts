@@ -76,7 +76,21 @@ function whoOf(line: ActivityLine, t: Wording): string {
   return text(line.details, "user_name") ?? t("activity.someone");
 }
 
+/**
+ * A line in words, with the address it came from first among what is worth
+ * knowing: on every line that has one, and without each kind having to say
+ * it. A server administrator wants to know from where, whatever was done.
+ */
 export function sayLine(line: ActivityLine, t: Wording): Said {
+  const said = sayWhatHappened(line, t);
+  const address = text(line.details, "address");
+  if (address === null || (said.note ?? "").includes(address)) {
+    return said;
+  }
+  return { ...said, note: joined([address, said.note]) };
+}
+
+function sayWhatHappened(line: ActivityLine, t: Wording): Said {
   const { details } = line;
   const user = whoOf(line, t);
   const device = line.device ? deviceName(line.device, t, text(details, "browser")) : null;

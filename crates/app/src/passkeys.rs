@@ -453,7 +453,7 @@ pub async fn finish_signing_in(
             }
             state.wrong_answers().forget(from);
             let opened =
-                open_a_session(state, user, device_name, remembered, client, WayIn::Passkey)
+                open_a_session(state, user, device_name, remembered, client, WayIn::Passkey, address)
                     .await?;
             Ok(SignedInOrNot::Opened(Box::new(opened)))
         }

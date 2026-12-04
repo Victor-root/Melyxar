@@ -146,6 +146,7 @@ pub async fn at_the_gate(
     mut request: Request,
     next: Next,
 ) -> Response {
+    let address = crate::address::of_request(&request);
     let path = request.uri().path();
     let open = answers_to_anybody(path);
     // During a maintenance, the surface answers whoever is not an
@@ -156,10 +157,11 @@ pub async fn at_the_gate(
         && !crate::maintenance::still_answered(path, request.method());
 
     match who_is_asking(&state, request.headers()).await {
-        Ok(Some(holder)) => {
+        Ok(Some(mut holder)) => {
             if may_close && melyxar_app::maintenance::shuts_out(&state, Some(&holder.user)) {
                 return crate::maintenance::turned_away(&state);
             }
+            melyxar_app::accounts::note_where_a_device_is(&state, &mut holder, address).await;
             request.extensions_mut().insert(holder);
         }
         Ok(None) if open => {}
@@ -174,7 +176,8 @@ pub async fn at_the_gate(
         Err(error) => return ServerError::into_response(error),
     }
 
-    next.run(request).await
+    // Every line of the journal this request writes says where it came from.
+    melyxar_app::activity::on_behalf_of(address, next.run(request)).await
 }
 
 async fn who_is_asking(state: &AppState, headers: &HeaderMap) -> Result<Option<SignedIn>> {
@@ -250,6 +253,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Watcher {
                     device: holder.device,
                     device_name: holder.device_name.clone(),
                     browser: holder.device_browser.clone(),
+                    address: holder.address.clone(),
                 })
             })
             .ok_or_else(|| ServerError::unauthenticated("nobody is signed in"))
@@ -772,6 +776,7 @@ mod tests {
             device_browser: None,
             remembered: Remembered::Yes,
             client: None,
+            address: None,
         });
         request.into_parts().0
     }

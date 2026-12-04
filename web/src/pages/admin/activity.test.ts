@@ -124,6 +124,43 @@ describe("sayLine", () => {
     expect(sayLine(line("signed_out", {}), t).title).toBe("activity.signed_out(activity.someone)");
   });
 
+  it("says the address a line came from first, on every kind of line that has one", () => {
+    expect(sayLine(line("password_changed", { user_name: "somebody", address: "192.168.1.20" }), t)).toEqual({
+      title: "activity.password_changed(somebody)",
+      note: "192.168.1.20",
+    });
+    expect(
+      sayLine(line("rights_changed", { user_name: "somebody", by: "virgil", address: "192.168.1.20" }), t).note,
+    ).toBe("192.168.1.20 · activity.by(virgil)");
+    expect(sayLine(line("works_deleted", { user_name: "somebody", titles: ["Tides"], works: 1, address: "2001:db8::7" }), t).note)
+      .toMatch(/^2001:db8::7 · /);
+    // Said once when the line already said it.
+    expect(sayLine(line("sign_in_refused", { user_name: "somebody", address: "203.0.113.9" }, WINDOWS_CHROME), t).note)
+      .toBe("203.0.113.9 · device.on(Chrome|Windows)");
+    // Nothing is said of what is not known.
+    expect(sayLine(line("password_changed", { user_name: "somebody", address: null }), t).note).toBeNull();
+    expect(sayLine(line("server_stopped", {}), t).note).toBeNull();
+  });
+
+  it("says the address a device came from on the lines that are about a device", () => {
+    expect(
+      sayLine(line("signed_in", { user_name: "somebody", address: "192.168.1.20", passkey: true }, WINDOWS_CHROME), t).note,
+    ).toBe("192.168.1.20 · device.on(Chrome|Windows) · activity.by_passkey");
+    expect(sayLine(line("signed_out", { address: "192.168.1.20" }, WINDOWS_CHROME), t).note).toBe(
+      "192.168.1.20 · device.on(Chrome|Windows)",
+    );
+    expect(
+      sayLine(
+        line("device_signed_out", { user_name: "somebody", address: "203.0.113.9", by: "virgil" }, WINDOWS_CHROME),
+        t,
+      ).note,
+    ).toBe("203.0.113.9 · device.on(Chrome|Windows) · activity.by(virgil)");
+    expect(
+      sayLine(line("watched", { user_name: "somebody", title: "Tides", address: "2001:db8::7", method: "direct_play" }, WINDOWS_CHROME), t)
+        .note,
+    ).toBe("2001:db8::7 · method.direct_play · device.on(Chrome|Windows)");
+  });
+
   it("says whose rights an administrator changed, and which administrator", () => {
     expect(sayLine(line("rights_changed", { user_name: "somebody", by: "virgil" }), t)).toEqual({
       title: "activity.rights_changed(somebody)",

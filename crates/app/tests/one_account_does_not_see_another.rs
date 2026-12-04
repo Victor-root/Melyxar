@@ -449,6 +449,7 @@ async fn nobody_is_shown_playing_a_work_they_may_not_play() {
         device: melyxar_core::id::DeviceId::new(),
         device_name: "a browser".to_string(),
         browser: None,
+        address: None,
     };
     let said_playing = |who: &User, work: WorkId| {
         let state = here.state.clone();

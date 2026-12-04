@@ -12,6 +12,7 @@
 //! meanwhile only makes the device ask for another.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -176,7 +177,7 @@ pub enum Standing {
 }
 
 /// Asked by the device, with its secret: whether it was let in.
-pub async fn standing(state: &AppState, secret: &str) -> Result<Standing> {
+pub async fn standing(state: &AppState, secret: &str, address: Option<IpAddr>) -> Result<Standing> {
     let now = Instant::now();
     let fingerprint = fingerprint_of(secret);
     let taken = {
@@ -212,6 +213,7 @@ pub async fn standing(state: &AppState, secret: &str) -> Result<Standing> {
         Remembered::Yes,
         taken.client.as_deref(),
         WayIn::AnotherDevice,
+        address,
     )
     .await?;
     record(
@@ -299,19 +301,19 @@ mod tests {
         assert!(!asked.squares.is_empty() && asked.squares.iter().all(|row| row.len() == asked.squares.len()));
 
         let secret = asked.secret.as_text().to_string();
-        assert!(matches!(standing(&state, &secret).await.expect("read"), Standing::Waiting { .. }));
+        assert!(matches!(standing(&state, &secret, None).await.expect("read"), Standing::Waiting { .. }));
 
         assert_eq!(device_named(&state, &viewer, &asked.code).expect("named"), "Melyxar");
         let_in(&state, &viewer, &asked.code, None).await.expect("let in");
-        let Standing::Opened(opened) = standing(&state, &secret).await.expect("read") else {
+        let Standing::Opened(opened) = standing(&state, &secret, None).await.expect("read") else {
             panic!("the device is let in");
         };
         assert_eq!(opened.user.id, viewer.id);
         let held = crate::accounts::who_holds(&state, opened.token.as_text()).await.expect("read");
         assert!(held.is_some_and(|holder| holder.user.id == viewer.id), "the session is a real one");
 
-        assert!(matches!(standing(&state, &secret).await.expect("read"), Standing::Gone), "once only");
-        assert!(standing(&state, "somebody-else").await.is_ok_and(|s| matches!(s, Standing::Gone)));
+        assert!(matches!(standing(&state, &secret, None).await.expect("read"), Standing::Gone), "once only");
+        assert!(standing(&state, "somebody-else", None).await.is_ok_and(|s| matches!(s, Standing::Gone)));
     }
 
     #[tokio::test]
@@ -320,7 +322,7 @@ mod tests {
         let asked = ask(&state, "Melyxar", None, HERE).expect("asked");
         assert!(let_in(&state, &viewer, &asked.code, Some(keeper.id)).await.is_err());
         let_in(&state, &keeper, &asked.code, Some(viewer.id)).await.expect("let in");
-        let Standing::Opened(opened) = standing(&state, asked.secret.as_text()).await.expect("read") else {
+        let Standing::Opened(opened) = standing(&state, asked.secret.as_text(), None).await.expect("read") else {
             panic!("the device is let in");
         };
         assert_eq!(opened.user.id, viewer.id);

@@ -118,6 +118,7 @@ describe("aboutDevice", () => {
     remembered: false,
     signed_in_at: "2026-03-01T09:00:00Z",
     last_seen_at: "2026-03-10T10:00:00Z",
+    address: null,
     is_this_one: false,
   };
 
@@ -127,6 +128,15 @@ describe("aboutDevice", () => {
     );
     expect(aboutDevice({ ...device, remembered: true }, false, NOW, "en", worded)).toMatch(
       /^device\.signed_in_on\(.*\) · device\.last_seen\(time\.hours_minutes\(2\|0\)\)$/,
+    );
+  });
+
+  it("says the address a device comes from, after whose it is, when the server knows it", () => {
+    expect(aboutDevice({ ...device, address: "192.168.1.20" }, true, NOW, "en", worded)).toMatch(
+      /^somebody · 192\.168\.1\.20 · device\.signed_in_on\(/,
+    );
+    expect(aboutDevice({ ...device, address: "2001:db8::7" }, false, NOW, "en", worded)).toMatch(
+      /^2001:db8::7 · device\.signed_in_on\(/,
     );
   });
 

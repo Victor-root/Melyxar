@@ -150,8 +150,8 @@ export function lastSeen(instant: string, now: number, t: Wording): string {
 
 /**
  * What a list says under a device: whose it is when the list holds more than
- * one account's, when it signed in, when it was last used, and whether its
- * session ends with the browser.
+ * one account's, the address it comes from, when it signed in, when it was
+ * last used, and whether its session ends with the browser.
  *
  * The device the list is looked at from is in use this very moment, whatever
  * the server last wrote down: it writes the last use at most once an hour.
@@ -165,6 +165,7 @@ export function aboutDevice(
 ): string {
   return [
     withAccount ? device.user_name : null,
+    device.address,
     t("device.signed_in_on", {
       date: readableDate(device.signed_in_at, language) ?? device.signed_in_at,
     }),

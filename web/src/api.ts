@@ -101,6 +101,9 @@ export interface SignedInDevice {
   signed_in_at: string;
   /** Up to an hour behind the real last use. */
   last_seen_at: string;
+  /** Where it was last reached from, as the server saw it. Absent for a
+   *  device signed in before the server kept it, until its next request. */
+  address: string | null;
   /** Whether this is the device the list is being looked at from. */
   is_this_one: boolean;
 }

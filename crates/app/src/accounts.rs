@@ -374,7 +374,7 @@ pub async fn sign_in(
     };
     state.wrong_answers().forget(from);
 
-    let opened = open_a_session(state, user, device_name, remembered, client, WayIn::Password).await?;
+    let opened = open_a_session(state, user, device_name, remembered, client, WayIn::Password, address).await?;
     Ok(SignedInOrNot::Opened(Box::new(opened)))
 }
 
@@ -397,6 +397,7 @@ pub(crate) async fn open_a_session(
     remembered: Remembered,
     client: Option<&str>,
     by: WayIn,
+    address: Option<IpAddr>,
 ) -> Result<OpenedSession> {
     // Every way in comes through here, a device let in from another as well
     // as a password, so this is where an account still waiting is kept out.
@@ -415,6 +416,9 @@ pub(crate) async fn open_a_session(
             a_browser_identifier(client),
         )
         .await?;
+    if let Some(address) = address {
+        state.database().note_the_address(device_id, &address.to_string()).await?;
+    }
     state
         .database()
         .keep_the_devices_used_last(user.id, MOST_DEVICES)
@@ -428,6 +432,7 @@ pub(crate) async fn open_a_session(
             device: device_name.to_string(),
             device_id,
             by_passkey: by == WayIn::Passkey,
+            address: address.map(|address| address.to_string()),
         },
     )
     .await;
@@ -461,6 +466,25 @@ pub async fn who_holds(state: &AppState, token: &str) -> Result<Option<SignedIn>
         .database()
         .session_holder(&fingerprint_of(token), now())
         .await?)
+}
+
+/// Writes down where a device was reached from, when it is not where it was
+/// last written down. A device seen from the same place as before costs
+/// nothing here, and one signed in before addresses were kept learns its
+/// first at its first request.
+pub async fn note_where_a_device_is(state: &AppState, holder: &mut SignedIn, address: Option<IpAddr>) {
+    let Some(address) = address else {
+        return;
+    };
+    let address = address.to_string();
+    if holder.address.as_deref() == Some(address.as_str()) {
+        return;
+    }
+    if let Err(error) = state.database().note_the_address(holder.device, &address).await {
+        tracing::warn!(%error, "an address could not be written down");
+    }
+    // The request being answered is from there, whether or not it was written.
+    holder.address = Some(address);
 }
 
 /// The longest name a page may give its browser. Every real one is a word
@@ -509,6 +533,7 @@ pub async fn sign_out(state: &AppState, token: &str) -> Result<bool> {
                 user_name: holder.user.name,
                 device: holder.device_name,
                 browser: holder.device_browser,
+                address: holder.address,
             },
         )
         .await;
@@ -1280,6 +1305,7 @@ async fn signed_out(state: &AppState, acting: &User, found: Option<SignedInDevic
             user_name: found.user_name,
             device: found.name,
             browser: found.browser,
+            address: found.address,
             by: acting.name.clone(),
         },
     )
@@ -1519,7 +1545,7 @@ mod tests {
             .expect("asked");
         assert!(matches!(wrong, SignedInOrNot::NotAPair), "the wrong password says nothing of the wait");
         assert!(
-            open_a_session(&state, made.clone(), "a television", Remembered::Yes, None, WayIn::Password).await.is_err(),
+            open_a_session(&state, made.clone(), "a television", Remembered::Yes, None, WayIn::Password, None).await.is_err(),
             "no other way in opens it either"
         );
         assert!(state.database().signed_in_devices(Some(made.id)).await.expect("read").is_empty());
@@ -1725,6 +1751,43 @@ mod tests {
         sign_in(state, name, password, "a browser", Remembered::Yes, None, from)
             .await
             .expect("asked")
+    }
+
+    #[tokio::test]
+    async fn a_device_keeps_the_address_it_signed_in_from_and_the_journal_says_it() {
+        let (_directory, state) = a_server_with_an_account().await;
+        let opened = match sign_in(&state, "virgil", "quiet harbour", "a phone", Remembered::Yes, None, FROM_AFAR)
+            .await
+            .expect("asked")
+        {
+            SignedInOrNot::Opened(opened) => *opened,
+            _ => panic!("the right password opens a session"),
+        };
+
+        // The device carries it, and the list the administration reads says it.
+        let mut holder = who_holds(&state, opened.token.as_text()).await.expect("read").expect("signed in");
+        assert_eq!(holder.address.as_deref(), Some("203.0.113.9"));
+        let listed = every_device(&state).await.expect("listed");
+        assert_eq!(listed[0].address.as_deref(), Some("203.0.113.9"));
+
+        // So does its line in the journal.
+        let lines = crate::activity::page(&state, &[crate::activity::Category::Access], &[], None, 10)
+            .await
+            .expect("journal read");
+        let line = lines.iter().find(|line| line.kind == "signed_in").expect("the sign in has its line");
+        assert_eq!(line.details["address"], "203.0.113.9");
+
+        // Seen again from another network, it is that one that stands, in the
+        // request being answered as well as in the list.
+        let elsewhere: Option<IpAddr> = Some("198.51.100.4".parse().expect("an address"));
+        note_where_a_device_is(&state, &mut holder, elsewhere).await;
+        assert_eq!(holder.address.as_deref(), Some("198.51.100.4"));
+        let listed = every_device(&state).await.expect("listed");
+        assert_eq!(listed[0].address.as_deref(), Some("198.51.100.4"));
+
+        // A request that says nothing of where it came from changes nothing.
+        note_where_a_device_is(&state, &mut holder, None).await;
+        assert_eq!(holder.address.as_deref(), Some("198.51.100.4"));
     }
 
     async fn the_kinds_in_the_journal(state: &AppState) -> Vec<String> {
