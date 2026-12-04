@@ -145,9 +145,10 @@ export function Dropdown({
 
   /* Measured when it opens and again if the window changes shape. The bar it
      hangs from is fixed to the window, so a page scrolled underneath moves
-     nothing here. */
+     nothing here. A sheet is placed by the style sheet, and measuring it
+     would only make the page lay itself out a second time as it opens. */
   useLayoutEffect(() => {
-    if (!open) {
+    if (!open || !placed) {
       return;
     }
     const place = () => {
@@ -159,7 +160,7 @@ export function Dropdown({
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [open]);
+  }, [open, placed]);
 
   useEffect(() => {
     if (!open) {
