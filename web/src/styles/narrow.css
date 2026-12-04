@@ -613,6 +613,20 @@
     animation-delay: 100ms;
   }
 
+  /* The sheet drawn ahead of time, coming down as the real one does, so that
+     the first one somebody opens has its drawing done already: it is there to
+     be drawn, not to be seen. */
+  .top-sheet[data-unseen],
+  .top-sheet-over[data-unseen] {
+    opacity: 0.01;
+    pointer-events: none;
+  }
+
+  /* The dimming fades through every opacity there is, the faint one too. */
+  .top-sheet-over[data-unseen] {
+    animation: none;
+  }
+
   .top-sheet[data-leaving] {
     animation: none;
     transform: translateY(-100%);

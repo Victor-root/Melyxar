@@ -6,8 +6,45 @@ import { useBackClosesIt } from "./back-closes";
 /** How long a sheet takes to go back up, as the style sheet draws it. */
 const LEAVES_IN_MS = 200;
 
-/** Whether a sheet has been drawn since the application started. */
+/** Whether a sheet has been opened since the application started. */
 let sheetDrawn = false;
+
+/** How long each sheet is drawn unseen, ahead of the one somebody opens: long
+ *  enough for the graphics chip to finish what it has never done. */
+const REHEARSAL_MS = 1200;
+
+/** When the graphics chip is free of the sheets being drawn ahead of time. */
+let chipFreeAt = 0;
+
+/**
+ * Has `begin` called once the application is idle, and `end` a moment later,
+ * one sheet after the other: two together would ask of the chip what each
+ * asks alone. The returned function calls it all off.
+ */
+function rehearse(begin: () => void, end: () => void): () => void {
+  let later: number | undefined;
+  let ended: number | undefined;
+  const book = () => {
+    const wait = Math.max(0, chipFreeAt - performance.now());
+    chipFreeAt = performance.now() + wait + REHEARSAL_MS;
+    later = window.setTimeout(() => {
+      begin();
+      ended = window.setTimeout(end, REHEARSAL_MS);
+    }, wait);
+  };
+  // Safari has no idle moments to offer, so it is given a second instead.
+  const idle = typeof window.requestIdleCallback === "function";
+  const waited = idle ? window.requestIdleCallback(book, { timeout: 3000 }) : window.setTimeout(book, 1000);
+  return () => {
+    if (idle) {
+      window.cancelIdleCallback(waited);
+    } else {
+      window.clearTimeout(waited);
+    }
+    window.clearTimeout(later);
+    window.clearTimeout(ended);
+  };
+}
 
 /**
  * A word that opens a short list under it.
@@ -55,6 +92,9 @@ export function Dropdown({
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const firstSheet = useRef(false);
+  /* This sheet, drawn unseen once the application is idle. */
+  const [rehearsing, setRehearsing] = useState(false);
+  const rehearsed = useRef(false);
   const holder = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   /** Where the list goes: under what opened it, and ending where it ends. */
@@ -80,6 +120,28 @@ export function Dropdown({
     }, LEAVES_IN_MS);
     return () => window.clearTimeout(gone);
   }, [leaving]);
+
+  /* The first time a sheet is drawn makes the graphics chip do work it has
+     never done, a quarter of a second of it on a modest machine, and the
+     sheet stuttered through it as it came down. So each one is drawn once
+     ahead of time, unseen and out of reach, when the application has nothing
+     else to do: the one somebody opens then finds that work already done. */
+  useEffect(() => {
+    if (placed || rehearsed.current) {
+      return;
+    }
+    const call = rehearse(
+      () => {
+        rehearsed.current = true;
+        setRehearsing(true);
+      },
+      () => setRehearsing(false),
+    );
+    return () => {
+      call();
+      setRehearsing(false);
+    };
+  }, [placed]);
 
   /* Measured when it opens and again if the window changes shape. The bar it
      hangs from is fixed to the window, so a page scrolled underneath moves
@@ -132,6 +194,8 @@ export function Dropdown({
     }
   }, [reachable]);
 
+  const unseen = rehearsing && !open && !placed;
+
   return (
     <div className={`header-menu${className ? ` ${className}` : ""}`} ref={holder}>
       <button
@@ -155,17 +219,25 @@ export function Dropdown({
         {label}
         {!icon && <ChevronDownIcon size={15} />}
       </button>
-      {open &&
+      {(open || unseen) &&
         createPortal(
           <>
             {/* The page dimmed behind a sheet, on a layer of its own: part
                 of the sheet, it would be moved with it at every image. */}
-            {!placed && <div className="top-sheet-over" data-leaving={leaving || undefined} />}
+            {!placed && (
+              <div
+                className="top-sheet-over"
+                data-leaving={leaving || undefined}
+                data-unseen={unseen || undefined}
+              />
+            )}
             <div
               className={`header-menu-list${listClassName ? ` ${listClassName}` : ""}`}
               ref={list}
               data-leaving={leaving || undefined}
               data-first={firstSheet.current || undefined}
+              data-unseen={unseen || undefined}
+              inert={unseen || undefined}
               style={placed ? { top: under.top, right: under.right } : undefined}
               /* A press in the list leaves the focus where it was. Drawn at
                  the end of the page, the list is outside what opened it, and
@@ -179,6 +251,9 @@ export function Dropdown({
             </div>
           </>,
           document.body,
+          /* Opened over the one being drawn unseen, it is a new sheet, which
+             comes down from the top and not from wherever that one got to. */
+          unseen ? "unseen" : "open",
         )}
     </div>
   );
