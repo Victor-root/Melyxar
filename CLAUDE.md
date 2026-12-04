@@ -104,6 +104,7 @@ This part concerns only the maintainer and the assistant working with them.
 ## Git
 
 - A single branch, `main`, where all the work happens and where the script installs from. Never push a `claude/...` branch.
+- One exception: `website`, an orphan branch that holds only the website (English and French pages, published by GitHub Pages). It shares no history with `main` and is never merged into it.
 - Commit every finished step before moving to the next.
 - After the checks here, the maintainer checks in the LXC.
 

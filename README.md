@@ -1,8 +1,9 @@
 <p align="center">
-  <img src="assets/readme/banner.webp" alt="Melyxar. Your media, your server, your rules." width="100%">
+  <a href="https://victor-root.github.io/Melyxar/"><img src="assets/readme/banner.webp" alt="Melyxar. Your media, your server, your rules." width="100%"></a>
 </p>
 
 <p align="center">
+  <a href="https://victor-root.github.io/Melyxar/"><img src="https://img.shields.io/badge/website-visit-00897B?style=for-the-badge&logo=githubpages&logoColor=white" alt="Visit the website"></a>
   <img src="https://img.shields.io/badge/status-in%20development-c81e1e?style=for-the-badge" alt="Status: in development">
   <a href="https://github.com/Victor-root/melyxar/commits/main"><img src="https://img.shields.io/github/last-commit/Victor-root/melyxar/main?style=for-the-badge&logo=git&logoColor=white&label=last%20update&color=1976D2" alt="Last update"></a>
 </p>
@@ -14,6 +15,8 @@
 </p>
 
 <p align="center">
+  <a href="https://victor-root.github.io/Melyxar/"><b>Website</b></a>
+  &nbsp;·&nbsp;
   <a href="#-why-melyxar"><b>Why Melyxar?</b></a>
   &nbsp;·&nbsp;
   <a href="#-what-is-melyxar"><b>Features</b></a>
@@ -24,7 +27,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/home.webp" alt="The Melyxar home page on a computer and on a phone: a featured film, the libraries and the Continue watching row" width="100%">
+  <a href="https://victor-root.github.io/Melyxar/"><img src="assets/readme/home.webp" alt="The Melyxar home page on a computer and on a phone: a featured film, the libraries and the Continue watching row" width="100%"></a>
 </p>
 
 > [!WARNING]
