@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Melyxar: your media, your server, your rules</title>
+<meta name="description" content="Melyxar is a free and open-source media server for your films, series, music, photos and cameras. Self-hosted on Linux, with an interface that responds instantly and wears your colour.">
+<meta name="theme-color" content="#0c0d10">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="canonical" href="https://victor-root.github.io/Melyxar/">
+<link rel="alternate" hreflang="en" href="https://victor-root.github.io/Melyxar/">
+<link rel="alternate" hreflang="fr" href="https://victor-root.github.io/Melyxar/fr/">
+<link rel="alternate" hreflang="x-default" href="https://victor-root.github.io/Melyxar/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Melyxar">
+<meta property="og:title" content="Melyxar: your media, your server, your rules">
+<meta property="og:description" content="Melyxar is a free and open-source media server for your films, series, music, photos and cameras. Self-hosted on Linux, with an interface that responds instantly and wears your colour.">
+<meta property="og:url" content="https://victor-root.github.io/Melyxar/">
+<meta property="og:image" content="https://victor-root.github.io/Melyxar/assets/banner.webp">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+// A French browser that never chose a language here is sent to the French page.
+try { if (!localStorage.getItem("melyxar-site.lang") && (navigator.language || "").toLowerCase().indexOf("fr") === 0) { location.replace("fr/" + location.hash); } } catch (e) {}
+</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="drift" aria-hidden="true"></div>
+
+<header class="bar">
+  <div class="wrap">
+    <div class="piece">
+      <a class="brand" href="#top" aria-label="Melyxar, top of the page"><span class="mark" aria-hidden="true"><img src="assets/relief.png" alt=""></span><span class="brand-name">Melyxar</span></a>
+    </div>
+    <div class="piece">
+      <nav class="links" aria-label="Sections">
+        <a href="#mediatheques">Libraries</a>
+        <a href="#lecture">Playback</a>
+        <a href="#personnalisation">Customisation</a>
+        <a href="#maison">Sharing</a>
+        <a href="#appareils">Devices</a>
+        <a href="#installer">Install</a>
+      </nav>
+      <span class="rule"></span>
+      <div class="anchor">
+        <button class="icon-btn" id="paint" type="button" aria-expanded="false" aria-controls="picker" title="Accent colour">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1.1-1.6-1.1-2.7 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3Z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.2" r="1.2"/></svg>
+          <span class="dot"></span>
+        </button>
+        <div class="picker" id="picker" role="dialog" aria-labelledby="picker-title" hidden>
+          <div class="window-head"><strong id="picker-title">Accent colour</strong><button class="window-step" id="picker-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+          <div class="window-body">
+            <div class="swatches" data-swatches role="radiogroup" aria-label="Accent colour"></div>
+            <p>As in Melyxar, where each account picks its own: buttons, bars, logo and app icon all follow it.</p>
+          </div>
+        </div>
+      </div>
+      <a class="icon-btn lang" href="fr/" hreflang="fr" lang="fr" data-lang="fr" title="Français" aria-label="Français">FR</a>
+      <a class="icon-btn" href="https://github.com/Victor-root/melyxar" title="Source code on GitHub" aria-label="Source code on GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+      </a>
+    </div>
+  </div>
+</header>
+
+<div class="scrollbar" aria-hidden="true"><div class="scrollbar-mark"></div></div>
+
+<main id="top">
+  <section class="hero">
+    <div class="beam"></div>
+    <div class="streaks" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="wrap">
+      <div class="hero-top">
+        <div>
+          <h1 class="wordmark">Melyxar</h1>
+          <p class="slogan">Your media, your server, <em>your rules.</em></p>
+          <p class="lede">Melyxar keeps your <strong>films, series, music, photos and cameras</strong> at home and serves them to the whole household, in an interface that responds instantly and wears your colour.</p>
+          <div class="actions">
+            <a class="button accent" href="#installer">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
+              Install Melyxar
+            </a>
+            <a class="button" href="#mediatheques"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.8"/><path d="M12 11v5.4M12 7.8h.01"/></svg>See what it does</a>
+          </div>
+        </div>
+        <div class="hero-mark"><span class="mark" role="img" aria-label="The Melyxar logo"><img src="assets/relief.png" alt=""></span></div>
+      </div>
+      <div class="stage">
+        <div class="monitor">
+          <figure class="screen"><img src="assets/desktop-home.webp" alt="The Melyxar home page on a computer: a featured film, the libraries and the Continue watching row" width="1587" height="991"></figure>
+          <span class="stand" aria-hidden="true"></span>
+        </div>
+        <img class="phone" src="assets/phone-home.webp" alt="The Melyxar home page on a phone" width="709" height="1500">
+      </div>
+    </div>
+  </section>
+
+  <section class="room" id="mediatheques">
+    <div class="wrap">
+      <div class="head">
+        <span class="eyebrow">Libraries</span>
+        <h2>Every kind of media has its own library.</h2>
+        <p>Seven kinds of library, each with its own pages.</p>
+      </div>
+
+      <div class="band" role="tablist" aria-label="Kinds of library">
+        <button class="tile" role="tab" id="t-films" aria-controls="p-films" aria-selected="true"><img src="assets/tile-films.webp" alt=""><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>Films</span></button>
+        <button class="tile" role="tab" id="t-series" aria-controls="p-series" aria-selected="false" tabindex="-1"><img src="assets/tile-series.webp" alt=""><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="m8 3 4 3 4-3"/></svg>Series</span></button>
+        <button class="tile" role="tab" id="t-music" aria-controls="p-music" aria-selected="false" tabindex="-1"><img src="assets/tile-music.webp" alt=""><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Music</span></button>
+        <button class="tile" role="tab" id="t-perso" aria-controls="p-perso" aria-selected="false" tabindex="-1"><img src="assets/tile-perso.webp" alt=""><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>Personal</span></button>
+        <button class="tile cams" role="tab" id="t-cams" aria-controls="p-cams" aria-selected="false" tabindex="-1"><em class="rec">LIVE</em><svg class="lens" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h12l3-3h3v10h-3l-3-3H3z"/><circle cx="9" cy="9" r="1.6"/><path d="M9 11v6M5 21h8"/></svg><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>Cameras</span></button>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-films" aria-labelledby="t-films">
+        <div class="copy">
+          <div class="title"><h3>Films</h3><span class="tag ok">Available</span></div>
+          <p class="say">Drop your files in a folder, Melyxar does the rest.</p>
+          <ul class="checks">
+            <li><span><b>Recognised on their own</b>, even badly named: posters, overviews, cast.</span></li>
+            <li><span><b>IMDb and Rotten Tomatoes ratings</b>, updated every night.</span></li>
+            <li><span><b>Automatic sagas</b> and hand-made collections.</span></li>
+            <li><span><b>Several versions</b> of the same film, 4K or 1080p.</span></li>
+            <li><span><b>Title requests</b> between accounts.</span></li>
+            <li class="not"><span><b>Parental controls by age</b></span><span class="tag soon">Soon</span></li>
+          </ul>
+        </div>
+        <div class="visual"><div class="monitor"><figure class="screen"><img src="assets/film-page.webp" alt="A film page in Melyxar, with its ratings, its audio and subtitle tracks and its cast and crew" width="1010" height="568" loading="lazy"></figure><span class="stand" aria-hidden="true"></span></div></div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-series" aria-labelledby="t-series" hidden>
+        <div class="copy">
+          <div class="title"><h3>Series, anime and shows</h3><span class="tag ok">Available</span></div>
+          <p class="say">Series, anime and shows, sorted into seasons and episodes.</p>
+          <ul class="checks">
+            <li><span><b>Intros and recaps skipped</b>, even without chapters.</span></li>
+            <li><span><b>Next episode</b> starts by itself.</span></li>
+            <li><span><b>"Up next"</b> on the home page.</span></li>
+            <li><span><b>Same sound and subtitles</b> from one episode to the next.</span></li>
+          </ul>
+        </div>
+        <div class="visual"><div class="monitor"><figure class="screen"><img src="assets/series-page.webp" alt="A series page in Melyxar, with its ratings, its tracks and its cast and crew" width="1000" height="562" loading="lazy"></figure><span class="stand" aria-hidden="true"></span></div></div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-music" aria-labelledby="t-music" hidden>
+        <div class="copy">
+          <div class="title"><h3>Musique</h3><span class="tag ok">Available</span></div>
+          <p class="say">A real music player, in the same server.</p>
+          <ul class="checks">
+            <li><span><b>No gap between tracks</b>, or crossfaded, at the same volume.</span></li>
+            <li><span><b>Lyrics that scroll</b> with the song.</span></li>
+            <li><span><b>Tag editor</b> that writes to the files.</span></li>
+            <li><span><b>Screen off and Android Auto</b> on Android.</span></li>
+            <li class="not"><span><b>Equaliser, audiobooks, Last.fm</b></span><span class="tag later">Later</span></li>
+          </ul>
+        </div>
+        <div class="visual"><div class="monitor"><figure class="screen"><img src="assets/music-page.webp" alt="The For you page of the music library in Melyxar, with recently added albums, recently played tracks and the most played" width="1586" height="992" loading="lazy"></figure><span class="stand" aria-hidden="true"></span></div></div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-perso" aria-labelledby="t-perso" hidden>
+        <div class="copy">
+          <div class="title"><h3>Personal photos and videos</h3><span class="tag ok">Available</span></div>
+          <p class="say">Your own photos and videos. Nothing leaves your home.</p>
+          <ul class="checks">
+            <li><span><b>Laid out like your folders</b>, photos and videos together.</span></li>
+            <li><span><b>Viewer</b> with keyboard or touch, slideshow on the TV.</span></li>
+            <li><span><b>Subtitles written by listening</b>, by an AI on your own server.</span></li>
+            <li class="not"><span><b>Sorting by date, HEIC photos</b></span><span class="tag soon">Soon</span></li>
+          </ul>
+        </div>
+        <div class="visual"><div class="monitor"><figure class="screen"><img src="assets/perso-page.webp" alt="A folder of holiday photos and videos in Melyxar's personal library" width="2000" height="1125" loading="lazy"></figure><span class="stand" aria-hidden="true"></span></div></div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-cams" aria-labelledby="t-cams" hidden>
+        <div class="copy">
+          <div class="title"><h3>Cameras</h3><span class="tag trial">Trial</span></div>
+          <p class="say">Your security cameras live, next to your films.</p>
+          <ul class="checks">
+            <li><span><b>Under a second of delay</b> on the TV and the phone.</span></li>
+            <li><span><b>In the browser</b>, relayed by the server.</span></li>
+            <li><span><b>Access chosen</b> account by account.</span></li>
+            <li class="not"><span><b>Away from home, and sound</b></span><span class="tag soon">Soon</span></li>
+          </ul>
+        </div>
+        <div class="visual"><div class="monitor"><figure class="screen"><img src="assets/cameras-page.webp" alt="The Cameras library in Melyxar, with a tile for each camera in the house" width="2000" height="1125" loading="lazy"></figure><span class="stand" aria-hidden="true"></span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="room" id="lecture">
+    <div class="wrap">
+      <div class="head">
+        <span class="eyebrow">Playback</span>
+        <h2>Played as it is, converted only when needed.</h2>
+        <p>Melyxar knows what each device can play.</p>
+      </div>
+      <div class="feats">
+        <article>
+          <span class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+          <h3>Direct play first</h3>
+          <p>Otherwise, only what is missing is converted. Melyxar always tells you why.</p>
+        </article>
+        <article>
+          <span class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></span>
+          <h3>Your graphics card</h3>
+          <p>Intel, AMD or NVIDIA, in H.264, HEVC and AV1, checked at startup.</p>
+        </article>
+        <article>
+          <span class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+          <h3>HDR preserved</h3>
+          <p>HDR10, HLG and Dolby Vision kept on a compatible screen.</p>
+        </article>
+        <article>
+          <span class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 12h3l3-7 4 14 3-7h5"/></svg></span>
+          <h3>Every device tested</h3>
+          <p>A short test measures what it plays smoothly, up to 4K.</p>
+        </article>
+        <article>
+          <span class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5v14l8-7zM13 5v14l8-7z"/></svg></span>
+          <h3>Precise seeking</h3>
+          <p>Every jump lands right, with a preview on the seek bar.</p>
+        </article>
+        <article>
+          <span class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></span>
+          <h3>Clear dialogue</h3>
+          <p>A night mode that keeps voices clear without waking anyone.</p>
+        </article>
+      </div>
+      <div class="speed">
+        <div class="lead"><strong>Fast, even with 100,000 titles.</strong><span>And still at 500,000.</span></div>
+        <div class="figure"><b>5.5<small>ms</small></b><span>for a grid page</span></div>
+        <div class="figure"><b>3.3<small>ms</small></b><span>for a details page</span></div>
+        <div class="figure"><b>5.5<small>ms</small></b><span>for a search</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="room" id="personnalisation">
+    <div class="wrap">
+      <div class="head">
+        <span class="eyebrow">Customisation</span>
+        <h2>Your Melyxar doesn't look like your neighbour's.</h2>
+        <p>Each account has its own settings, on all its devices.</p>
+      </div>
+      <div class="yours">
+        <div class="try big">
+          <h3>Try it right here.</h3>
+          <p>Pick a colour: the site takes it, like Melyxar does.</p>
+          <div class="swatches" data-swatches role="radiogroup" aria-label="Accent colour"></div>
+          <div class="sample">
+            <div class="sample-buttons">
+              <span class="button accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 6.1 17.3 12 7.9 17.9Z" fill="currentColor" stroke-width="2.6"/></svg>Resume</span>
+              <span class="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.8"/><path d="M12 11v5.4M12 7.8h.01"/></svg>See details</span>
+            </div>
+            <div class="progress-line" aria-hidden="true"><span class="progress-bar"><i></i></span><span>1 h 34 min / 2 h 14 min</span></div>
+            <div class="dock">
+              <div class="seek" aria-hidden="true"><span class="clock" id="clock-in">1:19</span><span class="rail"><span class="rail-track"><span class="rail-held"></span><span class="rail-played" id="played"></span></span></span><span class="clock" id="clock-left">-1:49</span></div>
+              <div class="dock-row">
+                <div class="now"><img src="assets/cover.webp" alt="" width="112" height="112"><span><b>Neural Pulse</b><small>Emberfall</small></span></div>
+                <div class="controls">
+                  <button class="pbtn" type="button" aria-label="Previous track"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 6.6 9.6 12l8.2 5.4Z" fill="currentColor"/><path d="M6.2 6.4v11.2"/></svg></button>
+                  <button class="pbtn step30" type="button" aria-label="Back 30 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.8 8.6"/><path d="M5 3.4V7.4h4"/><text x="12" y="15.4" text-anchor="middle" font-size="7.4" font-weight="700" fill="currentColor" stroke="none">30</text></svg></button>
+                  <button class="pbtn play" type="button" id="play" aria-label="Pause"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/></svg></button>
+                  <button class="pbtn step30" type="button" aria-label="Forward 30 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a7 7 0 1 0 6.8 8.6"/><path d="M19 3.4V7.4h-4"/><text x="12" y="15.4" text-anchor="middle" font-size="7.4" font-weight="700" fill="currentColor" stroke="none">30</text></svg></button>
+                  <button class="pbtn" type="button" aria-label="Next track"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.2 6.6 14.4 12l-8.2 5.4Z" fill="currentColor"/><path d="M17.8 6.4v11.2"/></svg></button>
+                </div>
+                <div class="ends">
+                  <button class="pbtn extra" type="button" aria-label="Queue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.4h11M4 11.2h11M4 16h7"/><path d="M15.6 14.2v5.2l4.2-2.6Z" fill="currentColor"/></svg></button>
+                  <button class="pbtn lit" type="button" aria-label="Favourite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12.572l-7.5 7.428l-7.5 -7.428a5 5 0 1 1 7.5 -6.566a5 5 0 1 1 7.5 6.572" fill="currentColor"/></svg></button>
+                  <button class="pbtn lit extra" type="button" aria-label="Shuffle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.6 7.2h3.2c2.2 0 3.4 1.1 4.6 3.4l1.2 2.8c1.2 2.3 2.4 3.4 4.6 3.4h3.2"/><path d="M3.6 16.8h3.2c1.5 0 2.5-.5 3.4-1.5M13.8 8.7c.9-1 1.9-1.5 3.4-1.5h3.2"/><path d="m18 4.9 2.4 2.3L18 9.5M18 14.5l2.4 2.3-2.4 2.3"/></svg></button>
+                  <button class="pbtn extra" type="button" aria-label="Repeat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.4 11.2V9.6a2.8 2.8 0 0 1 2.8-2.8h12.2M17 4.4l2.4 2.4L17 9.2"/><path d="M19.6 12.8v1.6a2.8 2.8 0 0 1-2.8 2.8H4.6M7 19.6l-2.4-2.4L7 14.8"/></svg></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <ul class="options">
+          <li><h3>Your colour, everywhere</h3><span class="tag ok">Available</span></li>
+          <li><h3>Light, dark or automatic theme</h3><span class="tag ok">Available</span></li>
+          <li><h3>Ten backgrounds to choose from</h3><span class="tag ok">Available</span></li>
+          <li><h3>A home page you compose</h3><span class="tag ok">Available</span></li>
+          <li><h3>Your choice of top bar buttons</h3><span class="tag ok">Available</span></li>
+          <li><h3>One view per library</h3><span class="tag ok">Available</span></li>
+          <li><h3>Subtitles to your taste</h3><span class="tag ok">Available</span></li>
+          <li><h3>A server with your name</h3><span class="tag ok">Available</span></li>
+          <li><h3>Your own style sheet</h3><span class="tag soon">Soon</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="room" id="maison">
+    <div class="wrap">
+      <div class="head">
+        <span class="eyebrow">Sharing</span>
+        <h2>One server for the whole household.</h2>
+        <p>Everyone gets their own account, resume points and favourites.</p>
+      </div>
+      <ul class="house">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8.4" r="3.2"/><path d="M3.4 19.2a5.8 5.8 0 0 1 11.6 0M15.4 5.4a3.2 3.2 0 0 1 0 6M17.6 14a5.8 5.8 0 0 1 3 5.2"/></svg><h3>"Who is watching?"</h3><p>One profile per person, with a code if needed.</p></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h7v-4"/></svg><h3>TV signed in by QR code</h3><p>No password to type.</p></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="14" r="4"/><path d="m11 11 9-9M17 5l2 2M15 7l2 2"/></svg><h3>Passkeys</h3><p>Fingerprint or face, on top of the password.</p></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><h3>Permissions per account</h3><p>Libraries, download, deletion…</p></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="13" height="10" rx="1.5"/><rect x="16" y="9" width="6" height="11" rx="1.5"/><path d="M6 19h6"/></svg><h3>"Play on…" and remote control</h3><p>The phone controls the TV.</p></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 4v16"/></svg><h3>Coming from Emby or Jellyfin</h3><p>Watched, resume points, favourites and lists brought over.</p></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><h3>Notifications</h3><p>New arrivals and replies, with quiet hours.</p></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg><h3>Parental controls <span class="tag soon">Soon</span></h3><p>Based on the recommended age.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="room" id="appareils">
+    <div class="wrap">
+      <div class="head">
+        <span class="eyebrow">Devices</span>
+        <h2>The browser today, Android very soon.</h2>
+        <p>A single Android app, without any Google service.</p>
+      </div>
+      <div class="devices">
+        <div class="device"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3Z"/></svg><h3>Browser</h3><span class="tag ok">Available</span></div>
+        <div class="device"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg><h3>Android</h3><span class="tag soon">Soon</span></div>
+        <div class="device"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M10.5 8.5v4l3.5-2-3.5-2Z"/></svg><h3>Android TV</h3><span class="tag soon">Soon</span></div>
+        <div class="device"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 16.5V12l2-5.5h10l2 5.5v4.5"/><path d="M4 12h16v4.5H4z"/><path d="M6 16.5V19M18 16.5V19"/></svg><h3>Android Auto</h3><span class="tag soon">Soon</span></div>
+        <div class="device"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5 10.5 4.5v7H3zM12 4.3 21 3v8.5h-9zM3 12.5h7.5v7L3 18.5zM12 12.5h9V21l-9-1.3z"/></svg><h3>Windows</h3><span class="tag later">Planned</span></div>
+      </div>
+      <div class="stance">
+        <p><b>No Play Store or Microsoft Store.</b>Those stores charge developers, and Melyxar does not want to depend on any big platform. The apps are on GitHub, and <a class="inline-link" href="https://github.com/Victor-root/Omnify">Omnify</a> keeps them up to date.</p>
+        <p><b>No Apple app.</b>Apple charges for the right to publish and locks everything down: the opposite of free software. The interface remains usable in the browser.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="room" id="installer">
+    <div class="wrap">
+      <div class="head">
+        <span class="eyebrow">Install</span>
+        <h2>Three steps, one script.</h2>
+        <p>On your own machine.</p>
+      </div>
+      <ol class="steps">
+        <li class="step">
+          <h3>Prepare a container</h3>
+          <p>A Debian 13 LXC container, for example on Proxmox. A graphics card is a plus.</p>
+        </li>
+        <li class="step main">
+          <h3>Run the installation</h3>
+          <p>Paste this command in the container, then choose "Install Melyxar".</p>
+          <div class="command">
+            <code id="cmd"><span class="p"># </span>bash &lt;(curl -fsSL https://raw.githubusercontent.com/Victor-root/melyxar/main/scripts/melyxar.sh)</code>
+            <button class="button copy-btn" id="copy" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><span>Copy the install command</span></button>
+          </div>
+        </li>
+        <li class="step">
+          <h3>Open Melyxar</h3>
+          <p>In your browser, at the container's address:</p>
+          <span class="url">http://address:2100</span>
+          <p>A wizard guides you.</p>
+        </li>
+      </ol>
+      <div class="after">
+        <p><b>The same menu for everything else.</b>Update, backup, restore, server status.</p>
+        <p class="careful"><b>No stable release yet.</b>Keep backups.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="credits">
+    <div class="wrap">
+      <span class="eyebrow">Credits</span>
+      <dl class="roll">
+        <div><dt>Created by</dt><dd><a href="https://github.com/Victor-root">Victor-root</a></dd></div>
+        <div><dt>Engine</dt><dd>Rust, Tokio, SQLite</dd></div>
+        <div><dt>Picture and sound</dt><dd>ffmpeg-melyxar</dd></div>
+        <div><dt>Subtitles by listening</dt><dd>whisper.cpp</dd></div>
+        <div><dt>Translation</dt><dd>Opus-MT, running locally</dd></div>
+        <div><dt>Metadata</dt><dd>TMDb, MusicBrainz, LRCLIB</dd></div>
+        <div><dt>Interface</dt><dd>React</dd></div>
+        <div><dt>Apps</dt><dd>Kotlin, Jetpack Compose</dd></div>
+        <div><dt>License</dt><dd>GNU AGPL v3</dd></div>
+        <div><dt>With the participation of</dt><dd>You, perhaps</dd></div>
+      </dl>
+      <div class="finale">
+        <span class="mark" aria-hidden="true"><img src="assets/relief.png" alt=""></span>
+        <h2>Melyxar</h2>
+        <p>An idea, a bug, some code? Contributions are welcome: we talk it over first, then you get started.</p>
+        <div class="actions">
+          <a class="button accent" href="https://github.com/Victor-root/melyxar">Join the project on GitHub</a>
+          <a class="button" href="https://github.com/Victor-root/melyxar/issues">Report a problem</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap"><p class="legal">This product uses the TMDB API but is not endorsed or certified by TMDB. Melyxar is not affiliated with IMDb, Rotten Tomatoes, OMDb, MusicBrainz, Cover Art Archive, Deezer, LRCLIB or OpenSubtitles, nor with Emby, Jellyfin, Google, Apple or Microsoft. These names and trademarks belong to their respective owners.</p></div>
+  <div class="wrap row">
+    <span>Melyxar · Free software under the GNU AGPL v3 license</span>
+    <span>Your media, your server, your rules.</span>
+  </div>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>
