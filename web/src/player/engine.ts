@@ -42,6 +42,8 @@ import { watchTheReading, whatIsHeldAround } from "./watch";
 import { watchStill } from "./sound-hole";
 import { standsAtItsEnd, waitsAtItsLastPicture } from "./film-end";
 import { mayOpenAgainAfterDecodeError } from "./decode-retry";
+import { measuredAt } from "./measured";
+import type { Measure } from "./measured";
 import { filmLeftOutAhead, forgetThrownAway, stretchesHeld, whereItLies } from "./skipped-film";
 import type { Stretch } from "./skipped-film";
 import type { Watch } from "./sound-hole";
@@ -1303,13 +1305,24 @@ export function usePlayback({
      remembering, or below that only that the player is still here, getting
      the film ready or in its first seconds. The answer says whether an
      administrator asked it to stop. */
+  const lastMeasure = useRef<Measure | null>(null);
+  // Another film has no measure of this one's.
+  useEffect(() => {
+    lastMeasure.current = null;
+  }, [workId]);
+  /* The position and when it was measured, for the one report being made. */
+  const measuredNow = useCallback((seconds: number, paused: boolean) => {
+    lastMeasure.current = measuredAt(lastMeasure.current, seconds, paused, new Date());
+    return lastMeasure.current;
+  }, []);
+
   const tellTheServer = useCallback(
     (leaving: boolean) => {
       const seconds = lastPosition.current;
       const paused = video.current?.paused ?? true;
       const said =
         seconds >= WORTH_REPORTING
-          ? api.reportPosition(workId, seconds, paused, leaving)
+          ? api.reportPosition(workId, seconds, paused, measuredNow(seconds, paused).at, leaving)
           : api.stillPlaying(workId, seconds > 0 ? seconds : null, paused, leaving);
       said
         .then((answer) => {
@@ -1323,7 +1336,7 @@ export function usePlayback({
           // playing.
         });
     },
-    [workId, heardToStop],
+    [workId, heardToStop, measuredNow],
   );
   const report = useCallback(() => tellTheServer(false), [tellTheServer]);
 
@@ -1337,14 +1350,14 @@ export function usePlayback({
   const onTheWayOut = useCallback(() => {
     const seconds = lastPosition.current;
     if (seconds >= WORTH_REPORTING) {
-      api.reportPositionOnTheWayOut(workId, seconds);
+      api.reportPositionOnTheWayOut(workId, seconds, measuredNow(seconds, video.current?.paused ?? true).at);
     } else {
       api.stillPlayingOnTheWayOut(workId, seconds > 0 ? seconds : null);
     }
     if (session.current) {
       api.closeSession(session.current);
     }
-  }, [workId]);
+  }, [workId, measuredNow]);
 
   // While playing, and once more when the tab goes away. The second is the
   // one that matters: closing a tab is how most films are left.

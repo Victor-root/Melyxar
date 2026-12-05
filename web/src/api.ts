@@ -2959,24 +2959,24 @@ export const api = {
    * A request started as a tab closes is usually dropped; this one is not,
    * which is what keeps the position of a film someone simply closed.
    */
-  reportPositionOnTheWayOut: (work: string, seconds: number) =>
+  reportPositionOnTheWayOut: (work: string, seconds: number, measuredAt: string) =>
     handOver("/api/v1/playback/progress", {
       work_id: work,
       position_seconds: seconds,
-      reported_at: new Date().toISOString(),
+      reported_at: measuredAt,
       leaving: true,
     }),
   /* Also how the server knows where the film is and whether it stands
      still, so the answer says whether an administrator asked for it to stop.
      `leaving` is the last word of a player leaving it. */
-  reportPosition: (work: string, seconds: number, paused: boolean, leaving = false) =>
+  reportPosition: (work: string, seconds: number, paused: boolean, measuredAt: string, leaving = false) =>
     post<{ kept: boolean; stop: boolean }>("/api/v1/playback/progress", {
       work_id: work,
       position_seconds: seconds,
-      // The instant this client measured it. A report that arrives after a
-      // fresher one is refused, so coming back online cannot undo progress
-      // made elsewhere in the meantime.
-      reported_at: new Date().toISOString(),
+      // The instant this client measured it (see `player/measured.ts`). A
+      // report that arrives after a fresher one is refused, so coming back
+      // online cannot undo progress made elsewhere in the meantime.
+      reported_at: measuredAt,
       paused,
       leaving,
     }),
