@@ -108,6 +108,11 @@ fun WorkScreen(id: String, comebacks: Int) {
         }
     }
     RestoreFocus(memory, first, ready = work != null)
+    // An episode left on the screen while the television was off gives way to
+    // the one the account carried on with meanwhile, on another device.
+    if (work?.kind == "episode") {
+        work.ancestry.firstOrNull { it.kind == "series" }?.let { CarryOnElsewhere(it.id, work.id, comebacks) }
+    }
 }
 
 @Composable
