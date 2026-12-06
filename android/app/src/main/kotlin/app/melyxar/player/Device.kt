@@ -71,6 +71,12 @@ fun measuredMusicForms(): String = musicFormsOf(decoders().map { it.mime }.toSet
  *  reads is slow, and what they read does not change while it runs. */
 private fun decoders(): List<Decoder> = asked
 
+/** Asks the device's decoders now, away from the screen, so the first film
+ *  or song does not wait for them. */
+fun warmDecoders() {
+    asked
+}
+
 private val asked: List<Decoder> by lazy { askedOfTheDevice() }
 
 private fun askedOfTheDevice(): List<Decoder> = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos

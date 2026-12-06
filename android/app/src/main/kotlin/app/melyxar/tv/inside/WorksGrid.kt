@@ -197,7 +197,7 @@ fun WorksGrid(
     onReach: (Card) -> Unit = {},
     /** Whether a card still has its place, for a grid made of what a mark
      *  says: what no longer does leaves it as soon as it is said. */
-    belongs: (Card) -> Boolean = { true },
+    belongs: ((Card) -> Boolean)? = null,
     /** What stands between the head and the cards. */
     besides: LazyGridScope.(PageHead) -> Unit = {},
     /** Where the letter last jumped to begins, marked in the grid. */
@@ -208,7 +208,7 @@ fun WorksGrid(
     // Filtered again only when the cards or what [belongs] reads change, not
     // on every composition of the grid.
     val belonging by rememberUpdatedState(belongs)
-    val shown by remember(works) { derivedStateOf { works.cards?.filter(belonging) } }
+    val shown by remember(works) { derivedStateOf { works.cards?.let { all -> belonging?.let(all::filter) ?: all } } }
     if (works.failed) {
         Trouble(onRetry = works::retry)
         return
@@ -274,7 +274,7 @@ fun CardGrid(
                 verticalArrangement = Arrangement.spacedBy(if (lines) 12.dp else 22.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "top", span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
                     Box(Modifier.head(head, "top")) { top(head) }
                 }
                 besides(head)
@@ -288,7 +288,7 @@ fun CardGrid(
                 // rest: two runs, each card still counted from the first.
                 val marked = startsAt?.let { starts -> shown.indexOfFirst { it.id == starts.work } }?.takeIf { it >= 0 } ?: shown.size
                 fun LazyGridScope.cardsFrom(from: Int, until: Int) {
-                    itemsIndexed(shown.subList(from, until), key = { _, card -> card.id }) { onRun, card ->
+                    itemsIndexed(shown.subList(from, until), key = { _, card -> card.id }, contentType = { _, _ -> "card" }) { onRun, card ->
                         val at = from + onRun
                         val reached = Modifier
                             .remembered(memory, card.id)

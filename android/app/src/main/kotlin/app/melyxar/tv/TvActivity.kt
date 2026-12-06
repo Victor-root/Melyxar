@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.lifecycleScope
 import app.melyxar.R
+import app.melyxar.player.warmDecoders
 import app.melyxar.server.KnownServers
 import app.melyxar.server.Sessions
 import app.melyxar.server.network
@@ -51,6 +52,8 @@ class TvActivity : ComponentActivity() {
         // Read away from the first frame too, into the store its text reads
         // them from: each font file is parsed once, slowly on a small box.
         lifecycleScope.launch(Dispatchers.IO) { FONTS.forEach { ResourcesCompat.getFont(this@TvActivity, it) } }
+        // The device's decoders asked now, not when the first film starts.
+        lifecycleScope.launch(Dispatchers.IO) { warmDecoders() }
         val servers = KnownServers(this)
         val sessions = Sessions(this)
         opening = intent.getStringExtra(OPENING)

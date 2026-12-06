@@ -96,6 +96,8 @@ import app.melyxar.tv.look.rememberPictures
 import app.melyxar.tv.look.rim
 import app.melyxar.tv.look.shadowRaised
 import java.io.IOException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -150,8 +152,12 @@ fun Door(
 
     LaunchedEffect(tries) {
         answer = try {
-            val branding = api.branding()
-            val offered = api.names().names
+            val (branding, names) = coroutineScope {
+                val branding = async { api.branding() }
+                val names = async { api.names() }
+                branding.await() to names.await()
+            }
+            val offered = names.names
             val kept = sessions.of(api.origin).map { DoorName(it.name) }
             Answer.Open(branding, offered + kept.filter { one -> offered.none { it.name == one.name } })
         } catch (_: IOException) {

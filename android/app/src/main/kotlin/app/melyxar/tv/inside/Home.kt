@@ -2,7 +2,6 @@ package app.melyxar.tv.inside
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -88,12 +87,6 @@ fun HomeScreen(comebacks: Int) {
     val newestAlbums = rememberLoaded("music:band:$musicLibraries", comebacks) {
         musicLibraries.associateWith { albums(it, "added", false, Slice(0, COVERS_ASKED)).items }
     }.value.ready.orEmpty()
-    val context = LocalContext.current
-    val api = LocalServer.current
-    // The system's own row follows Melyxar's, whenever home is read.
-    LaunchedEffect(home) {
-        home?.let { WatchNext(context).show(api, it.carryOn) }
-    }
     // The first time, the ring turns on while the pictures of the banner and
     // the rows come into memory, then while the page is drawn under it, the
     // remote already on it: the graphics card does its first drawing of each
@@ -112,6 +105,13 @@ fun HomeScreen(comebacks: Int) {
             shownOnce = true
             shown = true
         }
+    }
+    val context = LocalContext.current
+    val api = LocalServer.current
+    // The system's own row follows Melyxar's, once home is read and shown:
+    // its work in the system comes after the first drawing.
+    LaunchedEffect(home, shown) {
+        if (shown) home?.let { WatchNext(context).show(api, it.carryOn) }
     }
     val open = { card: Card -> chrome.go(Place.Opened(card.id)) }
     val list = rememberLazyListState()
@@ -212,25 +212,23 @@ private fun liesIn(section: String, home: Home) =
 @Composable
 private fun Together(firstSection: String, secondSection: String, first: Int, second: Int, home: Home, open: (Card) -> Unit, memory: FocusMemory) {
     val palette = LocalPalette.current
-    BoxWithConstraints {
-        if (shareALine(first, second, WideWidth, CardGap, Gutter, maxWidth)) {
-            Row {
-                UnderWay(firstSection, home, open, memory, Modifier.width(rowWidth(first, WideWidth, CardGap, Gutter)))
-                UnderWay(
-                    secondSection,
-                    home,
-                    open,
-                    memory,
-                    Modifier
-                        .width(rowWidth(second, WideWidth, CardGap, Gutter))
-                        .hairlineBefore(palette.accent),
-                )
-            }
-        } else {
-            Column {
-                UnderWay(firstSection, home, open, memory, Modifier)
-                UnderWay(secondSection, home, open, memory, Modifier)
-            }
+    if (shareALine(first, second, WideWidth, CardGap, Gutter, screenWidth())) {
+        Row {
+            UnderWay(firstSection, home, open, memory, Modifier.width(rowWidth(first, WideWidth, CardGap, Gutter)))
+            UnderWay(
+                secondSection,
+                home,
+                open,
+                memory,
+                Modifier
+                    .width(rowWidth(second, WideWidth, CardGap, Gutter))
+                    .hairlineBefore(palette.accent),
+            )
+        }
+    } else {
+        Column {
+            UnderWay(firstSection, home, open, memory, Modifier)
+            UnderWay(secondSection, home, open, memory, Modifier)
         }
     }
 }

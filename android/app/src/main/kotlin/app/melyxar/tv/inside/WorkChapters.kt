@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -62,24 +63,24 @@ fun chaptersShownOf(plan: Plan): List<Chapter> = when {
     else -> inventedMoments(lengthOf(plan)).map { Chapter(it) }
 }
 
-/** The thumbnails of the chapters of the film of [source] fetched as its
- *  page opens, rather than when the remote reaches their row. */
+/** The thumbnails of the chapters of a film, from its [asked] plan, fetched
+ *  as its page opens, rather than when the remote reaches their row. */
 @Composable
-fun ChaptersAhead(source: String) {
-    val plan = rememberLoaded("plan:$source") { planOf(source) }.value.ready ?: return
+fun ChaptersAhead(asked: State<Loaded<Plan>>) {
+    val plan = asked.value.ready ?: return
     val thumbnails = plan.thumbnails ?: return
     FetchingThumbnails(thumbnails, chaptersShownOf(plan).map { it.atSecond })
 }
 
 /**
- * The places the film of [source] changes scene, as a row of stills, as the
+ * The places the film of the [asked] plan changes scene, as a row of stills, as the
  * web's page shows them: each with the little picture of its moment, cut out
  * of the sheets the bar of the player already uses. A press starts the film
  * there.
  */
 @Composable
-fun WorkChapters(source: String, memory: FocusMemory, onPlay: (Double) -> Unit) {
-    val plan = rememberLoaded("plan:$source") { planOf(source) }.value.ready ?: return
+fun WorkChapters(asked: State<Loaded<Plan>>, memory: FocusMemory, onPlay: (Double) -> Unit) {
+    val plan = asked.value.ready ?: return
     val chapters = chaptersShownOf(plan)
     if (chapters.isEmpty()) {
         return

@@ -125,7 +125,11 @@ private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
     // is played.
     val chaptered = work.versions.firstOrNull()?.takeIf { !it.missing }?.id
         ?.takeIf { work.kind != "series" && work.kind != "season" && work.children.isEmpty() }
-    chaptered?.let { ChaptersAhead(it) }
+    // Asked once for the page: its plan holds no mark, so it stays as it was
+    // when what the rows hold moves. Handed on unread, so the page is not
+    // composed again when it comes.
+    val plan = chaptered?.let { rememberLoaded("plan:$it", followsRows = false) { planOf(it) } }
+    plan?.let { ChaptersAhead(it) }
     WorkBackdrop(work.backdrop)
     ScrollingPage(toTop = { list.animateScrollToItem(0) }) { head ->
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
@@ -162,8 +166,8 @@ private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
             if (work.cast.isNotEmpty() || work.guestStars.isNotEmpty()) {
                 item("cast") { CastAndGuests(work, memory) }
             }
-            if (chaptered != null) {
-                item("chapters") { WorkChapters(chaptered, memory) { at -> chrome.play(Play(work.id, chaptered, at)) } }
+            if (chaptered != null && plan != null) {
+                item("chapters") { WorkChapters(plan, memory) { at -> chrome.play(Play(work.id, chaptered, at)) } }
             }
             if (work.kind == "episode" || work.kind == "season") {
                 theRestOfTheSeason(work, memory)

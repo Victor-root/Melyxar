@@ -93,14 +93,16 @@ fun FetchingThumbnails(thumbnails: Thumbnails, moments: List<Double>) {
     }
 }
 
-/** Every sheet of [thumbnails] made ready to be cut from: going anywhere on
- *  the bar then costs only the cutting of one thumbnail. */
+/** Every sheet of [thumbnails] made ready to be cut from, one after the
+ *  other so they do not all fight the film for the connection and the
+ *  cores: going anywhere on the bar then costs only the cutting of one
+ *  thumbnail. */
 @Composable
 fun FetchingSheets(thumbnails: Thumbnails) {
     val api = LocalServer.current
     val sheets = LocalSheets.current
     LaunchedEffect(sheets, thumbnails) {
-        repeat(thumbnails.sheetsCounted()) { sheets.open(api.sheetOf(thumbnails, it)) }
+        repeat(thumbnails.sheetsCounted()) { sheets.open(api.sheetOf(thumbnails, it)).await() }
     }
 }
 

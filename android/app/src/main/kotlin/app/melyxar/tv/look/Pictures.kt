@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import app.melyxar.BuildConfig
 import app.melyxar.server.Api
 import app.melyxar.server.Picture
 import app.melyxar.server.fitting
@@ -54,7 +55,7 @@ fun rememberPictures(api: Api): ImageLoader {
     return remember(api) {
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { api.http })) }
-            .eventListener(PictureProbe)
+            .apply { if (BuildConfig.TRACES) eventListener(PictureProbe) }
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, PICTURES_KEPT).build() }
             .bitmapFactoryMaxParallelism(picturesAtOnce())
             .build()

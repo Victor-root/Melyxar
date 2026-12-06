@@ -108,10 +108,12 @@ fun <T> CardRow(
  *  are composed ahead while the page brings it near, rather than in the
  *  frame that scrolls it in. */
 @Composable
-private fun cardsAcross(): Int {
-    val across = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-    return ceil((across - Gutter) / (PosterWidth + CardGap)).toInt().coerceAtLeast(1)
-}
+private fun cardsAcross(): Int = ceil((screenWidth() - Gutter) / (PosterWidth + CardGap)).toInt().coerceAtLeast(1)
+
+/** How wide the screen is, read from the window rather than asked of a
+ *  layout that would compose its content as it is measured. */
+@Composable
+fun screenWidth(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
 /** A section of a page, only when it has something to show. */
 fun <T> LazyListScope.section(key: String, items: List<T>, content: @Composable () -> Unit) {
