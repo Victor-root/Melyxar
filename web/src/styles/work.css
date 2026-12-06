@@ -222,14 +222,13 @@
 }
 
 .work-choice-label {
-  color: var(--text-faint);
+  color: var(--accent-bright);
 }
 
 /* The icon of a track's label only shows on a phone, where the word is kept
    for whoever reads the page aloud and nothing else. */
 .work-choice-icon {
   display: none;
-  color: var(--accent-bright);
 }
 
 .work-choice-value {
