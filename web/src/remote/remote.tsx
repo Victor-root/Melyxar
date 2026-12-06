@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import type { PlaybackTrack, RemoteOrder, SteerableDevice, SteeredPlaying } from "../api";
 import { refusalOf, useAsked } from "../asking";
@@ -24,10 +25,12 @@ import { deviceKind, deviceName } from "../devices";
 import { refusalKey } from "../i18n";
 import { PlayIcon, ScreenCastIcon } from "../icons";
 import { NextIcon, PreviousIcon, RepeatIcon, ShuffleIcon, StopIcon, VolumeIcon } from "../music/player/icons";
+import { useMusic } from "../music/player/player";
 import { useToast } from "../notifications/toasts";
 import { AudioIcon, PauseIcon, StepBackIcon, StepOnIcon, SubtitlesIcon } from "../player/icons";
 import { trackName } from "../player/describe";
 import { whichEpisode } from "../readable";
+import { playingAddress } from "../screens/work";
 import { useSettings } from "../settings";
 import { positionNow, useEverySecond, useSteerableDevices } from "./devices";
 
@@ -267,8 +270,10 @@ function NowPlaying({ playing, fitsTheScreen }: { playing: SteeredPlaying; fitsT
 }
 
 /** One device and its buttons. */
-function Steering({ device, heardAt }: { device: SteerableDevice; heardAt: number }) {
+function Steering({ device, heardAt, onClose }: { device: SteerableDevice; heardAt: number; onClose: () => void }) {
   const { t } = useSettings();
+  const navigate = useNavigate();
+  const music = useMusic();
   const steer = useSteer();
   const send = (order: RemoteOrder) => void steer(device.device, order);
   const playing = device.playing;
@@ -346,6 +351,22 @@ function Steering({ device, heardAt }: { device: SteerableDevice; heardAt: numbe
     </button>
   );
   const left = length === null ? "" : `-${asClock(Math.max(0, length - position))}`;
+  /* What plays there is stopped and carried on here, from where it had got
+     to. A song needs the queue the device told, to be started again here. */
+  const continueHere = async () => {
+    if (song && !queue) {
+      return;
+    }
+    if (!(await steer(device.device, { do: "stop" }))) {
+      return;
+    }
+    if (song && queue) {
+      music.play(queue.songs, queue.at, false, position);
+    } else {
+      navigate(playingAddress(playing.work_id, null, position));
+    }
+    onClose();
+  };
   const choices = (asMarks: boolean) => (
     <>
       {playing.audio.length > 1 && (
@@ -440,6 +461,12 @@ function Steering({ device, heardAt }: { device: SteerableDevice; heardAt: numbe
         {choicesBySound && volume === null && <div className="remote-choice-marks">{choices(true)}</div>}
       </div>
       {hasChoices && !choicesBySound && <div className="remote-tracks">{choices(false)}</div>}
+      {(!song || queue) && (
+        <button type="button" className="button remote-continue" onClick={() => void continueHere()}>
+          <ScreenCastIcon size={20} />
+          {t("remote.continue_here")}
+        </button>
+      )}
       {queue && (
         <>
           <div className="remote-buttons">
@@ -504,7 +531,7 @@ export function Remote({ startOn, onClose }: { startOn: string | null; onClose: 
       ) : devices === null ? (
         <p className="remote-empty" aria-busy="true" />
       ) : device ? (
-        <Steering device={device} heardAt={heardAt} />
+        <Steering device={device} heardAt={heardAt} onClose={onClose} />
       ) : (
         <DeviceList devices={devices} onChoose={(one) => setChosen(one.device)} />
       )}

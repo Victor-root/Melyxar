@@ -35,6 +35,9 @@ import { tellOfUpNext } from "../player/up-next";
 const START_AT_ONCE = "play";
 /** Which copy to play at once, when one is named. */
 const IN_THIS_COPY = "source";
+/** The second to start from, when the press carries one: a film carried on
+ *  from another device of the account at the point it had reached. */
+const FROM_SECOND = "at";
 
 /** How long a page may draw nothing before the journal is told, in
  *  milliseconds: well past a film starting or a step back landing. */
@@ -42,9 +45,10 @@ const STILL_BLANK_AFTER_MS = 4000;
 
 /** Where a work is opened to be played at once, in this copy of it when one
  *  is named. */
-export function playingAddress(work: string, source: string | null = null): string {
+export function playingAddress(work: string, source: string | null = null, from: number | null = null): string {
   const asked = new URLSearchParams({ [START_AT_ONCE]: "" });
   if (source) asked.set(IN_THIS_COPY, source);
+  if (from !== null) asked.set(FROM_SECOND, String(Math.max(0, Math.floor(from))));
   return `/work/${work}?${asked.toString()}`;
 }
 
@@ -369,10 +373,12 @@ export function useWorkScreen(id: string | undefined): WorkScreen {
     started.current = true;
     cameToPlay.current = location.key !== "default";
     const named = work?.versions.find((one) => one.id === address.get(IN_THIS_COPY) && !one.missing);
-    setPlaying({ source: (named ?? version).id, fromTheStart: false });
+    const from = address.has(FROM_SECOND) ? Number(address.get(FROM_SECOND)) : NaN;
+    setPlaying({ source: (named ?? version).id, fromTheStart: false, at: Number.isFinite(from) ? from : undefined });
     const rest = new URLSearchParams(address);
     rest.delete(START_AT_ONCE);
     rest.delete(IN_THIS_COPY);
+    rest.delete(FROM_SECOND);
     setAddress(rest, { replace: true });
   }, [address, setAddress, version, work, location.key]);
 

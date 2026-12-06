@@ -255,11 +255,11 @@ function BehindTheDoor() {
         <WhenLibrariesMove />
         <WhenMarksMove />
         <SteeredHere />
-        <TheRemote />
         {/* The player of music stands outside every page, so that going
             from one to the next never stops a song. */}
         <MusicMarksProvider>
         <MusicProvider>
+        <TheRemote />
         <div className="shell">
           <Header libraries={libraries.browsed} scrolling={scrolling} />
           {/* The frame the page is seen through, which stays still while the

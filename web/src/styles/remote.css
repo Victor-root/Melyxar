@@ -190,6 +190,11 @@
   transform: translateY(-50%);
 }
 
+/* The button that brings what plays on another device here. */
+.remote-continue {
+  align-self: center;
+}
+
 .remote-buttons {
   display: flex;
   flex-wrap: wrap;
