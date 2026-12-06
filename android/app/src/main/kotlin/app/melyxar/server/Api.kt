@@ -260,6 +260,14 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
      *  for as long as it is watched, never kept. */
     suspend fun liveAddress(camera: String): String = get("/api/v1/cameras/$camera/live", LiveCamera.serializer()).address
 
+    /** The account's other devices that can be steered, and what plays on each. */
+    suspend fun devices(): List<SteerableDevice> = get("/api/v1/remote/devices", ListSerializer(SteerableDevice.serializer()))
+
+    /** Hands [order] to one of the account's other devices. */
+    suspend fun steer(device: String, order: JsonObject) {
+        send("POST", "/api/v1/remote/devices/$device", order)
+    }
+
     suspend fun person(id: String): Person = get("/api/v1/people/$id", Person.serializer())
 
     suspend fun filters(library: String): Filters = get("/api/v1/libraries/$library/filters", Filters.serializer())

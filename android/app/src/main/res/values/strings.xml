@@ -406,6 +406,12 @@
     <string name="tv_notes_removed_disk">Deleted from library and disk</string>
     <string name="tv_notes_removed_disk_none">Associated files were already absent from disk.</string>
     <string name="tv_notes_mark_all_read">Mark all as read</string>
+    <string name="tv_remote">Remote</string>
+    <string name="tv_remote_none">Nothing is playing on your other devices.</string>
+    <string name="tv_remote_continue">Continue here</string>
+    <string name="tv_remote_paused">paused</string>
+    <string name="tv_device_on">%1$s on %2$s</string>
+    <string name="tv_device_unknown">Unknown device</string>
     <string name="tv_notes_none">No notifications yet.</string>
     <string name="tv_notes_older">Show older</string>
     <plurals name="tv_notes_removed_disk_checked">

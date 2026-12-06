@@ -142,6 +142,11 @@ sealed interface Place {
         override val key = "genre:${library.id}:$name"
     }
 
+    /** What plays on the account's other devices, to carry on here. */
+    data object Remote : Place {
+        override val key = "remote"
+    }
+
     /** Asking for titles the server has not, and this account's requests. */
     data object TitleRequests : Place {
         override val key = "requests"
@@ -399,7 +404,7 @@ fun Inside(
                     // One search and one song playing at a time: going to
                     // either again comes back to the one already open, the
                     // search then looking where it was asked to.
-                    is Place.Search, Place.NowPlaying, Place.Settings, Place.Notifications, Place.TitleRequests -> {
+                    is Place.Search, Place.NowPlaying, Place.Settings, Place.Notifications, Place.TitleRequests, Place.Remote -> {
                         val open = trail.indexOfFirst { it.key == place.key }
                         if (open >= 0) {
                             backTo(open + 1)
@@ -586,6 +591,7 @@ fun Inside(
                                     Place.NowPlaying -> NowPlayingScreen()
                                     Place.Settings -> SettingsScreen(sessions)
                                     Place.Notifications -> NotesScreen()
+                                    Place.Remote -> RemoteScreen()
                                     // The film is always shown dark, as the web's player is.
                                     is Place.Playing -> key(here.play) {
                                         TvLook(paletteOf(chosenAccent, light = false)) {

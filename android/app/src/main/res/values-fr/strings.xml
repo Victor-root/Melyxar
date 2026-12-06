@@ -416,6 +416,12 @@
     <string name="tv_notes_removed_disk">Supprimé de la médiathèque et du disque</string>
     <string name="tv_notes_removed_disk_none">Les fichiers associés étaient déjà absents du disque.</string>
     <string name="tv_notes_mark_all_read">Tout marquer comme lu</string>
+    <string name="tv_remote">Télécommande</string>
+    <string name="tv_remote_none">Rien n’est en lecture sur vos autres appareils.</string>
+    <string name="tv_remote_continue">Continuer ici</string>
+    <string name="tv_remote_paused">en pause</string>
+    <string name="tv_device_on">%1$s sur %2$s</string>
+    <string name="tv_device_unknown">Appareil inconnu</string>
     <string name="tv_notes_none">Aucune notification pour l’instant.</string>
     <string name="tv_notes_older">Afficher les plus anciennes</string>
     <plurals name="tv_notes_removed_disk_checked">
