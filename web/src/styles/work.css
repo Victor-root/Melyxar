@@ -229,6 +229,7 @@
    for whoever reads the page aloud and nothing else. */
 .work-choice-icon {
   display: none;
+  color: var(--accent-bright);
 }
 
 .work-choice-value {
