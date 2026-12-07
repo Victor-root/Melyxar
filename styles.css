@@ -176,6 +176,7 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body {
+  margin: 0;
   background: var(--ground);
   color: var(--text);
   font: 400 1.0625rem/1.65 var(--face-body);
