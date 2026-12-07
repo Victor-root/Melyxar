@@ -22,6 +22,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -72,6 +73,9 @@ val pageJson = Json(serverJson) {
 internal const val SESSION_COOKIE = "melyxar_session"
 
 private val JSON = "application/json".toMediaType()
+
+/** Where the lines held open are counted, apart from every other call. */
+private val linesDispatcher = Dispatcher()
 
 /** What a television calls its browser in the server's lists of devices. */
 private const val DEVICE_NAME = "Melyxar"
@@ -480,6 +484,12 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
         http.newCall(request(path).get().build()).execute().use { read(it, answer) }
     }
 
+    /** The client the lines held open are asked through: never read as late,
+     *  and counted apart from every other call, so that two lines that stay
+     *  open for good take no place from the five a server is asked at once,
+     *  which a piece of film waits for behind a slow answer. */
+    private fun lineClient(): OkHttpClient = http.newBuilder().readTimeout(0, TimeUnit.SECONDS).dispatcher(linesDispatcher).build()
+
     /**
      * What the server's live line says, word by word, its opening said as
      * "open"; over when the line closes, and failing when it breaks.
@@ -504,7 +514,7 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
         }
         // Held open for as long as it is followed: nothing on it may be
         // read as late.
-        val line = EventSources.createFactory(http.newBuilder().readTimeout(0, TimeUnit.SECONDS).build())
+        val line = EventSources.createFactory(lineClient())
             .newEventSource(request("/api/v1/system/live").header("Accept", "text/event-stream").build(), listening)
         awaitClose { line.cancel() }
     }
@@ -525,7 +535,7 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
                 close(response?.code?.takeIf { it >= 400 }?.let { Refusal(it, null) } ?: t ?: IOException("the player's line broke"))
             }
         }
-        val line = EventSources.createFactory(http.newBuilder().readTimeout(0, TimeUnit.SECONDS).build())
+        val line = EventSources.createFactory(lineClient())
             .newEventSource(request("/api/v1/playback/watching/$work/live").header("Accept", "text/event-stream").build(), listening)
         awaitClose { line.cancel() }
     }

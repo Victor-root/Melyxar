@@ -43,6 +43,12 @@ pub type Result<T> = std::result::Result<T, DatabaseError>;
 /// the interface, and with a single writer the wait is rare anyway.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a write may wait for the single write connection before the
+/// database says so. A tiny write that waits seconds is never the fault of
+/// what it writes: the line names how long, and the statement that held the
+/// connection says itself, once it ends, when it took longer than a second.
+const SLOW_WAIT: Duration = Duration::from_secs(1);
+
 /// Readers in the pool. Enough to serve a page made of several small queries
 /// without queuing, well below anything that would stress the file.
 const READER_COUNT: u32 = 8;
@@ -77,6 +83,7 @@ impl Database {
         // fighting over the file.
         let writer = SqlitePoolOptions::new()
             .max_connections(1)
+            .acquire_slow_threshold(SLOW_WAIT)
             .connect_with(Self::options(path)?)
             .await?;
 

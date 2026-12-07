@@ -6,9 +6,12 @@
 //! debug, whatever that level is, because a line that has to be switched on is
 //! never there the evening it is wanted.
 //!
-//! Only what Melyxar itself writes. The libraries underneath say a great deal
-//! that is true and useless here: every statement made to the database, every
-//! socket opened. Keeping those would bury the two lines that matter.
+//! Only what Melyxar itself writes, and the database's warnings that it was
+//! slow. The libraries underneath say a great deal that is true and useless
+//! here: every statement made to the database, every socket opened. Keeping
+//! those would bury the two lines that matter. A write that waited seconds for
+//! the single write connection is the exception: it is the one line that says
+//! why a screen was slow.
 
 use std::fmt;
 
@@ -33,12 +36,15 @@ impl<S: Subscriber> Layer<S> for KeepWhatWasSaid {
     }
 }
 
-/// Whether a line is Melyxar's own, and worth keeping.
+/// Whether a line is Melyxar's own, or the database saying it was slow, and
+/// worth keeping.
 ///
 /// Written as a test on the line rather than a list of crate names, so a crate
 /// added later is kept without anybody remembering to add it here.
 pub fn worth_keeping(metadata: &tracing::Metadata<'_>) -> bool {
-    metadata.target().starts_with("melyxar") && *metadata.level() <= Level::DEBUG
+    let ours = metadata.target().starts_with("melyxar") && *metadata.level() <= Level::DEBUG;
+    let the_database_was_slow = metadata.target().starts_with("sqlx") && *metadata.level() <= Level::WARN;
+    ours || the_database_was_slow
 }
 
 fn named(level: &Level) -> &'static str {
@@ -139,6 +145,33 @@ mod tests {
         said.add_for_test("track", "01a0");
         said.add_for_test("codec", "subrip");
         assert_eq!(said.finish(), "track=01a0 codec=subrip");
+    }
+
+    /// Counts the lines that get past the same filter the journal uses.
+    struct Counting(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    impl<S: Subscriber> Layer<S> for Counting {
+        fn on_event(&self, _: &Event<'_>, _: Context<'_, S>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn melyxars_lines_and_the_databases_slow_warnings_are_kept_and_nothing_else() {
+        use tracing_subscriber::layer::SubscriberExt;
+
+        let kept = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let subscriber = tracing_subscriber::registry().with(
+            Counting(kept.clone()).with_filter(tracing_subscriber::filter::filter_fn(worth_keeping)),
+        );
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::debug!(target: "melyxar_app::playback", "ours");
+            tracing::warn!(target: "sqlx::pool::acquire", "slow to acquire");
+            tracing::warn!(target: "sqlx::query", "slow statement");
+            tracing::debug!(target: "sqlx::query", "every statement");
+            tracing::info!(target: "hyper::proto", "a socket");
+        });
+        assert_eq!(kept.load(std::sync::atomic::Ordering::Relaxed), 3);
     }
 
     impl Said {
