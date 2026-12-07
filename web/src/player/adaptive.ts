@@ -8,8 +8,9 @@
  *
  * Every move to another rung opens the film again where it stands, which a
  * viewer sees for a few seconds. So the rung comes down as soon as the film is
- * in danger and goes back up only once the connection has proved itself for a
- * while: going back and forth is worse than either rung.
+ * in danger and never goes back up: a connection that is not steady gave a
+ * film going up and down between two rungs, worse than either. A viewer who
+ * wants a higher rung chooses it.
  *
  * Nothing here touches the film or the network. It is handed what was
  * measured and says what to do, which is what the tests next to it check.
@@ -125,21 +126,18 @@ export function letsThrough(film: Film | null, rung: number): boolean {
  *  last moved. */
 export interface Course {
   rung: number;
-  /** When it last moved, and when it last came down, in milliseconds. */
-  movedAt: number;
-  loweredAt: number | null;
   /** How many segments were measured on this rung. */
   measured: number;
   /** When the film stopped to wait on this rung. */
   stalls: number[];
 }
 
-export function startingOn(rung: number, now: number): Course {
-  return { rung, movedAt: now, loweredAt: null, measured: 0, stalls: [] };
+export function startingOn(rung: number): Course {
+  return { rung, measured: 0, stalls: [] };
 }
 
 /** Why the rung moved. */
-export type Because = "stalls" | "slower_link" | "faster_link";
+export type Because = "stalls" | "slower_link";
 
 export interface Move {
   rung: number;
@@ -154,12 +152,6 @@ const STALLS_TOO_MANY = 2;
 const MEASURED_BEFORE_MOVING = 3;
 /** Below this much film held ahead, a slow connection is a danger now. */
 const HELD_LOW_S = 15;
-/** How long a rung is kept before going up, and how long after coming down. */
-const KEPT_BEFORE_RISING_MS = 30_000;
-const KEPT_AFTER_LOWERING_MS = 120_000;
-/** How much film held ahead going up needs, since the first seconds of a new
- *  rung are spent opening it. */
-const HELD_TO_RISE_S = 10;
 
 /** The highest rung under this one that changes the film, the lightest
  *  when every one lets it through. */
@@ -172,7 +164,8 @@ function lighterThan(film: Film | null, rung: number): number {
 }
 
 /**
- * Where the rung goes now, or nothing when it stays.
+ * Where the rung goes now, which is only ever lower, or nothing when it
+ * stays.
  *
  * `speed` is what the connection is believed to carry, null while nothing was
  * measured on this film. `heldAhead` is how many seconds of film the browser
@@ -194,27 +187,14 @@ export function nextMove(
   if (fits === null || course.measured < MEASURED_BEFORE_MOVING) {
     return null;
   }
-  // A film the connection carries as it is needs nothing lighter, and a
-  // film already handed over as it is gains nothing from a higher rung.
+  // A film the connection carries as it is needs nothing lighter.
   if (fits < course.rung && heldAhead < HELD_LOW_S && !letsThrough(film, fits)) {
     return { rung: fits, because: "slower_link" };
-  }
-  const settled =
-    now - course.movedAt >= KEPT_BEFORE_RISING_MS &&
-    (course.loweredAt === null || now - course.loweredAt >= KEPT_AFTER_LOWERING_MS);
-  if (fits > course.rung && settled && heldAhead >= HELD_TO_RISE_S && !letsThrough(film, course.rung)) {
-    return { rung: fits, because: "faster_link" };
   }
   return null;
 }
 
 /** The course once the rung has moved. */
-export function afterMoving(course: Course, move: Move, now: number): Course {
-  return {
-    rung: move.rung,
-    movedAt: now,
-    loweredAt: move.rung < course.rung ? now : course.loweredAt,
-    measured: 0,
-    stalls: [],
-  };
+export function afterMoving(move: Move): Course {
+  return startingOn(move.rung);
 }

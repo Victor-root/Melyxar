@@ -476,7 +476,7 @@ class Playback(
         if (quality != ADAPTIVE) return
         measuredSpeed = speed?.let { Speed(it, it) }
         val first = speed?.let(::rungFor) ?: UNMEASURED_RUNG
-        course = Course(first, SystemClock.elapsedRealtime())
+        course = Course(first)
         adaptiveRung = ADAPTIVE_RUNGS[first]
         tellOfTheRung("measured", null, first)
     }
@@ -509,7 +509,7 @@ class Playback(
         val film = plan?.film?.let { Film(it.picture?.bitrate ?: it.overallBitrate, it.picture?.height) }
         val heldAhead = (player.bufferedPosition - player.currentPosition) / 1000.0
         val move = nextMove(current, measuredSpeed?.believed, heldAhead, now, film) ?: return
-        course = current.afterMoving(move, now)
+        course = move.startsACourse()
         adaptiveRung = ADAPTIVE_RUNGS[move.rung]
         tellOfTheRung(move.because.word, current.rung, move.rung)
         again(paintedChoice, going = player.playWhenReady)

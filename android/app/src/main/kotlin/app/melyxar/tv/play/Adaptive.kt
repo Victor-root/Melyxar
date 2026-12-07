@@ -6,9 +6,9 @@ import kotlin.math.pow
 /*
  * How the automatic quality picks its rung, and when it moves to another, as
  * the web player's adaptive.ts decides it: the connection measured, the best
- * rung that fits in part of it, down as soon as the film is in danger and up
- * only once the connection has proved itself, never for a rung that gives the
- * same film. Every move opens the film again where it stands.
+ * rung that fits in part of it, down as soon as the film is in danger and never
+ * back up, never for a rung that gives the same film. Every move opens the film
+ * again where it stands.
  */
 
 /** The rungs the automatic quality moves between, lightest first. */
@@ -78,8 +78,6 @@ fun letsThrough(film: Film?, rung: Int): Boolean {
  *  last moved, times in milliseconds. */
 data class Course(
     val rung: Int,
-    val movedAt: Long,
-    val loweredAt: Long? = null,
     val measured: Int = 0,
     val stalls: List<Long> = emptyList(),
 )
@@ -88,7 +86,6 @@ data class Course(
 enum class Because(val word: String) {
     Stalls("stalls"),
     SlowerLink("slower_link"),
-    FasterLink("faster_link"),
 }
 
 data class Move(val rung: Int, val because: Because)
@@ -97,9 +94,6 @@ private const val STALLS_WITHIN_MS = 60_000L
 private const val STALLS_TOO_MANY = 2
 private const val MEASURED_BEFORE_MOVING = 3
 private const val HELD_LOW_S = 15.0
-private const val KEPT_BEFORE_RISING_MS = 30_000L
-private const val KEPT_AFTER_LOWERING_MS = 120_000L
-private const val HELD_TO_RISE_S = 10.0
 
 /** The highest rung under [rung] that changes the film. */
 private fun lighterThan(film: Film?, rung: Int): Int {
@@ -109,8 +103,9 @@ private fun lighterThan(film: Film?, rung: Int): Int {
 }
 
 /**
- * Where the rung goes now, or nothing when it stays. [speed] is what the
- * connection is believed to carry, nothing while none was measured;
+ * Where the rung goes now, which is only ever lower, or nothing when it
+ * stays. [speed] is what the connection is believed to carry, nothing while
+ * none was measured;
  * [heldAhead] how many seconds of film the player holds past where it plays.
  */
 fun nextMove(course: Course, speed: Double?, heldAhead: Double, now: Long, film: Film?): Move? {
@@ -123,17 +118,8 @@ fun nextMove(course: Course, speed: Double?, heldAhead: Double, now: Long, film:
     if (fits < course.rung && heldAhead < HELD_LOW_S && !letsThrough(film, fits)) {
         return Move(fits, Because.SlowerLink)
     }
-    val settled = now - course.movedAt >= KEPT_BEFORE_RISING_MS &&
-        (course.loweredAt == null || now - course.loweredAt >= KEPT_AFTER_LOWERING_MS)
-    if (fits > course.rung && settled && heldAhead >= HELD_TO_RISE_S && !letsThrough(film, course.rung)) {
-        return Move(fits, Because.FasterLink)
-    }
     return null
 }
 
 /** The course once the rung has moved. */
-fun Course.afterMoving(move: Move, now: Long) = Course(
-    rung = move.rung,
-    movedAt = now,
-    loweredAt = if (move.rung < rung) now else loweredAt,
-)
+fun Move.startsACourse() = Course(rung = rung)

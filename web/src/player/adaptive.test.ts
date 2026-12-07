@@ -88,56 +88,46 @@ describe("moving between rungs", () => {
   const sixMegabits = rungAt(6_000_000);
   // Heavier than every rung, so that every move changes the film.
   const heavy = { bitrate: 60_000_000, height: 2160 };
-  const measured = (rung: number, at: number) => ({ ...startingOn(rung, at), measured: 5 });
+  const measured = (rung: number) => ({ ...startingOn(rung), measured: 5 });
 
   it("comes down at once when the connection falls short and little is held", () => {
-    expect(nextMove(measured(sixMegabits, 0), 4_000_000, 5, 1_000, heavy)).toEqual({
+    expect(nextMove(measured(sixMegabits), 4_000_000, 5, 1_000, heavy)).toEqual({
       rung: rungAt(2_000_000),
       because: "slower_link",
     });
   });
 
   it("waits while plenty of film is held ahead", () => {
-    expect(nextMove(measured(sixMegabits, 0), 4_000_000, 40, 1_000, heavy)).toBeNull();
+    expect(nextMove(measured(sixMegabits), 4_000_000, 40, 1_000, heavy)).toBeNull();
   });
 
   it("believes no speed measured on too few segments", () => {
-    expect(nextMove(startingOn(sixMegabits, 0), 1_000_000, 0, 1_000, heavy)).toBeNull();
+    expect(nextMove(startingOn(sixMegabits), 1_000_000, 0, 1_000, heavy)).toBeNull();
   });
 
   it("comes down a rung after two stalls in a minute, whatever was measured", () => {
-    const course = { ...startingOn(sixMegabits, 0), stalls: [10_000, 40_000] };
+    const course = { ...startingOn(sixMegabits), stalls: [10_000, 40_000] };
     expect(nextMove(course, null, 0, 45_000, heavy)).toEqual({ rung: sixMegabits - 1, because: "stalls" });
-    const apart = { ...startingOn(sixMegabits, 0), stalls: [10_000, 100_000] };
+    const apart = { ...startingOn(sixMegabits), stalls: [10_000, 100_000] };
     expect(nextMove(apart, null, 0, 105_000, heavy)).toBeNull();
   });
 
   it("goes nowhere below the lightest rung", () => {
-    const course = { ...startingOn(0, 0), stalls: [1_000, 2_000] };
+    const course = { ...startingOn(0), stalls: [1_000, 2_000] };
     expect(nextMove(course, 100_000, 0, 3_000, heavy)).toBeNull();
   });
 
-  it("goes up only once the rung was kept a while and enough is held", () => {
-    const course = measured(rungAt(2_000_000), 0);
-    expect(nextMove(course, 30_000_000, 20, 10_000, heavy)).toBeNull();
-    expect(nextMove(course, 30_000_000, 5, 40_000, heavy)).toBeNull();
-    expect(nextMove(course, 30_000_000, 20, 40_000, heavy)).toEqual({
-      rung: rungAt(20_000_000),
-      because: "faster_link",
-    });
-  });
-
-  it("waits longer before going back up after coming down", () => {
-    const lowered = afterMoving(measured(sixMegabits, 0), { rung: rungAt(2_000_000), because: "slower_link" }, 0);
-    expect(lowered.loweredAt).toBe(0);
-    const tried = { ...lowered, measured: 5 };
-    expect(nextMove(tried, 30_000_000, 20, 60_000, heavy)).toBeNull();
-    expect(nextMove(tried, 30_000_000, 20, 130_000, heavy)?.because).toBe("faster_link");
+  it("never goes back up, however fast the connection becomes and however much is held", () => {
+    const course = measured(rungAt(2_000_000));
+    expect(nextMove(course, 500_000_000, 60, 10_000, heavy)).toBeNull();
+    expect(nextMove(course, 500_000_000, 60, 900_000, heavy)).toBeNull();
+    const lowered = afterMoving({ rung: rungAt(2_000_000), because: "slower_link" });
+    expect(nextMove({ ...lowered, measured: 5 }, 500_000_000, 60, 900_000, heavy)).toBeNull();
   });
 
   it("never opens the film again for a rung that gives the same film", () => {
     const light = { bitrate: 8_000_000, height: 720 };
-    const asItIs = { ...startingOn(ADAPTIVE_RUNGS.length - 1, 0), measured: 5 };
+    const asItIs = { ...startingOn(ADAPTIVE_RUNGS.length - 1), measured: 5 };
     // Sixty megabits fits the rung of forty, which lets this film through as
     // the film as it is does.
     expect(nextMove(asItIs, 60_000_000, 5, 1_000, light)).toBeNull();
@@ -145,22 +135,21 @@ describe("moving between rungs", () => {
       rung: sixMegabits,
       because: "slower_link",
     });
-    const forty = { ...startingOn(rungAt(40_000_000), 0), measured: 5 };
+    const forty = { ...startingOn(rungAt(40_000_000)), measured: 5 };
     expect(nextMove(forty, 500_000_000, 20, 200_000, light)).toBeNull();
   });
 
   it("steps past the rungs that let the film through after stalls", () => {
     const light = { bitrate: 8_000_000, height: 720 };
-    const course = { ...startingOn(ADAPTIVE_RUNGS.length - 1, 0), stalls: [1_000, 2_000] };
+    const course = { ...startingOn(ADAPTIVE_RUNGS.length - 1), stalls: [1_000, 2_000] };
     expect(nextMove(course, null, 0, 3_000, light)).toEqual({ rung: sixMegabits, because: "stalls" });
   });
 
   it("starts each rung afresh", () => {
-    const moved = afterMoving(
-      { ...measured(sixMegabits, 0), stalls: [1_000] },
-      { rung: sixMegabits + 1, because: "faster_link" },
-      50_000,
-    );
-    expect(moved).toEqual({ rung: sixMegabits + 1, movedAt: 50_000, loweredAt: null, measured: 0, stalls: [] });
+    expect(afterMoving({ rung: sixMegabits - 1, because: "stalls" })).toEqual({
+      rung: sixMegabits - 1,
+      measured: 0,
+      stalls: [],
+    });
   });
 });

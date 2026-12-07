@@ -63,7 +63,7 @@ export function useAdaptiveQuality({
   filmHeld.current = film;
 
   const tell = useCallback(
-    (why: "measured" | "stalls" | "slower_link" | "faster_link", from: number | null, to: number) => {
+    (why: "measured" | "stalls" | "slower_link", from: number | null, to: number) => {
       api
         .tellTheJournal({
           source: sourceId,
@@ -94,7 +94,7 @@ export function useAdaptiveQuality({
       }
       speed.current = bitsPerSecond === null ? null : withMeasure(null, bitsPerSecond, 0);
       const first = bitsPerSecond === null ? UNMEASURED_RUNG : rungFor(bitsPerSecond);
-      course.current = startingOn(first, performance.now());
+      course.current = startingOn(first);
       setRung(first);
       tell("measured", null, first);
     });
@@ -114,7 +114,7 @@ export function useAdaptiveQuality({
     const heldAhead = heldTo === null ? 0 : heldTo - element.currentTime;
     const move = nextMove(current, speed.current ? believed(speed.current) : null, heldAhead, now, filmHeld.current);
     if (move) {
-      course.current = afterMoving(current, move, now);
+      course.current = afterMoving(move);
       setRung(move.rung);
       tell(move.because, current.rung, move.rung);
     }

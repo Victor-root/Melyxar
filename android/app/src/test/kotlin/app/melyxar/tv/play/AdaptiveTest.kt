@@ -14,7 +14,7 @@ class AdaptiveTest {
     private val heavy = Film(60_000_000, 2160)
     private val light = Film(8_000_000, 720)
 
-    private fun measured(rung: Int, at: Long) = Course(rung, at, measured = 5)
+    private fun measured(rung: Int) = Course(rung, measured = 5)
 
     @Test
     fun takesTheBestRungThatFitsInPartOfTheSpeed() {
@@ -45,40 +45,43 @@ class AdaptiveTest {
 
     @Test
     fun comesDownWhenTheConnectionFallsShortAndLittleIsHeld() {
-        assertEquals(Move(rungAt(2_000_000), Because.SlowerLink), nextMove(measured(sixMegabits, 0), 4_000_000.0, 5.0, 1_000, heavy))
-        assertNull(nextMove(measured(sixMegabits, 0), 4_000_000.0, 40.0, 1_000, heavy))
-        assertNull(nextMove(Course(sixMegabits, 0), 1_000_000.0, 0.0, 1_000, heavy))
+        assertEquals(Move(rungAt(2_000_000), Because.SlowerLink), nextMove(measured(sixMegabits), 4_000_000.0, 5.0, 1_000, heavy))
+        assertNull(nextMove(measured(sixMegabits), 4_000_000.0, 40.0, 1_000, heavy))
+        assertNull(nextMove(Course(sixMegabits), 1_000_000.0, 0.0, 1_000, heavy))
     }
 
     @Test
     fun comesDownARungAfterTwoStallsInAMinute() {
         assertEquals(
             Move(sixMegabits - 1, Because.Stalls),
-            nextMove(Course(sixMegabits, 0, stalls = listOf(10_000, 40_000)), null, 0.0, 45_000, heavy),
+            nextMove(Course(sixMegabits, stalls = listOf(10_000, 40_000)), null, 0.0, 45_000, heavy),
         )
-        assertNull(nextMove(Course(sixMegabits, 0, stalls = listOf(10_000, 100_000)), null, 0.0, 105_000, heavy))
-        assertNull(nextMove(Course(0, 0, stalls = listOf(1_000, 2_000)), 100_000.0, 0.0, 3_000, heavy))
+        assertNull(nextMove(Course(sixMegabits, stalls = listOf(10_000, 100_000)), null, 0.0, 105_000, heavy))
+        assertNull(nextMove(Course(0, stalls = listOf(1_000, 2_000)), 100_000.0, 0.0, 3_000, heavy))
     }
 
     @Test
-    fun goesUpOnlyOnceTheRungWasKeptAWhileAndEnoughIsHeld() {
-        val course = measured(rungAt(2_000_000), 0)
-        assertNull(nextMove(course, 30_000_000.0, 20.0, 10_000, heavy))
-        assertNull(nextMove(course, 30_000_000.0, 5.0, 40_000, heavy))
-        assertEquals(Move(rungAt(20_000_000), Because.FasterLink), nextMove(course, 30_000_000.0, 20.0, 40_000, heavy))
-        val lowered = measured(sixMegabits, 0).afterMoving(Move(rungAt(2_000_000), Because.SlowerLink), 0).copy(measured = 5)
-        assertNull(nextMove(lowered, 30_000_000.0, 20.0, 60_000, heavy))
-        assertEquals(Because.FasterLink, nextMove(lowered, 30_000_000.0, 20.0, 130_000, heavy)?.because)
+    fun neverGoesBackUpHoweverFastTheConnectionBecomesAndHoweverMuchIsHeld() {
+        val course = measured(rungAt(2_000_000))
+        assertNull(nextMove(course, 500_000_000.0, 60.0, 10_000, heavy))
+        assertNull(nextMove(course, 500_000_000.0, 60.0, 900_000, heavy))
+        val lowered = Move(rungAt(2_000_000), Because.SlowerLink).startsACourse().copy(measured = 5)
+        assertNull(nextMove(lowered, 500_000_000.0, 60.0, 900_000, heavy))
+    }
+
+    @Test
+    fun aRungTakenStartsAfresh() {
+        assertEquals(Course(sixMegabits - 1), Move(sixMegabits - 1, Because.Stalls).startsACourse())
     }
 
     @Test
     fun neverOpensTheFilmAgainForARungThatGivesTheSameFilm() {
-        val asItIs = measured(ADAPTIVE_RUNGS.lastIndex, 0)
+        val asItIs = measured(ADAPTIVE_RUNGS.lastIndex)
         assertNull(nextMove(asItIs, 60_000_000.0, 5.0, 1_000, light))
         assertEquals(Move(sixMegabits, Because.SlowerLink), nextMove(asItIs, 10_000_000.0, 5.0, 1_000, light))
         assertEquals(
             Move(sixMegabits, Because.Stalls),
-            nextMove(Course(ADAPTIVE_RUNGS.lastIndex, 0, stalls = listOf(1_000, 2_000)), null, 0.0, 3_000, light),
+            nextMove(Course(ADAPTIVE_RUNGS.lastIndex, stalls = listOf(1_000, 2_000)), null, 0.0, 3_000, light),
         )
     }
 }

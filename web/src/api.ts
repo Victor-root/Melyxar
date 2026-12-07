@@ -1412,7 +1412,7 @@ export type PageFact =
     }
   | {
       saw: "quality_adapted";
-      why: "measured" | "stalls" | "slower_link" | "faster_link";
+      why: "measured" | "stalls" | "slower_link";
       /** In kilobits a second; a rate left out is the film as it is. */
       measured_kbps?: number;
       from_kbps?: number;
