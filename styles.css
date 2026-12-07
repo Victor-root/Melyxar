@@ -616,7 +616,9 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .after p.careful b { color: var(--soon); }
 
 /* End credits */
-.credits { padding-block: clamp(120px, 14vw, 190px) clamp(80px, 10vw, 120px); text-align: center; position: relative; isolation: isolate; overflow: hidden; }
+.credits { padding-block: clamp(120px, 14vw, 190px) clamp(80px, 10vw, 120px); text-align: center; position: relative; isolation: isolate; overflow: hidden;
+  /* The glow behind ends in nothing over the room left at the foot of the section, not on a cut edge. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - clamp(80px, 10vw, 120px)), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - clamp(80px, 10vw, 120px)), transparent); }
 .credits::before {
   content: ""; position: absolute; left: 50%; bottom: -380px; width: 1100px; height: 700px; translate: -50% 0; z-index: -1;
   background: radial-gradient(closest-side, var(--accent-glow), transparent); filter: blur(30px);
@@ -632,7 +634,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .finale h2 { font-size: clamp(2.6rem, 6vw, 4.6rem); font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 .finale p { color: var(--text-soft); max-width: 31em; }
 .finale .actions { justify-content: center; margin-top: 10px; }
-footer { border-top: 1px solid var(--line); }
+/* Set apart by a shade that deepens towards the foot, not by a line: the credits' glow runs on under it. */
+footer { background: linear-gradient(to bottom, transparent, color-mix(in srgb, black 55%, transparent)); }
 footer .legal { padding-top: 26px; color: var(--text-faint); font-size: 0.8rem; line-height: 1.6; max-width: 72em; }
 footer .legal + .wrap { padding-top: 14px; }
 footer .wrap.row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-block: 26px; color: var(--text-faint); font-size: 0.85rem; }
