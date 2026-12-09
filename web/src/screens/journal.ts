@@ -17,10 +17,41 @@ import { api } from "../api";
 import type { Journal, JournalLine } from "../api";
 import { useAsked } from "../asking";
 import { handOver } from "../copying";
+import { safeRead, safeWrite } from "../i18n";
 import { lookWhileSeen } from "../polling";
 
 /** How often the screen looks again while it is open. */
 const EVERY_MS = 2_000;
+
+/** Where this browser keeps the tags ticked and the words typed. */
+const STORED_TICKED = "melyxar.journal.tags";
+const STORED_HOLDING = "melyxar.journal.holding";
+
+/** The tags ticked last time, from what was kept of them: none when nothing
+ *  was kept or what was kept is not a list of words. */
+export function tickedBefore(kept: string | null): string[] {
+  if (kept === null) {
+    return [];
+  }
+  try {
+    const read: unknown = JSON.parse(kept);
+    return Array.isArray(read) ? read.filter((tag): tag is string => typeof tag === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The tags offered as buttons: those the server has written lines under,
+ *  then any ticked one it has none under yet. A tag kept from last time
+ *  narrows the list whether or not it has lines, and a narrowing with no
+ *  button to undo it is one nobody can see. */
+export function tagsOffered(
+  written: Journal["tags"],
+  ticked: readonly string[],
+): Journal["tags"] {
+  const missing = ticked.filter((name) => !written.some((tag) => tag.name === name));
+  return [...written, ...missing.map((name) => ({ name, lines: 0 }))];
+}
 
 /**
  * What tells each line apart from one read to the next: the instant it was
@@ -68,8 +99,13 @@ export interface JournalScreen {
 }
 
 export function useJournalScreen(): JournalScreen {
-  const [ticked, setTicked] = useState<string[]>([]);
-  const [holding, setHolding] = useState("");
+  const [ticked, setTicked] = useState<string[]>(() => tickedBefore(safeRead(STORED_TICKED)));
+  const [holding, setHolding] = useState(() => safeRead(STORED_HOLDING) ?? "");
+
+  /* Kept in this browser, so that leaving the screen to try something and
+     coming back finds the same narrowing rather than every line again. */
+  useEffect(() => safeWrite(STORED_TICKED, JSON.stringify(ticked)), [ticked]);
+  useEffect(() => safeWrite(STORED_HOLDING, holding), [holding]);
   const [copied, setCopied] = useState(false);
   const [shown, setShown] = useState("");
   const [couldNotCopy, setCouldNotCopy] = useState(false);

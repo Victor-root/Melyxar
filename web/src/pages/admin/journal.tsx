@@ -14,7 +14,7 @@ import type { ActivityFamily } from "../../api";
 import { PageHead, Panel } from "../../components/panel";
 import { HistoryIcon, JournalIcon, SearchIcon } from "../../icons";
 import { timeOfDay } from "../../readable";
-import { lineKeys, useJournalScreen } from "../../screens/journal";
+import { lineKeys, tagsOffered, useJournalScreen } from "../../screens/journal";
 import { useSettings } from "../../settings";
 import { ActivityJournal, FAMILIES } from "./activity-list";
 
@@ -112,7 +112,7 @@ export function TechnicalJournal({ bare = false }: { bare?: boolean }) {
           >
             {t("journal.every_tag")}
           </button>
-          {journal.tags.map((tag) => (
+          {tagsOffered(journal.tags, ticked).map((tag) => (
             <button
               key={tag.name}
               className={`chip${ticked.includes(tag.name) ? " chip-on" : ""}`}

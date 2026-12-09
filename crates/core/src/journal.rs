@@ -289,7 +289,8 @@ pub struct Wanted {
     /// Keep only these tags. Empty keeps every tag, which is what somebody who
     /// has not ticked anything means.
     pub tags: Vec<String>,
-    /// Keep only lines holding this text, compared without case. Text that
+    /// Keep only lines holding this text, compared without case. Words
+    /// separated by commas keep the lines holding any one of them. Text that
     /// names an account keeps the lines of that account's sessions too.
     pub holding: Option<String>,
     /// At most this many, counted from the newest.
@@ -299,32 +300,35 @@ pub struct Wanted {
 /// The lines kept, oldest first, narrowed to what was asked for.
 pub fn lines(wanted: &Wanted) -> Vec<Line> {
     let lines = take();
-    let holding = wanted.holding.as_ref().map(|text| text.to_lowercase());
+    let words = wanted.holding.as_deref().map(words_asked).unwrap_or_default();
 
     let tagged: Vec<&Line> = lines
         .iter()
         .filter(|line| wanted.tags.is_empty() || wanted.tags.iter().any(|tag| tag == line.tag))
         .collect();
-    let matching: Vec<&Line> = match &holding {
-        None => tagged,
-        Some(text) => {
-            // Most lines of a film name only its session, so an account's name
-            // alone would find none of them: the sessions its own lines name
-            // are followed.
-            let named = format!("account={text}");
-            let followed: BTreeSet<&str> = tagged
-                .iter()
-                .filter(|line| line.message.to_lowercase().contains(&named))
-                .flat_map(|line| sessions_named(&line.message))
-                .collect();
-            tagged
-                .into_iter()
-                .filter(|line| {
-                    line.message.to_lowercase().contains(text)
-                        || sessions_named(&line.message).any(|session| followed.contains(session))
-                })
-                .collect()
-        }
+    let matching: Vec<&Line> = if words.is_empty() {
+        tagged
+    } else {
+        // Most lines of a film name only its session, so an account's name
+        // alone would find none of them: the sessions its own lines name
+        // are followed.
+        let named: Vec<String> = words.iter().map(|word| format!("account={word}")).collect();
+        let followed: BTreeSet<&str> = tagged
+            .iter()
+            .filter(|line| {
+                let message = line.message.to_lowercase();
+                named.iter().any(|account| message.contains(account))
+            })
+            .flat_map(|line| sessions_named(&line.message))
+            .collect();
+        tagged
+            .into_iter()
+            .filter(|line| {
+                let message = line.message.to_lowercase();
+                words.iter().any(|word| message.contains(word))
+                    || sessions_named(&line.message).any(|session| followed.contains(session))
+            })
+            .collect()
     };
 
     // Taken from the end: what somebody wants is what just happened, not the
@@ -340,6 +344,15 @@ pub fn lines(wanted: &Wanted) -> Vec<Line> {
         .take(most)
         .rev()
         .cloned()
+        .collect()
+}
+
+/// The words a text to filter by asks for, without case: one each side of
+/// every comma, and none for a text that is only commas and spaces.
+fn words_asked(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(|word| word.trim().to_lowercase())
+        .filter(|word| !word.is_empty())
         .collect()
 }
 
@@ -543,6 +556,65 @@ mod tests {
         });
         assert_eq!(picked.len(), 1);
         assert_eq!(picked[0].message, "Picture size is invalid");
+    }
+
+    #[test]
+    fn words_separated_by_commas_keep_the_lines_holding_any_of_them() {
+        let _alone = alone();
+        remember("debug", "melyxar_server::page", "the viewer jumped to_second=12".into());
+        remember("info", "melyxar_app::playback", "playback decided method=\"remux\"".into());
+        remember("debug", "melyxar_streaming::session", "a segment was handed over index=4".into());
+
+        let picked = lines(&Wanted {
+            holding: Some(" JUMP ,decided,, ".into()),
+            ..Wanted::default()
+        });
+        let said: Vec<&str> = picked.iter().map(|line| line.message.as_str()).collect();
+        assert_eq!(
+            said,
+            ["the viewer jumped to_second=12", "playback decided method=\"remux\""]
+        );
+
+        let picked = lines(&Wanted {
+            holding: Some(" , ".into()),
+            ..Wanted::default()
+        });
+        assert_eq!(picked.len(), 3, "nothing but commas narrows nothing");
+    }
+
+    #[test]
+    fn an_account_among_several_words_still_brings_its_sessions_along() {
+        let _alone = alone();
+        remember(
+            "debug",
+            "melyxar_app::playback",
+            "a session was told where it begins account=Ada session=s1 beginning_at_second=0".into(),
+        );
+        remember(
+            "debug",
+            "melyxar_streaming::session",
+            "a segment was handed over session=s1 index=4".into(),
+        );
+        remember(
+            "debug",
+            "melyxar_streaming::session",
+            "a segment was handed over session=s2 index=9".into(),
+        );
+        remember("info", "melyxar_app::scan", "a scan ended".into());
+
+        let picked = lines(&Wanted {
+            holding: Some("scan, ada".into()),
+            ..Wanted::default()
+        });
+        let said: Vec<&str> = picked.iter().map(|line| line.message.as_str()).collect();
+        assert_eq!(
+            said,
+            [
+                "a session was told where it begins account=Ada session=s1 beginning_at_second=0",
+                "a segment was handed over session=s1 index=4",
+                "a scan ended",
+            ]
+        );
     }
 
     #[test]
