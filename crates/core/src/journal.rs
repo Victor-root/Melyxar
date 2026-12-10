@@ -148,6 +148,10 @@ pub fn tag_of(module: &str) -> &'static str {
         ("melyxar_server::libraries", "library"),
         // What is being watched, as the live line tells it.
         ("melyxar_server::live", "accounts"),
+        // One device steering another: the lines a device holds open, the
+        // orders handed to them and written down them. Apart from the rest,
+        // since "why did the stop take minutes" is answered by these alone.
+        ("melyxar_app::remote", "remote"),
         // Which jobs run when.
         ("melyxar_app::schedule", "jobs"),
         // Measuring what a device decodes: the clips, and every result kept.
@@ -431,6 +435,7 @@ mod tests {
         assert_eq!(tag_of("melyxar_metadata::lrclib"), "lyrics");
         assert_eq!(tag_of("melyxar_server::lyrics_watch"), "lyrics");
         assert_eq!(tag_of("melyxar_metadata::musicbrainz"), "metadata");
+        assert_eq!(tag_of("melyxar_app::remote"), "remote");
         assert_eq!(tag_of("melyxar_app::music::covers"), "music");
         assert_eq!(tag_of("melyxar_app::speech"), "speech");
         assert_eq!(tag_of("melyxar_app::translation"), "speech");

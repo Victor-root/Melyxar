@@ -6,7 +6,7 @@
  */
 
 import { get, getRaw, post, put, remove } from "../api";
-import type { Picture } from "../api";
+import type { Picture, RemoteOrder } from "../api";
 
 /** An artist named on an album or a song. */
 export interface Credited {
@@ -273,6 +273,19 @@ export type QueueWhy =
 /** A fact of the player of music, for the server's journal: the song
  *  playing, as the page holds it, and what was seen. */
 export type MusicSaw = { song?: string } & (
+  | {
+      /** An order of another device, when this page heard it. */
+      saw: "ordered";
+      order: RemoteOrder["do"];
+      /** Whether the page answers to the music at all. */
+      answers: boolean;
+      /** Whether the page was shown rather than hidden. */
+      visible: boolean;
+      /** Whether this is the application's page. */
+      app: boolean;
+      /** Whether this tab holds the sound. */
+      holds: boolean;
+    }
   | {
       saw: "deck_event";
       deck: number;

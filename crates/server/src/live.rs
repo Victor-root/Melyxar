@@ -328,7 +328,10 @@ async fn next_word(following: &mut Following) -> Option<Result<Event, axum::Erro
             Word::Maintenance => Event::default()
                 .event("maintenance")
                 .json_data(melyxar_app::maintenance::seen(&following.state)),
-            Word::Order(order) => Event::default().event("remote").json_data(order),
+            Word::Order(order) => {
+                tracing::debug!(account = %account.id, "an order was written down the line");
+                Event::default().event("remote").json_data(order)
+            }
             Word::Devices => {
                 let Some(steering) = following.steering.as_ref() else {
                     continue;

@@ -73,3 +73,83 @@ pub(super) fn write(by: &Said, seen: &Pressed) {
         seen.command.as_word()
     );
 }
+
+/// What another device of the account asked, as the order names it.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Asked {
+    Toggle,
+    Pause,
+    Resume,
+    Stop,
+    Seek,
+    Step,
+    Next,
+    Previous,
+    Volume,
+    Muted,
+    Audio,
+    Subtitle,
+    Shuffle,
+    Repeat,
+    Jump,
+    PlayWork,
+    PlaySongs,
+}
+
+impl Asked {
+    fn as_word(self) -> &'static str {
+        match self {
+            Self::Toggle => "toggle",
+            Self::Pause => "pause",
+            Self::Resume => "resume",
+            Self::Stop => "stop",
+            Self::Seek => "seek",
+            Self::Step => "step",
+            Self::Next => "next",
+            Self::Previous => "previous",
+            Self::Volume => "volume",
+            Self::Muted => "muted",
+            Self::Audio => "audio",
+            Self::Subtitle => "subtitle",
+            Self::Shuffle => "shuffle",
+            Self::Repeat => "repeat",
+            Self::Jump => "jump",
+            Self::PlayWork => "play a work",
+            Self::PlaySongs => "play songs",
+        }
+    }
+}
+
+/// An order from another device, at the moment this page heard it.
+///
+/// The other end of what the server writes when it hands the order down the
+/// line: the gap between the two is how long the order spent on the way, and
+/// whether the page was allowed to answer it, shown or hidden, is what tells
+/// a slow line from a page that did nothing.
+#[derive(Debug, Deserialize)]
+pub(super) struct Ordered {
+    order: Asked,
+    /// Whether this page answers to the music: false for an order it left
+    /// alone.
+    answers: bool,
+    /// Whether the page was shown, rather than hidden, when it heard.
+    visible: bool,
+    /// Whether this page is the application's.
+    app: bool,
+    /// Whether this tab holds the sound.
+    holds: bool,
+}
+
+pub(super) fn write_order(by: &Said, seen: &Ordered) {
+    tracing::debug!(
+        account = by.account,
+        song = by.song.as_ref().map(tracing::field::display),
+        answers = seen.answers,
+        visible = seen.visible,
+        app = seen.app,
+        holds = seen.holds,
+        "order heard: {}",
+        seen.order.as_word()
+    );
+}

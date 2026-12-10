@@ -38,6 +38,7 @@ enum Seen {
     DeckAsked(decks::Asked),
     QueueMoved(queue::Moved),
     Pressed(controls::Pressed),
+    Ordered(controls::Ordered),
     Tab(tabs::Tab),
     App(app::Fact),
 }
@@ -81,6 +82,7 @@ async fn what_the_page_saw(
         Seen::DeckAsked(seen) => decks::write_asked(&by, &seen)?,
         Seen::QueueMoved(seen) => queue::write(&by, &seen)?,
         Seen::Pressed(seen) => controls::write(&by, &seen),
+        Seen::Ordered(seen) => controls::write_order(&by, &seen),
         Seen::Tab(seen) => tabs::write(&by, &seen),
         Seen::App(seen) => app::write(&by, &seen),
     }
@@ -116,6 +118,7 @@ mod tests {
             ),
             r#"{"saw":"pressed","command":"next","holds":true}"#.to_string(),
             r#"{"saw":"tab","holds":false,"following":true}"#.to_string(),
+            r#"{"saw":"ordered","order":"stop","answers":false,"visible":false,"app":true,"holds":false}"#.to_string(),
             format!(r#"{{"song":"{SONG}","saw":"app","what":"waited","deck":0,"live":true,"second":3.0,"waited_ms":450}}"#),
         ];
         let read: Vec<Seen> = facts
@@ -127,7 +130,8 @@ mod tests {
         assert!(matches!(read[2], Seen::QueueMoved(_)));
         assert!(matches!(read[3], Seen::Pressed(_)));
         assert!(matches!(read[4], Seen::Tab(_)));
-        assert!(matches!(read[5], Seen::App(_)));
+        assert!(matches!(read[5], Seen::Ordered(_)));
+        assert!(matches!(read[6], Seen::App(_)));
     }
 
     #[test]
@@ -135,6 +139,7 @@ mod tests {
         for refused in [
             r#"{"saw":"anything_else","message":"hi"}"#.to_string(),
             r#"{"saw":"pressed","command":"dance","holds":true}"#.to_string(),
+            r#"{"saw":"ordered","order":"dance","answers":true,"visible":true,"app":false,"holds":false}"#.to_string(),
             r#"{"saw":"deck_asked","deck":1,"action":"explode"}"#.to_string(),
             r#"{"saw":"deck_event","deck":0,"live_deck":0,"event":"whatever","second":0,"paused":true}"#.to_string(),
         ] {

@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::Instant;
 
 use melyxar_core::id::{DeviceId, MediaSourceId, UserId, WorkId};
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,29 @@ pub enum Order {
 }
 
 impl Order {
+    /// What it asks, as the journal says it.
+    fn word(&self) -> &'static str {
+        match self {
+            Self::Toggle => "toggle",
+            Self::Pause => "pause",
+            Self::Resume => "resume",
+            Self::Stop => "stop",
+            Self::Seek { .. } => "seek",
+            Self::Step { .. } => "step",
+            Self::Next => "next",
+            Self::Previous => "previous",
+            Self::Volume { .. } => "volume",
+            Self::Muted { .. } => "muted",
+            Self::Audio { .. } => "audio",
+            Self::Subtitle { .. } => "subtitle",
+            Self::Shuffle => "shuffle",
+            Self::Repeat => "repeat",
+            Self::Jump { .. } => "jump",
+            Self::PlayWork { .. } => "play a work",
+            Self::PlaySongs { .. } => "play songs",
+        }
+    }
+
     /// Whether it starts something rather than steering what plays: one
     /// player on the device takes it rather than every one.
     fn starts_something(&self) -> bool {
@@ -164,8 +188,8 @@ struct Present {
     user: UserId,
     name: String,
     browser: Option<String>,
-    /// Each line by its number, oldest first.
-    lines: Vec<(u64, mpsc::Sender<Order>)>,
+    /// Each line by its number and the moment it opened, oldest first.
+    lines: Vec<(u64, Instant, mpsc::Sender<Order>)>,
     told: Told,
 }
 
@@ -213,8 +237,16 @@ impl Reachable {
         if viewer.browser.is_some() {
             present.browser.clone_from(&viewer.browser);
         }
-        present.lines.push((number, sender));
+        present.lines.push((number, Instant::now(), sender));
+        let open_now = present.lines.len();
         drop(held);
+        tracing::debug!(
+            device = %viewer.device,
+            name = viewer.device_name,
+            line = number,
+            open_now,
+            "a line of a device opened"
+        );
         if fresh {
             self.tell();
         }
@@ -226,8 +258,20 @@ impl Reachable {
         let Some(present) = held.get_mut(&device) else {
             return;
         };
-        present.lines.retain(|(one, _)| *one != number);
+        let lived_ms = present
+            .lines
+            .iter()
+            .find(|(one, _, _)| *one == number)
+            .map(|(_, opened, _)| opened.elapsed().as_millis() as u64);
+        present.lines.retain(|(one, _, _)| *one != number);
         let gone = present.lines.is_empty();
+        tracing::debug!(
+            device = %device,
+            line = number,
+            lived_ms,
+            open_now = present.lines.len(),
+            "a line of a device ended"
+        );
         if gone {
             held.remove(&device);
         }
@@ -249,9 +293,24 @@ impl Reachable {
             true => &present.lines[present.lines.len().saturating_sub(1)..],
             false => &present.lines[..],
         };
-        lines
+        let outcomes: Vec<String> = lines
             .iter()
-            .fold(false, |taken, (_, line)| line.try_send(order.clone()).is_ok() || taken)
+            .map(|(number, opened, line)| {
+                let taken = match line.try_send(order.clone()) {
+                    Ok(()) => "taken",
+                    Err(mpsc::error::TrySendError::Full(_)) => "full",
+                    Err(mpsc::error::TrySendError::Closed(_)) => "closed",
+                };
+                format!("line {number} open {}ms {taken}", opened.elapsed().as_millis())
+            })
+            .collect();
+        tracing::debug!(
+            device = %device,
+            order = order.word(),
+            lines = outcomes.join("; "),
+            "an order was handed to the lines of a device"
+        );
+        outcomes.iter().any(|outcome| outcome.ends_with("taken"))
     }
 
     /// Keeps what a device says of itself. Answers whether it can be reached,

@@ -1049,6 +1049,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   useRemoteOrders((order) => {
     const answers =
       (appMusic !== null || holdsNow.current) && !filmOnScreenNow.current && queueNow.current.songs.length > 0;
+    said({
+      saw: "ordered",
+      order: order.do,
+      answers,
+      visible: document.visibilityState === "visible",
+      app: appMusic !== null,
+      holds: holdsNow.current,
+    });
     obeyMusic(order, steered, answers);
   });
   useLineKeptWhileHidden((appMusic !== null || tabs.holds) && playing);
