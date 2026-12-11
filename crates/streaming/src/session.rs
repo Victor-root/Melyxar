@@ -419,6 +419,49 @@ struct WhatItTook {
     settling: Duration,
 }
 
+/// A segment judged or a tool changed slower than this is worth saying.
+const HELD_LONG: Duration = Duration::from_millis(250);
+
+/// The place of the tool at work, held while somebody looks at it or changes
+/// it. Says so when waiting for it, or holding it, took long: every request of
+/// a session meets there, so a film that stops for seconds with nothing logged
+/// is one of them holding it.
+struct Held<'a> {
+    guard: tokio::sync::MutexGuard<'a, Option<AtWork>>,
+    session: &'a Session,
+    why: &'static str,
+    since: Instant,
+}
+
+impl std::ops::Deref for Held<'_> {
+    type Target = Option<AtWork>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for Held<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.guard
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let held = self.since.elapsed();
+        if held >= HELD_LONG {
+            tracing::debug!(
+                session = %self.session.id,
+                why = self.why,
+                held_ms = held.as_millis(),
+                "the place of the tool was held for long"
+            );
+        }
+    }
+}
+
+
 /// One film being watched.
 pub struct Session {
     pub id: SessionId,
@@ -576,7 +619,7 @@ impl Session {
         let give_the_segment_until = Instant::now() + A_PLAYER_ASKS_FOR_BOTH_WITHIN;
         loop {
             let at_work = {
-                let mut running = self.running.lock().await;
+                let mut running = self.running_for("waiting for the header").await;
                 running
                     .as_mut()
                     .map(|at_work| (at_work.from, at_work.process.has_exited()))
@@ -656,7 +699,7 @@ impl Session {
     /// tool died between two segments.
     pub async fn preparation(&self) -> Preparation {
         let at_work = {
-            let mut running = self.running.lock().await;
+            let mut running = self.running_for("looking at the preparation").await;
             running.as_mut().map(|at_work| {
                 (
                     at_work.from,
@@ -831,7 +874,7 @@ impl Session {
     /// seconds on the next whole picture while the sound went on.
     async fn about_to_be_made_again(&self, index: u32) -> bool {
         let began_at = {
-            let mut running = self.running.lock().await;
+            let mut running = self.running_for("asking whether a segment is about to be made again").await;
             let Some(at_work) = running.as_mut() else {
                 return false;
             };
@@ -953,7 +996,7 @@ impl Session {
     /// Marked as it answers, so a piece handed over again says nothing a
     /// second time.
     async fn is_the_first_of_its_run(&self, index: u32) -> bool {
-        let mut running = self.running.lock().await;
+        let mut running = self.running_for("reading back a run").await;
         match running.as_mut() {
             Some(at_work) if at_work.from == index && !at_work.was_read_back => {
                 at_work.was_read_back = true;
@@ -986,7 +1029,7 @@ impl Session {
     /// still written down, quietly, for a session being looked at closely.
     async fn say_what_it_took(&self, index: u32, started: Option<WhatItTook>, waited: WhatItTook) {
         let (speed, opening) = {
-            let running = self.running.lock().await;
+            let running = self.running_for("telling what a wait took").await;
             match running.as_ref() {
                 Some(at_work) => (Some(at_work.speed()), at_work.opening()),
                 None => (None, None),
@@ -1026,7 +1069,7 @@ impl Session {
     /// Answers nothing when one already was, and how long each part of getting
     /// one going took when it was not.
     async fn make_sure_someone_is_producing(&self, index: u32) -> Result<Option<WhatItTook>> {
-        let mut running = self.running.lock().await;
+        let mut running = self.running_for("setting the tool going").await;
 
         if let Some(at_work) = running.as_mut() {
             let from = at_work.from;
@@ -1297,7 +1340,7 @@ impl Session {
             // have produced it was being set going, and the page never asked
             // for it again. Set going once more from here, and waited for.
             if tool_is_gone {
-                if !set_going_again && self.running.lock().await.is_none() {
+                if !set_going_again && self.running_for("asking whether the tool is gone before a retry").await.is_none() {
                     // The other waiter steps down the moment it has read why.
                     tokio::time::sleep(LOOK_AGAIN_EVERY).await;
                     let rungs_down = self.stepped_down.load(Ordering::SeqCst);
@@ -1325,7 +1368,7 @@ impl Session {
     /// reading it: the process was left where it was and the wait ran to its
     /// deadline. Reading it is the difference between a fix and an evening.
     async fn why_nothing_came(&self, index: u32) -> StreamingError {
-        let mut running = self.running.lock().await;
+        let mut running = self.running_for("reading why nothing came").await;
         let stopped = running
             .as_mut()
             .is_some_and(|at_work| at_work.process.has_exited());
@@ -1371,10 +1414,31 @@ impl Session {
     /// one more beat, where the other way round a segment that never came would
     /// be reported as a tool still working on it.
     async fn the_tool_is_gone(&self) -> bool {
-        let mut running = self.running.lock().await;
+        let mut running = self.running_for("asking whether the tool is gone").await;
         match running.as_mut() {
             Some(at_work) => at_work.process.has_exited(),
             None => true,
+        }
+    }
+
+    /// The place of the tool at work, once nobody else has it.
+    async fn running_for(&self, why: &'static str) -> Held<'_> {
+        let asked = Instant::now();
+        let guard = self.running.lock().await;
+        let waited = asked.elapsed();
+        if waited >= HELD_LONG {
+            tracing::debug!(
+                session = %self.id,
+                why,
+                waited_ms = waited.as_millis(),
+                "waited long for the place of the tool"
+            );
+        }
+        Held {
+            guard,
+            session: self,
+            why,
+            since: Instant::now(),
         }
     }
 
@@ -1443,7 +1507,7 @@ impl Session {
     /// core of the machine spent on nobody, and a folder left behind fills a
     /// disk one film at a time.
     pub async fn close(&self) {
-        if let Some(at_work) = self.running.lock().await.take()
+        if let Some(at_work) = self.running_for("closing the session").await.take()
             && let Err(error) = at_work.process.stop().await
         {
             tracing::warn!(session = %self.id, error = %error, "a media tool would not stop");
