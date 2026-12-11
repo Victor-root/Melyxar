@@ -28,7 +28,7 @@ pub(super) enum Command {
 }
 
 impl Command {
-    fn as_word(self) -> &'static str {
+    pub(super) fn as_word(self) -> &'static str {
         match self {
             Self::Play => "play these songs",
             Self::Toggle => "play or pause",

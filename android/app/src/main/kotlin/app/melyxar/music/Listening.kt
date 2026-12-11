@@ -92,6 +92,10 @@ class Listening(
             sound(engine)
         }
 
+    /** Where the player tells the server's journal what it hears, once it
+     *  exists. */
+    val journal: MusicJournal? get() = made?.journal
+
     /** The engine, made now if it was not: for the service a car wakes
      *  with nothing played yet. */
     fun engineNow(): MusicEngine = engine

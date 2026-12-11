@@ -298,6 +298,21 @@ class MusicJournal(
         }
     }
 
+    /** Whether the page answered the application asking whether it was awake,
+     *  and what it said of being shown. */
+    fun page(answered: Boolean, ms: Long, shown: String?) {
+        tell("page") {
+            put("answered", answered)
+            put("ms", ms)
+            shown?.let { put("shown", it) }
+        }
+    }
+
+    /** A command the page handed to the player. */
+    fun pageCommand(command: String) {
+        tell("page_command") { put("command", command) }
+    }
+
     private fun outputsChanged() {
         tell("outputs") {
             put("outputs", outputs())

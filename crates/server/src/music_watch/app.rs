@@ -11,6 +11,7 @@
 
 use serde::Deserialize;
 
+use super::controls::Command;
 use super::Said;
 use crate::page::cut_to;
 
@@ -39,6 +40,8 @@ pub(super) enum Fact {
     Health(Health),
     Jumped(Jumped),
     HandedOver(HandedOver),
+    Page(Page),
+    PageCommand(PageCommand),
 }
 
 /// The sound card was given nothing in time and played a silence. Only the
@@ -287,6 +290,41 @@ pub(super) struct Health {
     outputs: Vec<Output>,
 }
 
+/// What the application found when it asked its page whether it was awake.
+#[derive(Debug, Deserialize)]
+pub(super) struct Page {
+    /// Whether the page answered before the next question was asked.
+    answered: bool,
+    /// How long it took to answer, or how long the question has waited.
+    ms: i64,
+    /// Whether the page said it was shown, hidden, or nothing.
+    #[serde(default)]
+    shown: Option<Shown>,
+}
+
+/// What a page says of itself.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Shown {
+    Visible,
+    Hidden,
+}
+
+impl Shown {
+    fn as_word(self) -> &'static str {
+        match self {
+            Self::Visible => "shown",
+            Self::Hidden => "hidden",
+        }
+    }
+}
+
+/// A command the page handed to the application's player.
+#[derive(Debug, Deserialize)]
+pub(super) struct PageCommand {
+    command: Command,
+}
+
 /// Why a deck moved.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -411,6 +449,19 @@ pub(super) fn write(by: &Said, fact: &Fact) {
             outputs = outputs_written(&seen.outputs),
             "the ways out of the sound changed"
         ),
+        Fact::Page(seen) => tracing::debug!(
+            account,
+            answered = seen.answered,
+            ms = seen.ms,
+            page = seen.shown.map_or("not said", Shown::as_word),
+            "the page was asked whether it was awake"
+        ),
+        Fact::PageCommand(seen) => tracing::debug!(
+            account,
+            song,
+            "the page handed the player a command: {}",
+            seen.command.as_word()
+        ),
         Fact::Health(seen) => tracing::debug!(
             account,
             song,
@@ -473,6 +524,9 @@ mod tests {
                 "outputs":["bus"]}"#,
             r#"{"what":"jumped","deck":0,"from_second":10.0,"to_second":50.0,"why":"seek"}"#,
             r#"{"what":"handed_over","from":0,"to":1,"late_ms":12,"fade_seconds":0.0}"#,
+            r#"{"what":"page","answered":true,"ms":14,"shown":"hidden"}"#,
+            r#"{"what":"page","answered":false,"ms":10000}"#,
+            r#"{"what":"page_command","command":"stop"}"#,
         ];
         for json in facts {
             read(json).unwrap_or_else(|error| panic!("{error}: {json}"));

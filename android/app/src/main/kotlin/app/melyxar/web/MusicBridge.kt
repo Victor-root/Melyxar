@@ -1,16 +1,20 @@
 package app.melyxar.web
 
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.lifecycleScope
+import app.melyxar.BuildConfig
+import app.melyxar.music.HEALTH_EVERY_MS
 import app.melyxar.music.Listening
 import app.melyxar.music.PhoneMusic
 import app.melyxar.music.Queue
 import app.melyxar.server.Song
 import app.melyxar.server.pageJson
 import app.melyxar.server.serverJson
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -55,6 +59,9 @@ class MusicBridge(
             snapshotFlow { Beat(listening.playing, listening.waiting, listening.position, listening.length, listening.inHand, listening.volume, listening.muted) }
                 .collect(::sendBeat)
         }
+        if (BuildConfig.TRACES) {
+            activity.lifecycleScope.launch { askWhetherThePageIsAwake() }
+        }
         activity.lifecycleScope.launch {
             listening.counted.collect { song -> call("melyxarMusicListened", Json.encodeToString(song)) }
         }
@@ -79,7 +86,38 @@ class MusicBridge(
         } catch (_: SerializationException) {
             return
         }
+        if (BuildConfig.TRACES) {
+            listening.journal?.pageCommand(name)
+        }
         activity.runOnUiThread { obey(name, asked) }
+    }
+
+    /** While music is held, asks the page every [HEALTH_EVERY_MS] whether it
+     *  is awake and tells the journal how long it took to answer, or that
+     *  the last question is still waiting: a page the system has put to
+     *  sleep hears nothing the server says, an order to stop included. */
+    private suspend fun askWhetherThePageIsAwake() {
+        var askedAt: Long? = null
+        while (true) {
+            delay(HEALTH_EVERY_MS)
+            if (listening.queue.current == null) {
+                askedAt = null
+                continue
+            }
+            askedAt?.let { listening.journal?.page(answered = false, ms = SystemClock.elapsedRealtime() - it, shown = null) }
+            val asked = SystemClock.elapsedRealtime()
+            askedAt = asked
+            page.evaluateJavascript("document.visibilityState") { shown ->
+                if (askedAt == asked) {
+                    askedAt = null
+                }
+                listening.journal?.page(
+                    answered = true,
+                    ms = SystemClock.elapsedRealtime() - asked,
+                    shown = shown.trim('"').takeIf { it == "visible" || it == "hidden" },
+                )
+            }
+        }
     }
 
     /** The account's choices for its music changed in the page. */
