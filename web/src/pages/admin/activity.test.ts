@@ -90,9 +90,9 @@ describe("sayLine", () => {
     expect(said.note).toBe("Amber Field · activity.played(work.minutes(3)) · device.on(Chrome|Windows)");
   });
 
-  it("says which release started, without the commit it was built from", () => {
+  it("says which build started, commit included", () => {
     expect(sayLine(line("server_started", { version: "0.1.0 (ade0738b)" }), t).title).toBe(
-      "activity.server_started(0.1.0)",
+      "activity.server_started(0.1.0 (ade0738b))",
     );
   });
 

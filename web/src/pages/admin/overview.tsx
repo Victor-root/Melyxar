@@ -35,7 +35,6 @@ import {
   howLongSince,
   howMany,
   outOfAHundred,
-  releaseOf,
   toolVersionOf,
 } from "../../readable";
 import { useRunning } from "../../running";
@@ -171,8 +170,7 @@ function ServerPanel({
         <Fact
           icon={MelyxarMark}
           label={t("admin.version")}
-          value={overview && releaseOf(overview.version)}
-          title={overview?.version}
+          value={overview?.version}
         />
         <Fact
           icon={ClockIcon}

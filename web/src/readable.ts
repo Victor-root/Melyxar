@@ -102,15 +102,6 @@ function wrapIntoADay(minutes: number): number {
 }
 
 /**
- * The release a build belongs to, without the commit it was built from: what
- * a person compares with a list of versions. The whole of it is still said
- * where there is room, for whoever reports a problem.
- */
-export function releaseOf(build: string): string {
-  return build.split(" (")[0];
-}
-
-/**
  * The version a media tool gives in the first line of its banner, which is
  * all a person compares: "9.0.2-melyxar1" out of "ffmpeg version
  * 9.0.2-melyxar1 Copyright ...". Nothing when the banner does not say one.

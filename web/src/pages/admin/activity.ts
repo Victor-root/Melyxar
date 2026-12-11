@@ -10,7 +10,7 @@
 import type { ActivityFamily, ActivityLine } from "../../api";
 import type { AttentionPoint } from "../../notifications/api";
 import { deviceName } from "../../devices";
-import { fullnessOf, howLong, howMany, releaseOf, writtenMoment } from "../../readable";
+import { fullnessOf, howLong, howMany, writtenMoment } from "../../readable";
 import type { Wording } from "../../readable";
 
 /** The family a kind of line belongs to, for its icon and its filter. */
@@ -98,7 +98,7 @@ function sayWhatHappened(line: ActivityLine, t: Wording): Said {
   switch (line.kind) {
     case "server_started":
       return {
-        title: t("activity.server_started", { version: releaseOf(text(details, "version") ?? "") }),
+        title: t("activity.server_started", { version: text(details, "version") ?? "" }),
         note: null,
       };
     case "server_stopped":

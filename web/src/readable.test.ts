@@ -38,7 +38,6 @@ import {
   readableSize,
   lifeOf,
   readableDay,
-  releaseOf,
   toolVersionOf,
   todayOf,
   yearsBetween,
@@ -184,13 +183,6 @@ describe("howLongSince", () => {
   it("says minutes alone within an hour, and never less than none", () => {
     expect(howLongSince(start, later(8), said)).toBe('time.minutes({"minutes":8})');
     expect(howLongSince(start, later(-3), said)).toBe('time.minutes({"minutes":0})');
-  });
-});
-
-describe("releaseOf", () => {
-  it("keeps the release and drops the commit it was built from", () => {
-    expect(releaseOf("0.1.0 (28a4bd86+edited)")).toBe("0.1.0");
-    expect(releaseOf("0.2.0")).toBe("0.2.0");
   });
 });
 

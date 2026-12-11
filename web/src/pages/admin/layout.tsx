@@ -36,7 +36,6 @@ import {
   TagIcon,
   TasksIcon,
 } from "../../icons";
-import { releaseOf } from "../../readable";
 import { useSettings } from "../../settings";
 import { lookWhileSeen } from "../../polling";
 
@@ -217,7 +216,7 @@ function ServerState() {
       <span>
         {cut || !overview.answer
           ? t(cut ? "admin.unreachable" : "admin.title")
-          : t("admin.foot", { version: releaseOf(overview.answer.version) })}
+          : t("admin.foot", { version: overview.answer.version })}
       </span>
     </span>
   );
