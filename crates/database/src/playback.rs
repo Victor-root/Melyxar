@@ -353,8 +353,13 @@ impl Database {
                  -- so it is dropped here rather than met twice.
                  SELECT s.parent_id AS series_id,
                         max(q.last_played_at) AS touched_at
+                   -- Joined in this order and no other. Left to choose, the
+                   -- planner starts from every episode of the granted
+                   -- libraries and reads the whole of what was played lately
+                   -- once for each: six hundred milliseconds on six thousand
+                   -- works, and seconds on a real library.
                    FROM lately q
-                   JOIN works e ON e.id = q.work_id AND e.kind = 'episode'
+                   CROSS JOIN works e ON e.id = q.work_id AND e.kind = 'episode'
                    JOIN works s ON s.id = e.parent_id
                    -- Watched marks are what this row is read from, so a
                    -- library that keeps none has nothing up next.
