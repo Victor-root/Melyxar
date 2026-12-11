@@ -6,7 +6,6 @@ import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.lifecycleScope
-import app.melyxar.BuildConfig
 import app.melyxar.music.HEALTH_EVERY_MS
 import app.melyxar.music.Listening
 import app.melyxar.music.PhoneMusic
@@ -59,9 +58,7 @@ class MusicBridge(
             snapshotFlow { Beat(listening.playing, listening.waiting, listening.position, listening.length, listening.inHand, listening.volume, listening.muted) }
                 .collect(::sendBeat)
         }
-        if (BuildConfig.TRACES) {
-            activity.lifecycleScope.launch { askWhetherThePageIsAwake() }
-        }
+        activity.lifecycleScope.launch { askWhetherThePageIsAwake() }
         activity.lifecycleScope.launch {
             listening.counted.collect { song -> call("melyxarMusicListened", Json.encodeToString(song)) }
         }
@@ -86,9 +83,7 @@ class MusicBridge(
         } catch (_: SerializationException) {
             return
         }
-        if (BuildConfig.TRACES) {
-            listening.journal?.pageCommand(name)
-        }
+        listening.journal?.pageCommand(name)
         activity.runOnUiThread { obey(name, asked) }
     }
 
