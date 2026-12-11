@@ -1305,10 +1305,11 @@ melyxar-picture.player-video {
   pointer-events: none;
 }
 
-/* The same layer, with what it says at the top of the picture instead. */
+/* The same layer, with what it says at the top of the picture instead,
+   under the bar of the title and the way back rather than over them. */
 .player-notices-top {
   justify-content: flex-start;
-  padding-top: var(--gap-wide);
+  padding-top: calc(100px + var(--safe-top));
 }
 
 .player-notice {
