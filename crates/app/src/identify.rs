@@ -716,15 +716,18 @@ where
             state,
             provider,
             season.id,
-            &as_details(
-                described.external_id.clone(),
-                season.title.clone(),
-                described.overview.clone(),
-                described.poster_path.clone(),
-                None,
-                None,
-                None,
-            ),
+            &Details {
+                release_date: described.release_date.clone(),
+                ..as_details(
+                    described.external_id.clone(),
+                    season.title.clone(),
+                    described.overview.clone(),
+                    described.poster_path.clone(),
+                    described.release_year,
+                    None,
+                    None,
+                )
+            },
             language,
         )
         .await?;
@@ -2086,6 +2089,8 @@ mod tests {
                     name: None,
                     overview: None,
                     poster_path: None,
+                    release_date: None,
+                    release_year: None,
                     episodes: Vec::new(),
                 }))
         }
@@ -2537,6 +2542,8 @@ mod tests {
             name: Some(format!("Saison {number}")),
             overview: Some(format!("Ce que raconte la saison {number}.")),
             poster_path: Some(format!("/season-{number}.jpg")),
+            release_date: Some(format!("{}-09-01", 2018 + number)),
+            release_year: Some(2018 + number),
             episodes: episodes
                 .iter()
                 .map(|(number, name)| melyxar_metadata::EpisodeDetails {
@@ -2773,6 +2780,25 @@ mod tests {
                 .and_then(|(_, _, overview)| overview)
                 .as_deref(),
             Some("Ce que raconte la saison 1.")
+        );
+
+        // And the day it came out, which is what its page says of it.
+        let first_season = state
+            .database()
+            .work(written[0])
+            .await
+            .expect("read")
+            .expect("still there");
+        assert_eq!(first_season.release_year, Some(2019));
+        assert_eq!(
+            state
+                .database()
+                .work_days(written[0])
+                .await
+                .expect("read")
+                .0
+                .as_deref(),
+            Some("2019-09-01")
         );
 
         // An episode gains everything: its name, its sentence, how long it

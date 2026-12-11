@@ -725,6 +725,8 @@ struct RawSeason {
     #[serde(default)]
     poster_path: Option<String>,
     #[serde(default)]
+    air_date: Option<String>,
+    #[serde(default)]
     episodes: Vec<RawEpisode>,
 }
 
@@ -1006,6 +1008,8 @@ fn season_from(raw: RawSeason, season_number: i32) -> SeasonDetails {
         name: raw.name.filter(|value| !value.trim().is_empty()),
         overview: raw.overview.filter(|value| !value.trim().is_empty()),
         poster_path: raw.poster_path,
+        release_date: day_of(raw.air_date.as_deref()),
+        release_year: year_of(raw.air_date.as_deref()),
         episodes: raw
             .episodes
             .into_iter()
@@ -1482,6 +1486,22 @@ mod tests {
             .collect();
         assert_eq!(parts, [("Ada Moss", "actor"), ("Ben Oak", "director")]);
         assert_eq!(episode.credits[0].character.as_deref(), Some("Nell"));
+    }
+
+    #[test]
+    fn a_season_says_the_day_it_came_out() {
+        let season = |air_date: &str| {
+            let raw: RawSeason = serde_json::from_str(&format!(
+                r#"{{"id": 9, "air_date": {air_date}, "episodes": []}}"#
+            ))
+            .expect("the answer parses");
+            season_from(raw, 1)
+        };
+        let dated = season(r#""2021-03-14""#);
+        assert_eq!(dated.release_date.as_deref(), Some("2021-03-14"));
+        assert_eq!(dated.release_year, Some(2021));
+        let undated = season("null");
+        assert_eq!((undated.release_date, undated.release_year), (None, None));
     }
 
     #[test]

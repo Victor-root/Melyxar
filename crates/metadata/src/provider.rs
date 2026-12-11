@@ -230,6 +230,9 @@ pub struct SeasonDetails {
     pub name: Option<String>,
     pub overview: Option<String>,
     pub poster_path: Option<String>,
+    /// The day its first episode went out, and its year.
+    pub release_date: Option<String>,
+    pub release_year: Option<i32>,
     pub episodes: Vec<EpisodeDetails>,
 }
 
