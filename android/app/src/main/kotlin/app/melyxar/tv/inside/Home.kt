@@ -31,13 +31,12 @@ import app.melyxar.server.Home
 import app.melyxar.server.Shelf
 import app.melyxar.server.Slice
 import app.melyxar.server.albums
-import app.melyxar.tv.WatchNext
+import app.melyxar.tv.WatchNextService
 import app.melyxar.tv.lengthOfAPlay
 import app.melyxar.tv.look.CardGap
 import app.melyxar.tv.look.Drawn
 import app.melyxar.tv.look.Gutter
 import app.melyxar.tv.look.LocalPalette
-import app.melyxar.tv.look.LocalServer
 import app.melyxar.tv.look.Icons
 import app.melyxar.tv.look.WideWidth
 import app.melyxar.tv.look.rememberFetchAhead
@@ -107,11 +106,12 @@ fun HomeScreen(comebacks: Int) {
         }
     }
     val context = LocalContext.current
-    val api = LocalServer.current
-    // The system's own row follows Melyxar's, once home is read and shown:
-    // its work in the system comes after the first drawing.
+    // The system's own row follows the account, from a service that goes on
+    // when the application is left: here it is only asked to read again, and
+    // set going the first time, once home is shown, its work in the system
+    // coming after the first drawing.
     LaunchedEffect(home, shown) {
-        if (shown) home?.let { WatchNext(context).show(api, it.carryOn) }
+        if (shown) WatchNextService.start(context)
     }
     val open = { card: Card -> chrome.go(Place.Opened(card.id)) }
     val list = rememberLazyListState()

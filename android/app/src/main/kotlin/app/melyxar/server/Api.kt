@@ -492,9 +492,11 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
 
     /**
      * What the server's live line says, word by word, its opening said as
-     * "open"; over when the line closes, and failing when it breaks.
+     * "open"; over when the line closes, and failing when it breaks. A line
+     * [listeningOnly] is one no order is handed to: what follows the account
+     * without a screen, which would take an order and never do it.
      */
-    fun live(): Flow<LiveWord> = callbackFlow {
+    fun live(listeningOnly: Boolean = false): Flow<LiveWord> = callbackFlow {
         val listening = object : EventSourceListener() {
             override fun onOpen(eventSource: EventSource, response: Response) {
                 trySend(LiveWord("open", ""))
@@ -515,7 +517,11 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
         // Held open for as long as it is followed: nothing on it may be
         // read as late.
         val line = EventSources.createFactory(lineClient())
-            .newEventSource(request("/api/v1/system/live").header("Accept", "text/event-stream").build(), listening)
+            .newEventSource(
+                request("/api/v1/system/live${if (listeningOnly) "?listening_only=true" else ""}")
+                    .header("Accept", "text/event-stream").build(),
+                listening,
+            )
         awaitClose { line.cancel() }
     }
 

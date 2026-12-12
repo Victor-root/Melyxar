@@ -574,6 +574,8 @@
     <string name="tv_brightness">Brightness</string>
     <string name="tv_contrast">Contrast</string>
     <string name="music_card_channel">Now playing</string>
+    <string name="watch_next_channel">Home screen</string>
+    <string name="watch_next_notice">Keeping the home screen up to date</string>
     <string name="car_shuffle_everything">Shuffle everything</string>
     <string name="car_sign_in">Open Melyxar on the phone and sign in first.</string>
     <string name="car_unreachable">The server does not answer.</string>

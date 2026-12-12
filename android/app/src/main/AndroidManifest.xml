@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- A television keeps its home screen's rows up to date with the account,
+         from a service in the foreground that listens to the server, and sets
+         it going as the television starts. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Asked at the first song: some phones show the card of the music on
          the lock screen only for an application allowed to notify. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -353,6 +358,38 @@
             android:authorities="${applicationId}.watchnext"
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
+
+        <!-- Listens to the server for what shows in the television's own rows,
+             Continue watching and what comes next, whatever the application
+             is doing: the launchers read them from the system. -->
+        <service
+            android:name=".tv.WatchNextService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the television's home screen rows up to date with the account" />
+        </service>
+
+        <receiver
+            android:name=".tv.WatchNextStarts"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The system says so when the viewer takes a title out of its row. -->
+        <receiver
+            android:name=".tv.WatchNextTakenOut"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="android.media.tv.action.WATCH_NEXT_PROGRAM_BROWSABLE_DISABLED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Turning the phone, changing its theme or putting the film in a
              window of its own must not reload the interface: the page keeps
