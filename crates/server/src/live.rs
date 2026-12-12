@@ -44,6 +44,12 @@ struct Asked {
     /// Whether the page steers the account's other devices.
     #[serde(default)]
     devices: bool,
+    /// Whether the line only listens: the device behind it is not one orders
+    /// can be sent to. What follows the account's marks from a service with no
+    /// screen is that, and an order handed to it would be taken and never
+    /// done.
+    #[serde(default)]
+    listening_only: bool,
 }
 
 /// What a page steering the account's other devices waits on.
@@ -84,11 +90,20 @@ struct Following {
     /// Absent for anybody not an administrator, and from the moment an
     /// administrator stops being one.
     administration: Option<Administration>,
-    /// What another device of the account asks of this one.
-    remote: melyxar_app::remote::Line,
+    /// What another device of the account asks of this one. Absent for a line
+    /// that only listens.
+    remote: Option<melyxar_app::remote::Line>,
     /// Absent for a page that does not steer the others.
     steering: Option<Steering>,
     closing: watch::Receiver<bool>,
+}
+
+/// What another device asks of this one; never, for a line that only listens.
+async fn order_asked(remote: &mut Option<melyxar_app::remote::Line>) -> Option<melyxar_app::remote::Order> {
+    match remote {
+        Some(line) => line.orders.recv().await,
+        None => std::future::pending().await,
+    }
 }
 
 /// A device reached or no longer reached, or what plays on one moved; never,
@@ -188,7 +203,7 @@ async fn line(
         marks: melyxar_app::marks::follow(&state),
         maintenance: melyxar_app::maintenance::follow(&state),
         administration,
-        remote: melyxar_app::remote::line(&state, &watcher),
+        remote: (!asked.listening_only).then(|| melyxar_app::remote::line(&state, &watcher)),
         steering: asked.devices.then(|| Steering {
             device: watcher.device,
             reachable: melyxar_app::remote::changes(&state),
@@ -254,7 +269,7 @@ async fn next_word(following: &mut Following) -> Option<Result<Event, axum::Erro
             tokio::select! {
                 word = administration_moved(&mut following.administration) => word?,
                 // Never closed while the line holds its end of it.
-                Some(order) = following.remote.orders.recv() => Word::Order(order),
+                Some(order) = order_asked(&mut following.remote) => Word::Order(order),
                 moved = devices_moved(&mut following.steering) => {
                     moved?;
                     if let Some(steering) = following.steering.as_mut() {
