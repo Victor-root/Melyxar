@@ -79,7 +79,7 @@ struct Following {
     looks: broadcast::Receiver<Moved>,
     /// Which account's marks moved: watched, liked, put aside, or where it
     /// got to once a player left a film.
-    marks: broadcast::Receiver<melyxar_core::id::UserId>,
+    marks: broadcast::Receiver<(melyxar_core::id::UserId, melyxar_app::marks::Move)>,
     maintenance: watch::Receiver<melyxar_app::maintenance::Kept>,
     /// Absent for anybody not an administrator, and from the moment an
     /// administrator stops being one.
@@ -220,6 +220,9 @@ enum Word {
     /// What this account made of its works moved, here or on another of
     /// its devices: the page reads again what it shows of them.
     Marks,
+    /// A player of this account said where it is, a film playing or paused:
+    /// whatever shows where somebody stands in a film reads it again.
+    Position,
     /// The page fell behind and some changes were lost: it reads its
     /// notifications again.
     Missed,
@@ -279,7 +282,10 @@ async fn next_word(following: &mut Following) -> Option<Result<Event, axum::Erro
                     Word::Maintenance
                 }
                 moved = following.marks.recv() => match moved {
-                    Ok(user) if user == following.who => Word::Marks,
+                    Ok((user, melyxar_app::marks::Move::Marks)) if user == following.who => Word::Marks,
+                    Ok((user, melyxar_app::marks::Move::Position)) if user == following.who => {
+                        Word::Position
+                    }
                     Ok(_) => continue,
                     // Fallen behind, the page reads its marks again anyway.
                     Err(broadcast::error::RecvError::Lagged(_)) => Word::Marks,
@@ -325,6 +331,7 @@ async fn next_word(following: &mut Following) -> Option<Result<Event, axum::Erro
             Word::Libraries => Ok(Event::default().event("libraries").data("moved")),
             Word::Looks(what) => Ok(Event::default().event("looks").data(what)),
             Word::Marks => Ok(Event::default().event("marks").data("moved")),
+            Word::Position => Ok(Event::default().event("position").data("moved")),
             Word::Maintenance => Event::default()
                 .event("maintenance")
                 .json_data(melyxar_app::maintenance::seen(&following.state)),

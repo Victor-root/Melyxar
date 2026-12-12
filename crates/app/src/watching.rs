@@ -1055,7 +1055,7 @@ mod tests {
         let mut heard = crate::marks::follow(&state);
         let watching = viewer(DeviceId::new());
         gone(&state, &watching, WorkId::new());
-        assert_eq!(heard.try_recv().ok(), Some(watching.user));
+        assert_eq!(heard.try_recv().ok(), Some((watching.user, crate::marks::Move::Marks)));
         assert!(heard.try_recv().is_err(), "said once");
     }
 

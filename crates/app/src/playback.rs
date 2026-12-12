@@ -3733,6 +3733,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_place_kept_tells_the_accounts_pages_where_it_is() {
+        let (_directory, state, user_id, source_id) =
+            state_with_film("Quiet.Harbour.2019.mp4", "mov,mp4,m4a", |id| {
+                vec![video(id, "h264", 1080), audio(id, "aac", 2, true)]
+            })
+            .await;
+        let work_id = state
+            .database()
+            .playable_source(source_id)
+            .await
+            .expect("read")
+            .expect("present")
+            .work_id;
+        let mut heard = crate::marks::follow(&state);
+        record_position(
+            &state,
+            &crate::an_ordinary_account(user_id),
+            work_id,
+            Millis::new(1_800_000),
+            datetime!(2026-01-01 12:00 UTC),
+        )
+        .await
+        .expect("recorded");
+        assert_eq!(heard.try_recv().ok(), Some((user_id, crate::marks::Move::Position)));
+        assert!(heard.try_recv().is_err(), "said once");
+    }
+
+    #[tokio::test]
     async fn a_library_keeping_nothing_of_a_play_offers_no_place_and_takes_no_mark() {
         let (_directory, state, user_id, source_id) =
             state_with_film("Quiet.Harbour.2019.mp4", "mov,mp4,m4a", |id| {

@@ -18,13 +18,24 @@ use crate::{AppError, AppState, Result};
 /// some.
 const KEPT: usize = 64;
 
-/// Where the word goes out that what an account made of its works moved:
-/// watched, liked, put aside for later, or where it got to once a player
-/// left a film. Only that something moved, and for whom: each page of that
+/// What moved of what an account made of its works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    /// Watched, liked, put aside for later, or where it got to once a player
+    /// left a film.
+    Marks,
+    /// A player said where it is, the film still playing or paused. Told apart
+    /// from the rest because it comes every few seconds, and only what shows
+    /// where somebody stands in a film has to hear it.
+    Position,
+}
+
+/// Where the word goes out that what an account made of its works moved,
+/// and which way. Only that something moved, and for whom: each page of that
 /// account reads again what it shows, so another device's doing appears
 /// without anybody reloading.
 #[derive(Clone)]
-pub struct Moves(Arc<tokio::sync::broadcast::Sender<UserId>>);
+pub struct Moves(Arc<tokio::sync::broadcast::Sender<(UserId, Move)>>);
 
 impl Default for Moves {
     fn default() -> Self {
@@ -35,11 +46,11 @@ impl Default for Moves {
 /// Says this account's marks moved.
 pub(crate) fn moved(state: &AppState, user: UserId) {
     // Nobody listening is nobody to tell.
-    let _ = state.mark_moves().0.send(user);
+    let _ = state.mark_moves().0.send((user, Move::Marks));
 }
 
 /// Told every time an account's marks move, for a page's live line.
-pub fn follow(state: &AppState) -> tokio::sync::broadcast::Receiver<UserId> {
+pub fn follow(state: &AppState) -> tokio::sync::broadcast::Receiver<(UserId, Move)> {
     state.mark_moves().0.subscribe()
 }
 
@@ -158,9 +169,13 @@ pub async fn record_position(
         return Ok(false);
     };
 
-    Ok(database
+    let recorded = database
         .record_playback_progress(user_id, work_id, kept, state_now, reported_at)
-        .await?)
+        .await?;
+    if recorded {
+        let _ = state.mark_moves().0.send((user_id, Move::Position));
+    }
+    Ok(recorded)
 }
 
 /// How long the work runs, from the longest copy of it that was analysed.
