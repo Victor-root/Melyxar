@@ -574,6 +574,11 @@
     <string name="tv_brightness">Brightness</string>
     <string name="tv_contrast">Contrast</string>
     <string name="music_card_channel">Now playing</string>
+    <string name="channel_recent">Recently added</string>
+    <string name="channel_media">My media</string>
+    <string name="channel_next_up">Next up</string>
+    <string name="channel_favourites">Favourites</string>
+    <string name="channel_later">Watch later</string>
     <string name="watch_next_channel">Home screen</string>
     <string name="watch_next_notice">Keeping the home screen up to date</string>
     <string name="car_shuffle_everything">Shuffle everything</string>

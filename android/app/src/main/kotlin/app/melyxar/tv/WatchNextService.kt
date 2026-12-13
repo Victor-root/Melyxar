@@ -28,6 +28,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /** How long a broken line waits before it is opened again. */
@@ -98,10 +99,7 @@ class WatchNextService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val account = signedIn()
         if (account == null) {
-            scope.launch {
-                WatchNext(applicationContext).clear()
-                stopSelf()
-            }
+            scope.launch { signedOut() }
             return START_NOT_STICKY
         }
         val (key, api) = account
@@ -118,7 +116,7 @@ class WatchNextService : Service() {
         launch {
             for (ask in asked) {
                 try {
-                    WatchNext(applicationContext).refresh(api)
+                    readAgain(api)
                 } catch (_: IOException) {
                     // Read again with the next word, or when the line is
                     // opened again.
@@ -149,10 +147,24 @@ class WatchNextService : Service() {
         }
     }
 
+    /** Reads what the account shows, and places it in every row. */
+    private suspend fun readAgain(api: Api) {
+        val home = api.home()
+        val libraries = api.libraries()
+        val pictures = SystemPictures(applicationContext)
+        WatchNext(applicationContext).refresh(api, home, pictures)
+        HomeChannels(applicationContext).refresh(api, home, libraries, pictures)
+        pictures.sweep()
+    }
+
     /** Nobody is signed in with this session any more: what was shown of the
      *  account goes, and so does the service. */
     private suspend fun signedOut() {
-        WatchNext(applicationContext).clear()
+        withContext(Dispatchers.IO) {
+            WatchNext(applicationContext).clear()
+            HomeChannels(applicationContext).clear()
+            SystemPictures(applicationContext).clear()
+        }
         stopSelf()
     }
 

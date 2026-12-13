@@ -590,6 +590,11 @@
     <string name="tv_brightness">Luminosité</string>
     <string name="tv_contrast">Contraste</string>
     <string name="music_card_channel">En cours de lecture</string>
+    <string name="channel_recent">Derniers ajouts</string>
+    <string name="channel_media">Mes médias</string>
+    <string name="channel_next_up">À suivre</string>
+    <string name="channel_favourites">Favoris</string>
+    <string name="channel_later">À voir plus tard</string>
     <string name="watch_next_channel">Écran d’accueil</string>
     <string name="watch_next_notice">Mise à jour de l’écran d’accueil</string>
     <string name="car_shuffle_everything">Tout en aléatoire</string>

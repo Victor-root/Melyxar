@@ -4,8 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
+import android.net.Uri
 import android.os.Build
-import androidx.core.net.toUri
 import androidx.tvprovider.media.tv.PreviewChannelHelper
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.TvContractCompat.WatchNextPrograms
@@ -15,15 +15,9 @@ import app.melyxar.server.Api
 import app.melyxar.server.Browse
 import app.melyxar.server.Card
 import app.melyxar.server.EpisodeMore
-import app.melyxar.server.fitting
+import app.melyxar.server.Home
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
-
-/** How wide the pictures handed to the system are, in pixels: a card of its
- *  row, with room to spare. */
-private const val PICTURE_ACROSS = 640
 
 /** How many works put aside for later the row offers at most. */
 private const val LATER_AT_MOST = 10
@@ -43,19 +37,13 @@ private data class Entry(val card: Card, val more: EpisodeMore?, val type: Int) 
  * The works the account has started, the episodes that come next and what it
  * put aside for later, in the system's own row, each opening its page. Every
  * launcher of the television reads that row, so this is the one place they
- * all hear of the account. Its pictures are kept here and handed over by
- * [WatchNextPictures], the system having no session to read the server's.
+ * all hear of the account. Its pictures come from [SystemPictures].
  */
 // The program's getters and setters are public, inherited from base classes
 // the library keeps to itself, which lint takes for the library's own use.
 @SuppressLint("RestrictedApi")
 class WatchNext(private val context: Context) {
-    private val pictures = File(context.filesDir, PICTURES)
     private val removed = WatchNextRemoved(context)
-
-    /** Whether a picture could not be fetched, the row then placed again
-     *  the next time even when nothing else changed. */
-    private var missed = false
 
     /** Puts what the server says in the system's row, in its order, and takes
      *  out what is no longer there. What the viewer took out of the row is
@@ -63,18 +51,18 @@ class WatchNext(private val context: Context) {
      *  the row, and nothing again for what it was last given whole: placing
      *  it reads and writes the system's store of programs, in another
      *  process, for every entry. */
-    suspend fun refresh(api: Api) {
+    suspend fun refresh(api: Api, home: Home, pictures: SystemPictures) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return
         }
-        val wanted = entries(api)
+        val wanted = entries(api, home)
         withContext(Dispatchers.IO) {
             if (wanted == lastPlaced) {
                 return@withContext
             }
             unlessRefused {
-                place(api, wanted)
-                lastPlaced = if (missed) null else wanted
+                place(api, wanted, pictures)
+                lastPlaced = if (pictures.missed) null else wanted
             }
         }
     }
@@ -89,26 +77,14 @@ class WatchNext(private val context: Context) {
             unlessRefused {
                 ours().forEach { context.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(it.id), null, null) }
             }
-            pictures.listFiles()?.forEach(File::delete)
             removed.keepOnly(emptySet())
             lastPlaced = null
         }
     }
 
-    /** Does [work] on the system's row, which some televisions do not keep
-     *  (Fire TV's) or do not let applications write in. */
-    private inline fun unlessRefused(work: () -> Unit) {
-        try {
-            work()
-        } catch (_: IllegalArgumentException) {
-        } catch (_: SecurityException) {
-        }
-    }
-
     /** What the row should hold. A series gives one episode at most: the one
      *  being carried on, else the one that comes next. */
-    private suspend fun entries(api: Api): List<Entry> {
-        val home = api.home()
+    private suspend fun entries(api: Api, home: Home): List<Entry> {
         val carrying = home.carryOn.map { Entry(it.card, it.more, WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE) }
         val inProgress = carrying.mapNotNull { it.more?.seriesTitle }.toSet()
         val next = home.upNext
@@ -121,11 +97,11 @@ class WatchNext(private val context: Context) {
         return carrying + next + later
     }
 
-    private suspend fun place(api: Api, entries: List<Entry>) {
+    private suspend fun place(api: Api, entries: List<Entry>, pictures: SystemPictures) {
         val helper = PreviewChannelHelper(context)
+        pictures.begin(ROW)
         val placed = ours().associateBy { it.internalProviderId }
         val now = System.currentTimeMillis()
-        val kept = HashSet<String>()
         entries.forEachIndexed { at, entry ->
             val id = entry.card.id
             val before = placed[id]
@@ -139,8 +115,7 @@ class WatchNext(private val context: Context) {
             if (before == null && removed.keeps(id, entry.stood)) {
                 return@forEachIndexed
             }
-            val picture = pictureOf(api, entry.card) ?: return@forEachIndexed
-            kept += picture.name
+            val picture = pictures.of(api, entry.card, ROW) ?: return@forEachIndexed
             removed.forget(id)
             // Moved up the row only when watched further, so opening
             // Melyxar does not put all of it before what was watched since.
@@ -155,7 +130,6 @@ class WatchNext(private val context: Context) {
             context.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(it.id), null, null)
         }
         removed.keepOnly(shown)
-        pictures.listFiles()?.filter { it.name !in kept }?.forEach(File::delete)
     }
 
     /** What this application has in the row now. */
@@ -170,25 +144,7 @@ class WatchNext(private val context: Context) {
         }
     }
 
-    /** The card's picture, kept under a name that changes with it, fetched
-     *  only when it is not kept already. */
-    private suspend fun pictureOf(api: Api, card: Card): File? {
-        val chosen = card.wide.ifEmpty { card.poster }.fitting(PICTURE_ACROSS) ?: return null
-        val file = File(pictures, "${card.id}-${Integer.toHexString(chosen.url.hashCode())}.jpg")
-        if (!file.exists()) {
-            try {
-                pictures.mkdirs()
-                file.writeBytes(api.file(chosen.url))
-            } catch (_: IOException) {
-                file.delete()
-                missed = true
-                return null
-            }
-        }
-        return file
-    }
-
-    private fun programOf(entry: Entry, picture: File, engaged: Long): WatchNextProgram {
+    private fun programOf(entry: Entry, picture: Uri, engaged: Long): WatchNextProgram {
         val card = entry.card
         val lying = card.wide.isNotEmpty()
         val opening = Intent(context, ConnectActivity::class.java).putExtra(TvActivity.OPENING, card.id)
@@ -226,7 +182,7 @@ class WatchNext(private val context: Context) {
                     }
                 }
             }
-            .setPosterArtUri("content://${context.packageName}$AUTHORITY_SUFFIX/${picture.name}".toUri())
+            .setPosterArtUri(picture)
             .setPosterArtAspectRatio(
                 if (lying) TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9 else TvContractCompat.PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER,
             )
@@ -242,6 +198,8 @@ class WatchNext(private val context: Context) {
         /** What a work put aside for later is when it is worth listing: a
          *  film or a series, which is opened on its page. */
         private val WORTH_LISTING = setOf("movie", "series")
+
+        private const val ROW = "watch_next"
 
         /** Where the pictures handed to the system are kept. */
         const val PICTURES = "watch-next"

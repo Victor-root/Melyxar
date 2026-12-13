@@ -49,6 +49,7 @@ import app.melyxar.theme.accentWorn
 import app.melyxar.theme.paletteOf
 import app.melyxar.theme.parseHex
 import app.melyxar.theme.wantsLight
+import app.melyxar.tv.TvActivity
 import app.melyxar.tv.look.LocalPictures
 import app.melyxar.tv.look.LocalServer
 import app.melyxar.tv.look.Lighter
@@ -471,10 +472,18 @@ fun Inside(
             )
         }
         // Its page over home, as if opened from Melyxar's own row.
-        LaunchedEffect(opening) {
+        LaunchedEffect(opening, libraries) {
             opening ?: return@LaunchedEffect
-            chrome.go(Place.Home)
-            chrome.go(Place.Opened(opening))
+            if (opening.startsWith(TvActivity.LIBRARY_OPENING)) {
+                // A library asked from the home screen's own row, opened once
+                // the libraries are read.
+                val library = libraries?.firstOrNull { it.id == opening.removePrefix(TvActivity.LIBRARY_OPENING) } ?: return@LaunchedEffect
+                chrome.go(Place.Home)
+                chrome.go(Place.Shelf(library))
+            } else {
+                chrome.go(Place.Home)
+                chrome.go(Place.Opened(opening))
+            }
             onOpened()
         }
         // Before the screens, so what a screen opens is closed by the key first.
