@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
 import androidx.tvprovider.media.tv.PreviewChannel
 import androidx.tvprovider.media.tv.PreviewChannelHelper
@@ -28,7 +27,6 @@ import app.melyxar.server.Refusal
 import app.melyxar.server.Slice
 import app.melyxar.server.albums
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.withContext
 
 /** How many favourites and works put aside a row offers at most. */
@@ -55,8 +53,9 @@ private data class Row(val key: String, val name: String, val tiles: List<Tile>)
  * The rows of the television's home screen the account would find in Emby or
  * Jellyfin: what was added lately, its libraries, what comes next, what it
  * marked and what it put aside. Each is a channel of the system, that every
- * launcher can show, the first one without being asked and the others once
- * the viewer agrees to them.
+ * launcher can show. The system leaves the choice of which are shown to the
+ * viewer, from the launcher's own settings: an application cannot switch a
+ * row on, and asking for each of them one by one costs a window apiece.
  *
  * The first channel an application makes is the one the system shows by
  * itself, and one deleted is never shown again by itself: they are kept for
@@ -67,7 +66,6 @@ private data class Row(val key: String, val name: String, val tiles: List<Tile>)
 @SuppressLint("RestrictedApi")
 class HomeChannels(private val context: Context) {
     private val removed = WatchNextRemoved(context, "home_channels")
-    private val asked = context.getSharedPreferences("home_channels_asked", Context.MODE_PRIVATE)
 
     /** Puts what the server says in the rows, and takes out what is no longer
      *  there. What the viewer took out of a row stays out of it. Nothing on a
@@ -85,7 +83,6 @@ class HomeChannels(private val context: Context) {
             unlessRefused {
                 place(api, rows, pictures)
                 lastPlaced = if (pictures.missed) null else rows
-                made.tryEmit(Unit)
             }
         }
     }
@@ -105,24 +102,6 @@ class HomeChannels(private val context: Context) {
             lastPlaced = null
         }
     }
-
-    /** The channels not shown yet that the viewer was never asked about, to be
-     *  asked about one at a time while the application is on the screen. */
-    fun toAskAbout(): List<Long> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return emptyList()
-        }
-        return try {
-            ours(PreviewChannelHelper(context))
-                .filter { !it.isBrowsable && !asked.getBoolean(it.id.toString(), false) }
-                .map { it.id }
-        } catch (_: SecurityException) {
-            emptyList()
-        }
-    }
-
-    /** Takes note that the viewer was asked about [channel]. */
-    fun wasAskedAbout(channel: Long) = asked.edit { putBoolean(channel.toString(), true) }
 
     /** What the account has to show, row by row, in the order they are made:
      *  the first is the one the system shows by itself. */
@@ -310,10 +289,6 @@ class HomeChannels(private val context: Context) {
 
         /** The colour behind the logo, the application's own dark. */
         private const val GROUND = 0xFF0C0D10.toInt()
-
-        /** Said each time the rows were placed, which is when a channel the
-         *  viewer was never asked about may have been made. */
-        val made = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
         /** The rows last placed whole while the application runs. */
         @Volatile

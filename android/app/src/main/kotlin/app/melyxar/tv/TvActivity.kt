@@ -1,13 +1,11 @@
 package app.melyxar.tv
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -16,10 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.content.res.ResourcesCompat
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.tvprovider.media.tv.TvContractCompat
 import app.melyxar.R
 import app.melyxar.player.warmDecoders
 import app.melyxar.server.KnownServers
@@ -33,7 +28,6 @@ import app.melyxar.tv.look.TvScale
 import app.melyxar.tv.probe.Probe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The application on a television: every screen of it drawn here, natively,
@@ -42,15 +36,6 @@ import kotlinx.coroutines.withContext
 class TvActivity : ComponentActivity() {
     /** The work to open, asked from the system's Continue watching row. */
     private var opening by mutableStateOf<String?>(null)
-
-    /** Whether the system is being asked to show one of the rows of the home
-     *  screen, which it does one at a time. */
-    private var asking = false
-
-    private val answer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        asking = false
-        askAboutTheNextRow()
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The whole window to draw in, so the screens hear of the keyboard
@@ -72,41 +57,11 @@ class TvActivity : ComponentActivity() {
         val servers = KnownServers(this)
         val sessions = Sessions(this)
         opening = intent.getStringExtra(OPENING)
-        // The rows of the home screen other than the first are shown only
-        // once the viewer agrees, which the system asks about while the
-        // application is on the screen, as each is made.
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                askAboutTheNextRow()
-                HomeChannels.made.collect { askAboutTheNextRow() }
-            }
-        }
         setContent {
             TvScale {
                 Box(Modifier.fillMaxSize()) {
                     TvApp(servers, sessions, opening, onOpened = { opening = null }, onLeave = ::finish)
                     FrameRateMeter(Modifier.align(Alignment.TopEnd))
-                }
-            }
-        }
-    }
-
-    private fun askAboutTheNextRow() {
-        if (asking) {
-            return
-        }
-        lifecycleScope.launch(Dispatchers.IO) {
-            val rows = HomeChannels(this@TvActivity)
-            val row = rows.toAskAbout().firstOrNull() ?: return@launch
-            rows.wasAskedAbout(row)
-            withContext(Dispatchers.Main) {
-                asking = true
-                try {
-                    answer.launch(
-                        Intent(TvContractCompat.ACTION_REQUEST_CHANNEL_BROWSABLE).putExtra(TvContractCompat.EXTRA_CHANNEL_ID, row),
-                    )
-                } catch (_: ActivityNotFoundException) {
-                    asking = false
                 }
             }
         }
