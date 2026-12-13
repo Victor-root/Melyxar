@@ -943,6 +943,7 @@ mod tests {
             "/api/v1/setup/first-steps/done",
             "/api/v1/works",
             "/api/v1/home",
+            "/api/v1/home/new-episodes",
             "/api/v1/libraries",
             "/api/v1/images/works/w/poster.webp",
             "/api/v1/system/journal",

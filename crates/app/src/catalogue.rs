@@ -193,6 +193,10 @@ const CARRY_ON: i64 = 20;
 /// screen showing twenty of one and five of the other looks broken.
 const UP_NEXT: i64 = 20;
 
+/// How many episodes the row of the newest ones holds, the same size as the
+/// others of its shape.
+const NEW_EPISODES: i64 = 20;
+
 /// How many works the page opens on, which the maintainer set.
 const IN_THE_HERO: i64 = 5;
 
@@ -352,6 +356,17 @@ pub async fn set_pinned(
             Ok(Vec::new())
         }
     }
+}
+
+/// The episodes that arrived lately, one for each series, for what is shown
+/// beside the home page: a row of its own, which the page does not draw.
+pub async fn new_episodes(state: &AppState, who: &User) -> Result<Vec<UpNext>> {
+    let within = crate::reach::browsing(state, who).await?;
+    let held = crate::held_back::now(state).await?;
+    Ok(state
+        .database()
+        .new_episodes(who.id, within.as_deref(), &held, NEW_EPISODES)
+        .await?)
 }
 
 /// What a home page opens on.

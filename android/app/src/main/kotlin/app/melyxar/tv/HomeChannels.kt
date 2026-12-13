@@ -23,6 +23,7 @@ import app.melyxar.server.Card
 import app.melyxar.server.EpisodeMore
 import app.melyxar.server.Home
 import app.melyxar.server.Library
+import app.melyxar.server.Refusal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.withContext
@@ -128,6 +129,13 @@ class HomeChannels(private val context: Context) {
         )
         val favourites = api.works(Browse(favourites = true), null, LISTED_AT_MOST).cards
         val later = api.works(Browse(watchLater = true), null, LISTED_AT_MOST).cards
+        // A server older than the row has none to give.
+        val arrived = try {
+            api.newEpisodes()
+        } catch (refused: Refusal) {
+            if (refused.status != 404) throw refused
+            emptyList()
+        }
         val media = libraries.filter { !it.hidden }.mapNotNull { library ->
             val shelf = home.shelves.firstOrNull { it.library == library.id }
             (shelf?.fan?.firstOrNull() ?: shelf?.cards?.firstOrNull())?.let {
@@ -137,6 +145,7 @@ class HomeChannels(private val context: Context) {
         return listOf(
             Row(RECENT, R.string.channel_recent, home.recentlyAdded.filter { it.kind in WORTH_LISTING }.map { tileOf(it) }),
             Row(MEDIA, R.string.channel_media, media),
+            Row(NEW_EPISODES, R.string.channel_new_episodes, arrived.map { tileOf(it.card, it.more) }),
             Row(NEXT_UP, R.string.channel_next_up, home.upNext.map { tileOf(it.card, it.more) }),
             Row(FAVOURITES, R.string.channel_favourites, favourites.filter { it.kind in WORTH_LISTING }.map { tileOf(it) }),
             Row(LATER, R.string.channel_later, later.filter { it.kind in WORTH_LISTING }.map { tileOf(it) }),
@@ -246,10 +255,11 @@ class HomeChannels(private val context: Context) {
         private const val ROW = "channels"
         private const val RECENT = "recent"
         private const val MEDIA = "media"
+        private const val NEW_EPISODES = "new_episodes"
         private const val NEXT_UP = "next_up"
         private const val FAVOURITES = "favourites"
         private const val LATER = "later"
-        private val KEYS = setOf(RECENT, MEDIA, NEXT_UP, FAVOURITES, LATER)
+        private val KEYS = setOf(RECENT, MEDIA, NEW_EPISODES, NEXT_UP, FAVOURITES, LATER)
 
         /** What a work is when it is worth listing: a film or a series, which
          *  is opened on its page. */

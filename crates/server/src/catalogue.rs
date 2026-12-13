@@ -55,6 +55,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/works/{id}/photo", axum::routing::get(photo))
         .route("/api/v1/people/{id}", axum::routing::get(person))
         .route("/api/v1/home", axum::routing::get(home))
+        .route("/api/v1/home/new-episodes", axum::routing::get(new_episodes))
 }
 
 /// Hands over a trailer sitting next to the film.
@@ -681,6 +682,24 @@ struct CarryOnView {
     series_title: Option<String>,
     season_number: Option<i32>,
     episode_number: Option<i32>,
+}
+
+/// The episodes that arrived lately, one for each series, for the rows the
+/// television publishes beside its home page.
+async fn new_episodes(State(state): State<AppState>, Viewer(who): Viewer) -> Result<Json<Vec<UpNextView>>> {
+    let arrived = melyxar_app::catalogue::new_episodes(&state, &who).await?;
+    Ok(Json(
+        arrived
+            .iter()
+            .map(|entry| UpNextView {
+                card: card_view(&entry.card),
+                series: entry.series_id.to_string(),
+                series_title: entry.series_title.clone(),
+                season_number: entry.season_number,
+                episode_number: entry.episode_number,
+            })
+            .collect(),
+    ))
 }
 
 async fn home(

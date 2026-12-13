@@ -90,6 +90,10 @@ pub struct WorkToCarryOn {
 /// bounded by a small number, which is the whole point of bounding it first.
 const SERIES_LOOKED_AT: i64 = 3;
 
+/// How many episodes are read for each place of the row of the newest ones,
+/// so that series whose episodes all arrived together leave room for others.
+const EPISODES_LOOKED_AT: i64 = 10;
+
 /// How far back the row that says what is next looks.
 ///
 /// A thousand things played, which on any real account is months of evenings.
@@ -441,6 +445,100 @@ impl Database {
             entry.card = card;
         }
         Ok(waiting)
+    }
+
+    /// The episodes that arrived lately, newest first, one for each series.
+    ///
+    /// What a viewer has already watched is left out: a new episode is one to
+    /// come to, and the one they have seen is not news to them. Episodes with
+    /// no file behind them are skipped, because this ends in a button that has
+    /// to play something.
+    ///
+    /// One series is not allowed to fill the row, which a whole season put in
+    /// the library at once would otherwise do: the newest few hundred episodes
+    /// are read and each series keeps its newest.
+    pub async fn new_episodes(
+        &self,
+        user_id: UserId,
+        within: Option<&[LibraryId]>,
+        held: &HeldBack,
+        limit: i64,
+    ) -> Result<Vec<UpNext>> {
+        // An account granted nothing has nothing arriving for it.
+        if within.is_some_and(<[LibraryId]>::is_empty) {
+            return Ok(Vec::new());
+        }
+        let granted = within.unwrap_or_default();
+        // Every place is numbered, the libraries on from three, for the reason
+        // the row of what comes next gives.
+        let inside = match granted.is_empty() {
+            true => String::new(),
+            false => format!(
+                " AND w.library_id IN ({})",
+                (3..=granted.len() + 2)
+                    .map(|place| format!("?{place}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        };
+        let shown = held.copy_shown_at("m", &format!("?{}", granted.len() + 3));
+
+        let mut query = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {WHAT_A_CARD_IS},
+                    s.parent_id AS series_id,
+                    series.title AS series_title,
+                    s.ordinal AS season_number,
+                    w.ordinal AS episode_number
+               FROM works w
+               JOIN works s ON s.id = w.parent_id
+               JOIN works series ON series.id = s.parent_id
+              WHERE w.kind = 'episode'{inside}
+                AND NOT EXISTS (SELECT 1 FROM playback_progress p
+                                 WHERE p.work_id = w.id AND p.user_id = ?1
+                                   AND p.state = 'watched')
+                AND EXISTS (SELECT 1 FROM media_sources m
+                             WHERE m.work_id = w.id AND m.missing_since IS NULL{shown})
+              ORDER BY w.added_at DESC
+              LIMIT ?2"
+        )))
+        .bind(user_id.to_db_string())
+        .bind(limit * EPISODES_LOOKED_AT);
+        for library in granted {
+            query = query.bind(library.to_db_string());
+        }
+        if let Some(held) = held.bound() {
+            query = query.bind(held);
+        }
+        let rows = query.fetch_all(self.reader()).await?;
+
+        let mut arrived = Vec::new();
+        let mut series_seen = std::collections::HashSet::new();
+        for row in &rows {
+            let series_id = parse_id(&row.try_get::<String, _>("series_id")?)?;
+            if !series_seen.insert(series_id) {
+                continue;
+            }
+            arrived.push(UpNext {
+                card: crate::browse::card_from_row(row)?,
+                series_id,
+                series_title: row.try_get("series_title")?,
+                season_number: row.try_get("season_number")?,
+                episode_number: row.try_get("episode_number")?,
+            });
+            if arrived.len() as i64 == limit {
+                break;
+            }
+        }
+
+        let mut cards: Vec<crate::browse::WorkCard> =
+            arrived.iter().map(|entry| entry.card.clone()).collect();
+        self.attach_posters(&mut cards).await?;
+        self.attach_wide_pictures(&mut cards).await?;
+        self.attach_viewer_state(user_id, &mut cards, held).await?;
+        for (entry, card) in arrived.iter_mut().zip(cards) {
+            entry.card = card;
+        }
+        Ok(arrived)
     }
 
     /// Records where a viewer got to, unless a fresher report is already here.
@@ -890,6 +988,45 @@ mod tests {
         assert_eq!(waiting[0].series_title, "Amber Field");
         assert_eq!(waiting[0].season_number, Some(1));
         assert_eq!(waiting[0].episode_number, Some(2));
+    }
+
+    #[tokio::test]
+    async fn a_series_with_new_episodes_offers_one_of_them_not_yet_watched() {
+        let (database, user_id, series, _, episodes) = one_series().await;
+        let library = database
+            .work(series)
+            .await
+            .expect("series read")
+            .expect("series present")
+            .library_id;
+        let (with_a_file, without) = episodes.split_at(2);
+        for episode in with_a_file {
+            a_file_behind(&database, *episode, library).await;
+        }
+
+        let arrived = database.new_episodes(user_id, None, &Default::default(), 10).await.expect("read");
+        assert_eq!(arrived.len(), 1, "one for the series, however many arrived");
+        assert_eq!(arrived[0].series_id, series);
+        assert_eq!(arrived[0].series_title, "Amber Field");
+        assert!(with_a_file.contains(&arrived[0].card.id), "one with a file behind it");
+        assert!(!without.contains(&arrived[0].card.id));
+
+        assert!(
+            database
+                .new_episodes(user_id, Some(&[]), &Default::default(), 10)
+                .await
+                .expect("read")
+                .is_empty(),
+            "nothing for an account granted nothing"
+        );
+
+        for episode in with_a_file {
+            database.mark_watched(user_id, *episode, true).await.expect("marked");
+        }
+        assert!(
+            database.new_episodes(user_id, None, &Default::default(), 10).await.expect("read").is_empty(),
+            "what was watched is not news"
+        );
     }
 
     #[tokio::test]

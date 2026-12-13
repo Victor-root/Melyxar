@@ -251,6 +251,10 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
 
     suspend fun home(): Home = get("/api/v1/home", Home.serializer())
 
+    /** The episodes that arrived lately, one for each series. */
+    suspend fun newEpisodes(): List<WithCard<EpisodeMore>> =
+        get("/api/v1/home/new-episodes", ListSerializer(WithCardSerializer(EpisodeMore.serializer())))
+
     /** The libraries this account browses: the ones it hid are left out, as
      *  everything this application shows is browsing. */
     suspend fun libraries(): List<Library> =
