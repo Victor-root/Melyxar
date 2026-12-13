@@ -474,16 +474,17 @@ fun Inside(
         // Its page over home, as if opened from Melyxar's own row.
         LaunchedEffect(opening, libraries) {
             opening ?: return@LaunchedEffect
-            if (opening.startsWith(TvActivity.LIBRARY_OPENING)) {
-                // A library asked from the home screen's own row, opened once
-                // the libraries are read.
-                val library = libraries?.firstOrNull { it.id == opening.removePrefix(TvActivity.LIBRARY_OPENING) } ?: return@LaunchedEffect
-                chrome.go(Place.Home)
-                chrome.go(Place.Shelf(library))
-            } else {
-                chrome.go(Place.Home)
-                chrome.go(Place.Opened(opening))
+            // A work, a library or an album asked from the home screen's own
+            // rows; a library is opened once the libraries are read.
+            val place = when {
+                opening.startsWith(TvActivity.LIBRARY_OPENING) ->
+                    libraries?.firstOrNull { it.id == opening.removePrefix(TvActivity.LIBRARY_OPENING) }?.let { Place.Shelf(it) }
+                        ?: return@LaunchedEffect
+                opening.startsWith(TvActivity.ALBUM_OPENING) -> Place.Album(opening.removePrefix(TvActivity.ALBUM_OPENING))
+                else -> Place.Opened(opening)
             }
+            chrome.go(Place.Home)
+            chrome.go(place)
             onOpened()
         }
         // Before the screens, so what a screen opens is closed by the key first.

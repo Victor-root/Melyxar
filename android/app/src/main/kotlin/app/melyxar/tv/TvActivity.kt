@@ -132,5 +132,8 @@ class TvActivity : ComponentActivity() {
         /** What precedes a library's identifier in what is asked to open,
          *  where a work's identifier stands alone. */
         const val LIBRARY_OPENING = "library:"
+
+        /** The same for an album of music. */
+        const val ALBUM_OPENING = "album:"
     }
 }

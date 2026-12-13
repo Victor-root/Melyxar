@@ -17,6 +17,7 @@ import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.TvContractCompat.PreviewPrograms
 import app.melyxar.R
 import app.melyxar.connect.ConnectActivity
+import app.melyxar.server.Album
 import app.melyxar.server.Api
 import app.melyxar.server.Browse
 import app.melyxar.server.Card
@@ -24,6 +25,8 @@ import app.melyxar.server.EpisodeMore
 import app.melyxar.server.Home
 import app.melyxar.server.Library
 import app.melyxar.server.Refusal
+import app.melyxar.server.Slice
+import app.melyxar.server.albums
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.withContext
@@ -35,11 +38,18 @@ private const val LISTED_AT_MOST = 20
  *  under a round mask, and wants it opaque. */
 private const val LOGO_PIXELS = 160
 
-/** One tile of a row: a work, an episode, or a library of the account. */
-private data class Tile(val card: Card, val more: EpisodeMore?, val opens: String, val type: Int)
+/** One tile of a row: a work, an episode, an album or a library of the
+ *  account, drawn in the shape its picture has. */
+private data class Tile(
+    val card: Card,
+    val more: EpisodeMore?,
+    val opens: String,
+    val type: Int,
+    val aspect: Int = PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER,
+)
 
-/** One row of the home screen, under the name it keeps for good. */
-private data class Row(val key: String, val name: Int, val tiles: List<Tile>)
+/** One row of the home screen, under the key it keeps for good. */
+private data class Row(val key: String, val name: String, val tiles: List<Tile>)
 
 /**
  * The rows of the television's home screen the account would find in Emby or
@@ -124,8 +134,10 @@ class HomeChannels(private val context: Context) {
             when {
                 card.kind == "episode" && more?.seriesTitle != null -> PreviewPrograms.TYPE_TV_EPISODE
                 card.kind == "series" -> PreviewPrograms.TYPE_TV_SERIES
+                card.kind == "folder" -> PreviewPrograms.TYPE_CHANNEL
                 else -> PreviewPrograms.TYPE_MOVIE
             },
+            if (card.wide.isNotEmpty()) PreviewPrograms.ASPECT_RATIO_16_9 else PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER,
         )
         val favourites = api.works(Browse(favourites = true), null, LISTED_AT_MOST).cards
         val later = api.works(Browse(watchLater = true), null, LISTED_AT_MOST).cards
@@ -142,15 +154,32 @@ class HomeChannels(private val context: Context) {
                 Tile(it.copy(title = library.name), null, "${TvActivity.LIBRARY_OPENING}${library.id}", PreviewPrograms.TYPE_CHANNEL)
             }
         }
+        val newestOfEach = libraries.filter { !it.hidden }.map { library ->
+            val tiles = when (library.kind) {
+                "music" -> api.albums(library.id, "added", false, Slice(0, LISTED_AT_MOST)).items.map(::tileOfAlbum)
+                else -> home.shelves.firstOrNull { it.library == library.id }?.cards.orEmpty().map { tileOf(it) }
+            }
+            Row("$SHELF${library.id}", context.getString(R.string.channel_recent_in, library.name), tiles)
+        }
+        fun row(key: String, name: Int, tiles: List<Tile>) = Row(key, context.getString(name), tiles)
         return listOf(
-            Row(RECENT, R.string.channel_recent, home.recentlyAdded.filter { it.kind in WORTH_LISTING }.map { tileOf(it) }),
-            Row(MEDIA, R.string.channel_media, media),
-            Row(NEW_EPISODES, R.string.channel_new_episodes, arrived.map { tileOf(it.card, it.more) }),
-            Row(NEXT_UP, R.string.channel_next_up, home.upNext.map { tileOf(it.card, it.more) }),
-            Row(FAVOURITES, R.string.channel_favourites, favourites.filter { it.kind in WORTH_LISTING }.map { tileOf(it) }),
-            Row(LATER, R.string.channel_later, later.filter { it.kind in WORTH_LISTING }.map { tileOf(it) }),
-        )
+            row(RECENT, R.string.channel_recent, home.recentlyAdded.filter { it.kind in WORTH_LISTING }.map { tileOf(it) }),
+            row(MEDIA, R.string.channel_media, media),
+            row(NEW_EPISODES, R.string.channel_new_episodes, arrived.map { tileOf(it.card, it.more) }),
+            row(NEXT_UP, R.string.channel_next_up, home.upNext.map { tileOf(it.card, it.more) }),
+            row(FAVOURITES, R.string.channel_favourites, favourites.filter { it.kind in WORTH_LISTING }.map { tileOf(it) }),
+            row(LATER, R.string.channel_later, later.filter { it.kind in WORTH_LISTING }.map { tileOf(it) }),
+        ) + newestOfEach
     }
+
+    /** An album as a tile: its cover, square, opening its page. */
+    private fun tileOfAlbum(album: Album) = Tile(
+        Card(id = album.id, title = album.title, kind = "album", poster = album.cover),
+        null,
+        "${TvActivity.ALBUM_OPENING}${album.id}",
+        PreviewPrograms.TYPE_ALBUM,
+        PreviewPrograms.ASPECT_RATIO_1_1,
+    )
 
     private suspend fun place(api: Api, rows: List<Row>, pictures: SystemPictures) {
         pictures.begin(ROW)
@@ -158,7 +187,11 @@ class HomeChannels(private val context: Context) {
         val channels = ours(helper).associateBy { it.internalProviderId }
         val shown = HashSet<String>()
         rows.forEach { row ->
-            val channel = channels[row.key]?.id
+            val existing = channels[row.key]
+            if (existing != null && existing.displayName != row.name) {
+                helper.updatePreviewChannel(existing.id, PreviewChannel.Builder(existing).setDisplayName(row.name).build())
+            }
+            val channel = existing?.id
                 ?: if (row.key == RECENT || row.tiles.isNotEmpty()) publish(helper, row) else return@forEach
             val placed = programsOf(channel).associateBy { it.internalProviderId }
             row.tiles.forEachIndexed { at, tile ->
@@ -185,13 +218,19 @@ class HomeChannels(private val context: Context) {
             val wanted = row.tiles.map { it.opens }.toSet()
             placed.values.filter { it.internalProviderId !in wanted }.forEach { helper.deletePreviewProgram(it.id) }
         }
+        // A channel with no row any more, a library taken out of sight, is
+        // emptied and kept.
+        val current = rows.map { it.key }.toSet()
+        channels.values.filter { it.internalProviderId !in current }.forEach { channel ->
+            programsOf(channel.id).forEach { helper.deletePreviewProgram(it.id) }
+        }
         removed.keepOnly(shown)
     }
 
     /** Makes the channel of [row]: the system's default one for the first. */
     private fun publish(helper: PreviewChannelHelper, row: Row): Long {
         val channel = PreviewChannel.Builder()
-            .setDisplayName(context.getString(row.name))
+            .setDisplayName(row.name)
             .setInternalProviderId(row.key)
             .setAppLinkIntent(Intent(context, ConnectActivity::class.java))
             .setLogo(logo())
@@ -234,16 +273,14 @@ class HomeChannels(private val context: Context) {
                 }
             }
             .setPosterArtUri(picture)
-            .setPosterArtAspectRatio(
-                if (card.wide.isNotEmpty()) PreviewPrograms.ASPECT_RATIO_16_9 else PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER,
-            )
+            .setPosterArtAspectRatio(tile.aspect)
             .setIntent(opening)
             .build()
     }
 
     /** The channels this application made, whatever else the system holds. */
     private fun ours(helper: PreviewChannelHelper): List<PreviewChannel> =
-        helper.allChannels.filter { it.internalProviderId in KEYS }
+        helper.allChannels.filter { it.internalProviderId?.let { key -> key in KEYS || key.startsWith(SHELF) } == true }
 
     private fun programsOf(channel: Long): List<PreviewProgram> =
         context.contentResolver
@@ -259,6 +296,9 @@ class HomeChannels(private val context: Context) {
         private const val NEXT_UP = "next_up"
         private const val FAVOURITES = "favourites"
         private const val LATER = "later"
+        /** What precedes a library's identifier in the key of its row of the
+         *  newest. */
+        private const val SHELF = "shelf:"
         private val KEYS = setOf(RECENT, MEDIA, NEW_EPISODES, NEXT_UP, FAVOURITES, LATER)
 
         /** What a work is when it is worth listing: a film or a series, which

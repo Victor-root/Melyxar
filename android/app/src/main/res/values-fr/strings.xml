@@ -591,6 +591,7 @@
     <string name="tv_contrast">Contraste</string>
     <string name="music_card_channel">En cours de lecture</string>
     <string name="channel_recent">Derniers ajouts</string>
+    <string name="channel_recent_in">Derniers ajouts : %1$s</string>
     <string name="channel_media">Mes médias</string>
     <string name="channel_new_episodes">Nouveaux épisodes</string>
     <string name="channel_next_up">À suivre</string>

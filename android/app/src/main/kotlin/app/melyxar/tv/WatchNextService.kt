@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** How long a broken line waits before it is opened again. */
 private const val AGAIN_AFTER_MS = 5_000L
@@ -69,6 +70,11 @@ class WatchNextService : Service() {
      *  stands for all those before it. */
     private val asked = Channel<Unit>(Channel.CONFLATED)
 
+    /** Whether more than where somebody stands in a film moved since the last
+     *  reading: the rows of the home screen are placed again only then, a
+     *  position being said every few seconds. */
+    private val moreMoved = AtomicBoolean(true)
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -103,6 +109,7 @@ class WatchNextService : Service() {
             return START_NOT_STICKY
         }
         val (key, api) = account
+        moreMoved.set(true)
         asked.trySend(Unit)
         if (key != following) {
             following = key
@@ -115,12 +122,15 @@ class WatchNextService : Service() {
     private suspend fun keepUpTo(api: Api) = coroutineScope {
         launch {
             for (ask in asked) {
+                val everything = moreMoved.getAndSet(false)
                 try {
-                    readAgain(api)
+                    readAgain(api, everything)
                 } catch (_: IOException) {
                     // Read again with the next word, or when the line is
                     // opened again.
+                    moreMoved.compareAndSet(false, everything)
                 } catch (refused: Refusal) {
+                    moreMoved.compareAndSet(false, everything)
                     if (refused.signedOut) {
                         signedOut()
                     }
@@ -132,6 +142,9 @@ class WatchNextService : Service() {
             try {
                 api.live(listeningOnly = true).collect { word ->
                     if (word.name in WORDS) {
+                        if (word.name != "position") {
+                            moreMoved.set(true)
+                        }
                         asked.trySend(Unit)
                     }
                 }
@@ -147,13 +160,15 @@ class WatchNextService : Service() {
         }
     }
 
-    /** Reads what the account shows, and places it in every row. */
-    private suspend fun readAgain(api: Api) {
+    /** Reads what the account shows and places it in the Continue row, and
+     *  in the rows of the home screen too when [everything] moved. */
+    private suspend fun readAgain(api: Api, everything: Boolean) {
         val home = api.home()
-        val libraries = api.libraries()
         val pictures = SystemPictures(applicationContext)
         WatchNext(applicationContext).refresh(api, home, pictures)
-        HomeChannels(applicationContext).refresh(api, home, libraries, pictures)
+        if (everything) {
+            HomeChannels(applicationContext).refresh(api, home, api.libraries(), pictures)
+        }
         pictures.sweep()
     }
 

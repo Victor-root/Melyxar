@@ -575,6 +575,7 @@
     <string name="tv_contrast">Contrast</string>
     <string name="music_card_channel">Now playing</string>
     <string name="channel_recent">Recently added</string>
+    <string name="channel_recent_in">Recently added in %1$s</string>
     <string name="channel_media">My media</string>
     <string name="channel_new_episodes">New episodes</string>
     <string name="channel_next_up">Next up</string>
