@@ -481,10 +481,17 @@ fun Inside(
                     libraries?.firstOrNull { it.id == opening.removePrefix(TvActivity.LIBRARY_OPENING) }?.let { Place.Shelf(it) }
                         ?: return@LaunchedEffect
                 opening.startsWith(TvActivity.ALBUM_OPENING) -> Place.Album(opening.removePrefix(TvActivity.ALBUM_OPENING))
+                opening.startsWith(TvActivity.PLAY_OPENING) -> Place.Opened(opening.removePrefix(TvActivity.PLAY_OPENING).substringBefore('|'))
                 else -> Place.Opened(opening)
             }
             chrome.go(Place.Home)
             chrome.go(place)
+            if (opening.startsWith(TvActivity.PLAY_OPENING)) {
+                // The page of the work stays under the film, as when it is
+                // played from there.
+                val (work, source) = opening.removePrefix(TvActivity.PLAY_OPENING).split('|', limit = 2)
+                chrome.play(Play(work, source, null))
+            }
             onOpened()
         }
         // Before the screens, so what a screen opens is closed by the key first.

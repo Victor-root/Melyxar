@@ -133,6 +133,11 @@ class TvActivity : ComponentActivity() {
          *  where a work's identifier stands alone. */
         const val LIBRARY_OPENING = "library:"
 
+        /** What precedes a work's identifier and its file, written between a
+         *  bar, in what is asked to play at once, where the page of a work
+         *  would be opened. */
+        const val PLAY_OPENING = "play:"
+
         /** The same for an album of music. */
         const val ALBUM_OPENING = "album:"
     }

@@ -147,7 +147,11 @@ class WatchNext(private val context: Context) {
     private fun programOf(entry: Entry, picture: Uri, engaged: Long): WatchNextProgram {
         val card = entry.card
         val lying = card.wide.isNotEmpty()
-        val opening = Intent(context, ConnectActivity::class.java).putExtra(TvActivity.OPENING, card.id)
+        // What is carried on or comes next is played at once, where it left
+        // off, rather than shown on its page; what is put aside is shown.
+        val plays = entry.type != WatchNextPrograms.WATCH_NEXT_TYPE_WATCHLIST && card.source != null
+        val opening = Intent(context, ConnectActivity::class.java)
+            .putExtra(TvActivity.OPENING, if (plays) "${TvActivity.PLAY_OPENING}${card.id}|${card.source}" else card.id)
         return WatchNextProgram.Builder()
             .setInternalProviderId(card.id)
             .setContentId(card.id)
