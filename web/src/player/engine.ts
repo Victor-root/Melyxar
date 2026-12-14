@@ -219,7 +219,7 @@ export interface Playback {
   setQuality: (key: string) => void;
   setCodec: (key: string) => void;
   setWideGamut: (choice: WideGamutChoice | null) => void;
-  setWideGamutBrightness: (step: WideGamutBrightness | null) => void;
+  setWideGamutBrightness: (step: WideGamutBrightness) => void;
   setSpeed: (value: number) => void;
   /** A hand landing on the bar, and coming off it, saying what it did. */
   viewerMoving: () => void;

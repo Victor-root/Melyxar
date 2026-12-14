@@ -1197,6 +1197,19 @@ melyxar-picture.player-video {
   font-size: 13px;
 }
 
+/* The head of a second group of choices in the same panel, ruled off from
+   the first, in the words the player's other groups are headed with. */
+.player-menu-group {
+  margin: 10px 10px 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
 .player-menu-nudge {
   display: flex;
   align-items: center;

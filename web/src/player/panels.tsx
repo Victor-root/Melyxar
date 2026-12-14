@@ -9,7 +9,7 @@
 
 import { BottomSheet } from "../components/bottom-sheet";
 import { PHONE_SIDEWAYS, PHONE_UPRIGHT, useMediaQuery } from "../media-query";
-import type { WideGamutBrightness, WideGamutChoice } from "../api";
+import type { WideGamutChoice } from "../api";
 import { BACKGROUNDS, COLOURS, DEFAULT_APPEARANCE, EDGES, HEIGHTS, SIZES } from "./appearance";
 import { AUTOMATIC, CODECS, codecName } from "./codec";
 import type { SheetName } from "./drawer";
@@ -44,7 +44,6 @@ export type Panel =
   | "settings.quality"
   | "settings.codec"
   | "settings.wide_gamut"
-  | "settings.wide_gamut_brightness"
   | "settings.brightness"
   | "settings.contrast"
   | "settings.shape"
@@ -495,21 +494,14 @@ function sheetFor(
             {plan.wide_gamut && (
               <Line
                 label={t("player.wide_gamut")}
-                value={t(plan.wide_gamut.converted ? "player.wide_gamut.converted" : "player.wide_gamut.kept")}
-                changed={playback.wideGamut !== null}
+                value={
+                  plan.wide_gamut.converted
+                    ? `${t("player.wide_gamut.converted")} · ${t(`wide_gamut_brightness.${plan.wide_gamut.brightness}`)}`
+                    : t("player.wide_gamut.kept")
+                }
+                changed={playback.wideGamut !== null || playback.wideGamutBrightness !== null}
                 into
                 onPick={() => onPanel("settings.wide_gamut")}
-              />
-            )}
-            {/* Only while the server converts it: kept as it is, the film is
-                as bright as the screen makes it. */}
-            {plan.wide_gamut?.converted && (
-              <Line
-                label={t("player.wide_gamut_brightness")}
-                value={t(`wide_gamut_brightness.${plan.wide_gamut.brightness}`)}
-                changed={playback.wideGamutBrightness !== null}
-                into
-                onPick={() => onPanel("settings.wide_gamut_brightness")}
               />
             )}
             {/* Only while the picture is shown in standard range: a film
@@ -671,45 +663,42 @@ function sheetFor(
       return {
         title: t("player.wide_gamut"),
         from: "settings",
-        lines:
-          handling && !handling.follows_choice ? (
-            /* Nothing to offer: whatever is picked, the film comes out the
-               same, and a choice that changes nothing is worse than none. */
-            <p className="player-menu-why">
-              {t(handling.converted ? "player.wide_gamut.imposed_converted" : "player.wide_gamut.imposed_kept")}
-            </p>
-          ) : (
-            <>
-              <p className="player-menu-why">{t("player.wide_gamut.why")}</p>
-              {WIDE_GAMUT_HERE.map(([choice, wording]) => (
-                <Line
-                  key={wording}
-                  label={t(wording)}
-                  chosen={playback.wideGamut === choice}
-                  onPick={() => playback.setWideGamut(choice)}
-                />
-              ))}
-            </>
-          ),
-      };
-    }
-
-    case "settings.wide_gamut_brightness": {
-      const steps: (WideGamutBrightness | null)[] = [null, ...(plan.wide_gamut?.brightness_choices ?? [])];
-      return {
-        title: t("player.wide_gamut_brightness"),
-        from: "settings",
         lines: (
           <>
-            <p className="player-menu-why">{t("player.wide_gamut_brightness.why")}</p>
-            {steps.map((step) => (
-              <Line
-                key={step ?? "account"}
-                label={t(step === null ? "player.wide_gamut.account" : `wide_gamut_brightness.${step}`)}
-                chosen={playback.wideGamutBrightness === step}
-                onPick={() => playback.setWideGamutBrightness(step)}
-              />
-            ))}
+            {handling && !handling.follows_choice ? (
+              /* Nothing to offer: whatever is picked, the film comes out the
+                 same, and a choice that changes nothing is worse than none. */
+              <p className="player-menu-why">
+                {t(handling.converted ? "player.wide_gamut.imposed_converted" : "player.wide_gamut.imposed_kept")}
+              </p>
+            ) : (
+              <>
+                <p className="player-menu-why">{t("player.wide_gamut.why")}</p>
+                {WIDE_GAMUT_HERE.map(([choice, wording]) => (
+                  <Line
+                    key={wording}
+                    label={t(wording)}
+                    chosen={playback.wideGamut === choice}
+                    onPick={() => playback.setWideGamut(choice)}
+                  />
+                ))}
+              </>
+            )}
+            {/* Only while the server converts it: kept as it is, the film is
+                as bright as the screen makes it. */}
+            {handling?.converted && (
+              <>
+                <h3 className="player-menu-group">{t("player.wide_gamut_brightness")}</h3>
+                {handling.brightness_choices.map((step) => (
+                  <Line
+                    key={step}
+                    label={t(`wide_gamut_brightness.${step}`)}
+                    chosen={(playback.wideGamutBrightness ?? handling.brightness) === step}
+                    onPick={() => playback.setWideGamutBrightness(step)}
+                  />
+                ))}
+              </>
+            )}
           </>
         ),
       };
