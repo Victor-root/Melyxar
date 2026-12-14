@@ -34,6 +34,18 @@ const VULKAN_GAMMA: [u16; 10] = [90, 100, 110, 120, 130, 140, 150, 170, 190, 220
 /// How far an Intel or AMD card lifts the picture before its own filter.
 const CARD_LIFT: [u16; 10] = [9, 16, 23, 30, 37, 42, 48, 54, 58, 62];
 
+/// What forgets the screen the film was graded on, once it is converted.
+///
+/// The tool carries the film's mastering display and light level from the
+/// input to the output whatever the filters did, and wrote them into every
+/// converted film, in its header and in every picture: a picture of standard
+/// range announcing a wide gamut screen of four thousand candelas. A browser
+/// pays it no mind; a television can take it as wide gamut and show it so,
+/// or not, from one moment to the next. Said once, after every conversion.
+pub(crate) const FORGETS_THE_FILMS_SCREEN: &str =
+    "sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,\
+     sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL";
+
 /// The processor's conversion, by way of light measured in candelas.
 ///
 /// Converted in linear light rather than directly, which is what keeps skin
@@ -45,7 +57,8 @@ pub(crate) fn processor_filter(level: WideGamutLevel) -> String {
     format!(
         "zscale=transfer=linear:npl={white},format=gbrpf32le,zscale=primaries=bt709,\
          tonemap=tonemap=mobius:param=0.3:desat=0,\
-         zscale=transfer=bt709:matrix=bt709:range=limited,format=yuv420p"
+         zscale=transfer=bt709:matrix=bt709:range=limited,format=yuv420p,\
+         {FORGETS_THE_FILMS_SCREEN}"
     )
 }
 

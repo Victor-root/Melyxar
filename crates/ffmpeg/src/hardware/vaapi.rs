@@ -144,6 +144,7 @@ impl Driver for Vaapi {
         if tone_map {
             filters.push(crate::wide_gamut::card_lift(brightness));
             filters.push("tonemap_vaapi=format=nv12".to_string());
+            filters.push(crate::wide_gamut::FORGETS_THE_FILMS_SCREEN.to_string());
         }
         filters
     }
@@ -459,7 +460,11 @@ mod tests {
         // added in front of it.
         assert_eq!(
             card(true, true).filters_for(None, CONVERTED, true),
-            vec!["procamp_vaapi=b=23".to_string(), "tonemap_vaapi=format=nv12".to_string()]
+            vec![
+                "procamp_vaapi=b=23".to_string(),
+                "tonemap_vaapi=format=nv12".to_string(),
+                crate::wide_gamut::FORGETS_THE_FILMS_SCREEN.to_string(),
+            ]
         );
     }
 
@@ -474,6 +479,7 @@ mod tests {
                 "scale_vaapi=w=-2:h=1080".to_string(),
                 "procamp_vaapi=b=23".to_string(),
                 "tonemap_vaapi=format=nv12".to_string(),
+                crate::wide_gamut::FORGETS_THE_FILMS_SCREEN.to_string(),
             ]
         );
 

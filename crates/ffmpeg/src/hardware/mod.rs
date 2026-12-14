@@ -613,7 +613,8 @@ fn converted_by_vulkan(sizing: Sizing, brightness: WideGamutLevel) -> String {
         .unwrap_or_default();
     let size = sizing.size().map(|size| format!("{size}:")).unwrap_or_default();
     let colours = crate::wide_gamut::vulkan_colours(brightness);
-    format!("libplacebo={cut}{size}format={VULKAN_LAYOUT}:{colours}")
+    let forgets = crate::wide_gamut::FORGETS_THE_FILMS_SCREEN;
+    format!("libplacebo={cut}{size}format={VULKAN_LAYOUT}:{colours},{forgets}")
 }
 
 /// The same, brought down to the processor at its final size and to the

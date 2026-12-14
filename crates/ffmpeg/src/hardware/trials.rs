@@ -814,6 +814,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_converted_film_says_nothing_of_the_screen_it_was_graded_on() {
+        // The sample carries a mastering display and a light level, as a
+        // real film does, and the tool carried both into every converted
+        // film: a picture of standard range announcing a wide gamut screen,
+        // which a television took as wide gamut from one moment to the next.
+        let tools = crate::testing::tools();
+        let sample = wide_gamut_sample(&tools.ffmpeg).await.expect("a sample is written");
+        let converted = Sample::named("melyxar-converted-forgets-the-screen");
+        let written = TokioCommand::new(&tools.ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+            .arg(sample.path())
+            .args(["-vf", &crate::wide_gamut::processor_filter(WideGamutLevel::default())])
+            .args(["-c:v", "libx264", "-preset", "ultrafast"])
+            .arg(converted.path())
+            .status()
+            .await
+            .expect("the tool runs");
+        assert!(written.success());
+
+        let probed = |what: &'static str| {
+            let tools = tools.clone();
+            let path = converted.path().to_path_buf();
+            async move {
+                let out = TokioCommand::new(&tools.ffprobe)
+                    .args(["-v", "error", "-select_streams", "v:0", "-show_entries", what, "-of", "compact"])
+                    .args(["-read_intervals", "%+#2"])
+                    .arg(path)
+                    .output()
+                    .await
+                    .expect("probed");
+                String::from_utf8_lossy(&out.stdout).into_owned()
+            }
+        };
+        let stream = probed("stream=color_transfer:stream_side_data=side_data_type").await;
+        let pictures = probed("frame=color_transfer:frame_side_data=side_data_type").await;
+        for said in [&stream, &pictures] {
+            assert!(said.contains("bt709"), "{said}");
+            assert!(!said.contains("Mastering display") && !said.contains("Content light"), "{said}");
+        }
+    }
+
+    #[tokio::test]
     async fn the_processors_painted_picture_is_written_and_looked_at() {
         // What a card's painted picture is set beside, written by every
         // build, and judged alike to itself.
