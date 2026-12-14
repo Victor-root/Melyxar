@@ -110,6 +110,7 @@
     <string name="tv_wide_gamut_why">Pour ce film seulement. Gardez le HDR sur un écran qui l’affiche, et convertissez si les couleurs paraissent délavées.</string>
     <string name="tv_wide_gamut_imposed_converted">Converti quel que soit le choix fait ici : l’image est refaite pour une autre raison, ou ce format HDR ne peut pas être affiché tel quel.</string>
     <string name="tv_wide_gamut_imposed_kept">Conservé quel que soit le choix fait ici : le serveur est réglé pour ne jamais convertir le HDR.</string>
+    <string name="tv_wide_gamut_imposed_rebuilt">Converti quel que soit le choix fait ici : l’image est refaite parce que %1$s, et une image refaite sort en SDR.</string>
     <string name="tv_wide_gamut_brightness">Luminosité de la conversion</string>
     <string name="tv_wide_gamut_brightness_low">Faible</string>
     <string name="tv_wide_gamut_brightness_standard">Standard</string>
@@ -528,6 +529,7 @@
     <string name="tv_reason_container_not_supported">cet appareil ne prend pas en charge ce conteneur</string>
     <string name="tv_reason_video_codec_not_supported">cet appareil ne prend pas en charge ce codec vidéo</string>
     <string name="tv_reason_video_profile_not_supported">cet appareil ne prend pas en charge ce profil vidéo</string>
+    <string name="tv_reason_video_level_too_high">la vidéo dépasse le niveau que cet appareil décode (définition et débit)</string>
     <string name="tv_reason_resolution_too_high">la résolution vidéo dépasse ce que cet appareil lit</string>
     <string name="tv_reason_wide_gamut_not_supported">cet écran n’affiche pas le HDR</string>
     <string name="tv_reason_wide_gamut_conversion_chosen">la conversion du HDR a été choisie</string>

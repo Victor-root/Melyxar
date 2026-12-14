@@ -225,11 +225,12 @@ private fun methodName(method: String): String = stringResource(
 
 /** A reason in words; one this device has no words for, by its code. */
 @Composable
-private fun reasonName(code: String): String = when (code) {
+internal fun reasonName(code: String): String = when (code) {
     "everything_supported" -> stringResource(R.string.tv_reason_everything_supported)
     "container_not_supported" -> stringResource(R.string.tv_reason_container_not_supported)
     "video_codec_not_supported" -> stringResource(R.string.tv_reason_video_codec_not_supported)
     "video_profile_not_supported" -> stringResource(R.string.tv_reason_video_profile_not_supported)
+    "video_level_too_high" -> stringResource(R.string.tv_reason_video_level_too_high)
     "resolution_too_high" -> stringResource(R.string.tv_reason_resolution_too_high)
     "wide_gamut_not_supported" -> stringResource(R.string.tv_reason_wide_gamut_not_supported)
     "wide_gamut_conversion_chosen" -> stringResource(R.string.tv_reason_wide_gamut_conversion_chosen)

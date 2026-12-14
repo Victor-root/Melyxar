@@ -515,6 +515,8 @@ data class WideGamutHandling(
     val customLevel: Int = 6,
     val lowestLevel: Int = 1,
     val highestLevel: Int = 10,
+    /** Why the picture is rebuilt whatever is chosen, when it is. */
+    val rebuiltFor: List<JsonElement> = emptyList(),
 )
 
 /** A film the server rebuilds as it is watched, and where to read it. */

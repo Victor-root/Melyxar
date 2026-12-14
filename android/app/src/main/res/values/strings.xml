@@ -109,6 +109,7 @@
     <string name="tv_wide_gamut_why">For this film only. Keep HDR on a screen that shows it, and convert if the colours look washed out.</string>
     <string name="tv_wide_gamut_imposed_converted">Converted whatever is chosen here: the picture is rebuilt for another reason, or this HDR format cannot be shown as it is.</string>
     <string name="tv_wide_gamut_imposed_kept">Kept whatever is chosen here: the server is set never to convert HDR.</string>
+    <string name="tv_wide_gamut_imposed_rebuilt">Converted whatever is chosen here: the picture is rebuilt because %1$s, and a rebuilt picture comes out in SDR.</string>
     <string name="tv_wide_gamut_brightness">Conversion brightness</string>
     <string name="tv_wide_gamut_brightness_low">Low</string>
     <string name="tv_wide_gamut_brightness_standard">Standard</string>
@@ -515,6 +516,7 @@
     <string name="tv_reason_container_not_supported">this device does not support this container</string>
     <string name="tv_reason_video_codec_not_supported">this device does not support this video codec</string>
     <string name="tv_reason_video_profile_not_supported">this device does not support this video profile</string>
+    <string name="tv_reason_video_level_too_high">the video goes beyond the level this device decodes (size and bitrate)</string>
     <string name="tv_reason_resolution_too_high">the video resolution exceeds what this device plays</string>
     <string name="tv_reason_wide_gamut_not_supported">this screen does not show HDR</string>
     <string name="tv_reason_wide_gamut_conversion_chosen">converting HDR was chosen</string>

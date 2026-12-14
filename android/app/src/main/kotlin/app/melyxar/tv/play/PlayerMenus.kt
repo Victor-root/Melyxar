@@ -310,13 +310,15 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
                         by = playback::nudgeWideGamutCustomLevel,
                     ),
                 ),
-                note = stringResource(
-                    when {
-                        offered -> R.string.tv_wide_gamut_why
-                        handling?.converted == true -> R.string.tv_wide_gamut_imposed_converted
-                        else -> R.string.tv_wide_gamut_imposed_kept
-                    },
-                ),
+                note = when {
+                    offered -> stringResource(R.string.tv_wide_gamut_why)
+                    handling?.converted == true && handling.rebuiltFor.isNotEmpty() -> stringResource(
+                        R.string.tv_wide_gamut_imposed_rebuilt,
+                        reasonCodes(handling.rebuiltFor).map { reasonName(it) }.joinToString(", "),
+                    )
+                    handling?.converted == true -> stringResource(R.string.tv_wide_gamut_imposed_converted)
+                    else -> stringResource(R.string.tv_wide_gamut_imposed_kept)
+                },
             )
         }
     }
