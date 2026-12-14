@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use melyxar_core::user::WideGamutBrightness;
 use serde::Serialize;
 
 use super::trials::{
@@ -243,7 +244,9 @@ impl CardSearch {
         // something that resembles it: a filter that works on its own and
         // refuses what comes out of the one before it is exactly the failure
         // that only shows up in the middle of somebody's film.
-        let chain = card.chain(Some(TRIAL_HEIGHT).into(), None, false).join(",");
+        let chain = card
+            .chain(Some(TRIAL_HEIGHT).into(), None, WideGamutBrightness::default(), false)
+            .join(",");
         let (can_scale, said) = try_it(
             ffmpeg,
             card.opening_arguments(false, false),
@@ -291,7 +294,9 @@ impl CardSearch {
 
         for recipe in card.way.driver().recipes() {
             let reads = recipe.read_in_its_trial();
-            let chain = card.chain(Some(TRIAL_HEIGHT).into(), Some(*recipe), reads).join(",");
+            let chain = card
+                .chain(Some(TRIAL_HEIGHT).into(), Some(*recipe), WideGamutBrightness::default(), reads)
+                .join(",");
             let (worked, said) = try_it(
                 ffmpeg,
                 card.opening(reads, Some(*recipe)),
@@ -306,22 +311,23 @@ impl CardSearch {
                 worked,
                 said,
             });
-            if worked
-                && (!recipe.looked_at_in_its_trial()
-                    || self.it_looks_right_and_paints(ffmpeg, card, floor, sample, *recipe).await)
-            {
+            if worked && self.it_looks_right_and_paints(ffmpeg, card, floor, sample, *recipe).await {
                 return Some(*recipe);
             }
         }
         None
     }
 
-    /// For a recipe converting through Vulkan: whether what comes out looks
-    /// like the processor's own conversion, and, for one that keeps the
-    /// picture on the card, whether a subtitle made of pictures laid there
-    /// looks like the processor's too. Kept only when it holds, so a card is
-    /// never left with a picture that is wrong, nor with a film it could take
-    /// before and no longer can.
+    /// Whether what a recipe makes looks like the processor's own conversion,
+    /// and, for one that keeps the picture on Vulkan, whether a subtitle made
+    /// of pictures laid there looks like the processor's too. Kept only when
+    /// it holds, so a card is never left with a picture that is wrong, nor
+    /// with a film it could take before and no longer can.
+    ///
+    /// Every recipe is looked at, because every step saying it worked proves
+    /// nothing about the picture: Vulkan's came out green that way, and an
+    /// Intel card's own filter, under the driver Debian ships by default,
+    /// came out black.
     async fn it_looks_right_and_paints(
         &mut self,
         ffmpeg: &Path,
@@ -338,7 +344,9 @@ impl CardSearch {
             true => LOOKED_AT_HEIGHT,
             false => TRIAL_HEIGHT,
         };
-        let chain = card.chain(Some(height).into(), Some(recipe), reads).join(",");
+        let chain = card
+            .chain(Some(height).into(), Some(recipe), WideGamutBrightness::default(), reads)
+            .join(",");
         let (looks, said) = looks_right(
             ffmpeg,
             card.opening(reads, Some(recipe)),
@@ -484,7 +492,9 @@ impl CardSearch {
                 && card
                     .tone_mapping
                     .is_some_and(ToneMapping::fed_by_the_cards_own_reader);
-            let chain = card.filters_for(None, tone_map, true).join(",");
+            let chain = card
+                .filters_for(None, tone_map.then_some(WideGamutBrightness::default()), true)
+                .join(",");
             let (worked, said) = try_reading(
                 ffmpeg,
                 card.opening_arguments(true, tone_map),

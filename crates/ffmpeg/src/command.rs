@@ -15,7 +15,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use melyxar_core::time::Millis;
-use melyxar_core::user::DownmixMethod;
+use melyxar_core::user::{DownmixMethod, WideGamutBrightness};
 
 use crate::hardware::{Card, Cut, Sizing};
 use crate::painting;
@@ -110,11 +110,11 @@ pub struct VideoEncode {
     pub max_bitrate: Option<i64>,
     /// Height to scale down to, keeping the aspect ratio.
     pub scale_to_height: Option<i32>,
-    /// Convert a wide gamut picture to standard range.
+    /// Convert a wide gamut picture to standard range, as bright as this says.
     ///
-    /// Not an option in practice: no browser shows wide gamut correctly today,
-    /// so a picture left unconverted comes out washed out and grey.
-    pub tone_map: bool,
+    /// Absent leaves it as it is, for a screen that shows it: shown on one that
+    /// does not, a picture left unconverted comes out washed out and grey.
+    pub tone_map: Option<WideGamutBrightness>,
     /// Force a key frame at this interval, in milliseconds.
     ///
     /// This is what makes segments land on exact boundaries, which in turn is
@@ -175,7 +175,7 @@ impl VideoEncode {
             },
             max_bitrate: None,
             scale_to_height: None,
-            tone_map: false,
+            tone_map: None,
             keyframe_interval: None,
             burn_in_subtitle: None,
             picture_size: None,
@@ -198,7 +198,7 @@ impl VideoEncode {
             },
             max_bitrate: None,
             scale_to_height: None,
-            tone_map: false,
+            tone_map: None,
             keyframe_interval: None,
             burn_in_subtitle: None,
             picture_size: None,
@@ -641,7 +641,7 @@ impl Command {
         if let VideoOutput::Encode(encode) = &self.video
             && let Some((card, reads_the_film)) = encode.card()
         {
-            for argument in card.opening_arguments(reads_the_film, encode.tone_map) {
+            for argument in card.opening_arguments(reads_the_film, encode.tone_map.is_some()) {
                 push!(&argument);
             }
         }
@@ -1103,21 +1103,6 @@ pub(crate) fn labelled(encoder: &str) -> &'static [&'static str] {
     }
 }
 
-/// Filter that maps a wide gamut picture into standard range.
-///
-/// Goes through a linear light stage rather than converting directly, which is
-/// what keeps skin tones from turning grey. Used for streams and for every
-/// still image pulled out of a file, because an unconverted frame is exactly
-/// the washed out thumbnail seen on other servers.
-pub(crate) const TONE_MAP_FILTER: &str = concat!(
-    "zscale=transfer=linear:npl=100,",
-    "format=gbrpf32le,",
-    "zscale=primaries=bt709,",
-    "tonemap=tonemap=hable:desat=0,",
-    "zscale=transfer=bt709:matrix=bt709:range=limited,",
-    "format=yuv420p"
-);
-
 /// Builds what happens to the picture before it is encoded.
 ///
 /// Two shapes, because the two paths have nothing in common beyond the order:
@@ -1154,8 +1139,8 @@ fn picture_filter_chain(encode: &VideoEncode, until_it_comes_down: bool) -> Opti
     if let Some(height) = encode.scale_to_height {
         filters.push(format!("scale=-2:{height}"));
     }
-    if encode.tone_map {
-        filters.push(TONE_MAP_FILTER.to_string());
+    if let Some(brightness) = encode.tone_map {
+        filters.push(crate::wide_gamut::processor_filter(brightness));
     }
     (!filters.is_empty()).then(|| filters.join(","))
 }
@@ -1576,7 +1561,7 @@ mod tests {
         // slideshow with sound, against faster than real time this way.
         // Nobody can see the difference; everybody can see a film stutter.
         let mut encode = VideoEncode::software_h264();
-        encode.tone_map = true;
+        encode.tone_map = Some(WideGamutBrightness::Standard);
         encode.scale_to_height = Some(1080);
         let command = Command::new(
             Input::new("/media/film.mkv"),
@@ -1686,7 +1671,7 @@ mod tests {
             ..an_nvidia_card()
         };
         let mut encode = VideoEncode::on_a_card(&card, "hevc", true).expect("proved");
-        encode.tone_map = true;
+        encode.tone_map = Some(WideGamutBrightness::Standard);
         encode.scale_to_height = Some(1080);
         encode.burn_in_subtitle = Some(5);
         encode.picture_size = Some((3840, 1600));
@@ -1730,7 +1715,7 @@ mod tests {
             ..a_card()
         };
         let mut encode = VideoEncode::on_a_card(&card, "h264", true).expect("proved");
-        encode.tone_map = true;
+        encode.tone_map = Some(WideGamutBrightness::Standard);
         encode.scale_to_height = Some(720);
         encode.burn_in_subtitle = Some(4);
         encode.picture_size = Some((3840, 1600));
@@ -1749,7 +1734,7 @@ mod tests {
             command.picture_painted_with_subtitles().expect("painted"),
             "[0:4]scale=1280:720[words];[0:v:0]libplacebo=w=-2:h=720:format=rgba\
              :colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc\
-             :tonemapping=auto,hwdownload,format=rgba,scale=out_color_matrix=bt709:out_range=tv\
+             :tonemapping=bt.2390,hwdownload,format=rgba,scale=out_color_matrix=bt709:out_range=tv\
              ,format=nv12[picture];\
              [picture][words]overlay=shortest=0:x='(main_w-overlay_w)/2':y='main_h-overlay_h'\
              ,format=nv12,hwupload=derive_device=vaapi[painted]"
@@ -1768,7 +1753,7 @@ mod tests {
             ..a_card()
         };
         let mut encode = VideoEncode::on_a_card(&card, "h264", true).expect("proved");
-        encode.tone_map = true;
+        encode.tone_map = Some(WideGamutBrightness::Standard);
         encode.scale_to_height = Some(720);
         encode.burn_in_subtitle = Some(4);
         encode.picture_size = Some((3840, 1600));
@@ -1788,7 +1773,7 @@ mod tests {
             painted,
             "[0:4]scale=1280:720,format=rgba,hwupload[words];\
              [0:v:0]libplacebo=w=-2:h=720:format=rgba:colorspace=bt709\
-             :color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=auto[picture];\
+             :color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=bt.2390[picture];\
              [picture][words]overlay_vulkan=x=224:y=0,hwmap=derive_device=vaapi:reverse=1,format=vaapi,\
              scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=tv[painted]"
         );
@@ -1806,7 +1791,7 @@ mod tests {
         assert_eq!(
             args[position(&args, "-vf").expect("a chain") + 1],
             "libplacebo=w=-2:h=720:format=rgba:colorspace=bt709:color_primaries=bt709\
-             :color_trc=bt709:range=pc:tonemapping=auto,hwmap=derive_device=vaapi:reverse=1,format=vaapi,\
+             :color_trc=bt709:range=pc:tonemapping=bt.2390,hwmap=derive_device=vaapi:reverse=1,format=vaapi,\
              scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=tv"
         );
     }
@@ -1907,7 +1892,7 @@ mod tests {
         let mut encode =
             VideoEncode::on_a_card(&a_card(), "hevc", false).expect("this card produces it");
         encode.scale_to_height = Some(1080);
-        encode.tone_map = true;
+        encode.tone_map = Some(WideGamutBrightness::Standard);
         let args = arguments(
             &Command::new(
                 Input::new("/media/film.mkv"),
@@ -1919,7 +1904,7 @@ mod tests {
         let filters = &args[position(&args, "-vf").expect("a filter chain is present") + 1];
         assert_eq!(
             filters,
-            "format=p010,hwupload,scale_vaapi=w=-2:h=1080,tonemap_vaapi=format=nv12"
+            "format=p010,hwupload,scale_vaapi=w=-2:h=1080,procamp_vaapi=b=16,tonemap_vaapi=format=nv12"
         );
         assert!(
             !filters.contains("zscale"),
@@ -1933,7 +1918,7 @@ mod tests {
         // again is how a card refuses a film it was reading perfectly well.
         let mut encode = VideoEncode::on_a_card(&a_card(), "av1", true).expect("proved");
         encode.scale_to_height = Some(1080);
-        encode.tone_map = true;
+        encode.tone_map = Some(WideGamutBrightness::Standard);
         let args = arguments(
             &Command::new(
                 Input::new("/media/film.mkv"),
@@ -1954,7 +1939,7 @@ mod tests {
         );
 
         let filters = &args[position(&args, "-vf").expect("a filter chain is present") + 1];
-        assert_eq!(filters, "scale_vaapi=w=-2:h=1080,tonemap_vaapi=format=nv12");
+        assert_eq!(filters, "scale_vaapi=w=-2:h=1080,procamp_vaapi=b=16,tonemap_vaapi=format=nv12");
         assert!(!filters.contains("hwupload"), "{filters}");
     }
 
@@ -1970,7 +1955,7 @@ mod tests {
             right: 0,
         });
         encode.scale_to_height = height;
-        encode.tone_map = tone_map;
+        encode.tone_map = tone_map.then_some(WideGamutBrightness::Standard);
         let args = arguments(
             &Command::new(
                 Input::new("/media/film.mkv"),
@@ -1992,7 +1977,7 @@ mod tests {
         );
         assert_eq!(
             cut_filters(&a_card(), true, true, None),
-            "scale_vaapi=w=1920:h=800,tonemap_vaapi=format=nv12",
+            "scale_vaapi=w=1920:h=800,procamp_vaapi=b=16,tonemap_vaapi=format=nv12",
             "sized before its colours are converted, keeping its bits"
         );
         assert_eq!(

@@ -42,6 +42,7 @@ pub(crate) use trials::{A_GENERATED_PICTURE_SIZE, LOOKED_AT_HEIGHT, TRIAL_HEIGHT
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use melyxar_core::user::WideGamutBrightness;
 use serde::Serialize;
 
 /// The name the tool gives the card inside one invocation.
@@ -59,13 +60,6 @@ const VULKAN_DEVICE_NAME: &str = "vk";
 /// picture in the layout that puts blue first came out of Vulkan with the two
 /// exchanged, faces turned blue, on an RX 6600 and on Mesa's Vulkan alike.
 pub(crate) const VULKAN_LAYOUT: &str = "rgba";
-
-/// What Vulkan is asked to make of a wide gamut picture: standard colours,
-/// converted the way the filter judges best for that film, in
-/// `VULKAN_LAYOUT`. What follows brings it to the encoder's layout, in
-/// standard range.
-const VULKAN_COLOURS: &str =
-    "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=auto";
 
 /// What brings the converted picture, once down on the processor, to the
 /// layout every encoder takes, in standard range. Done at its final size, it
@@ -137,6 +131,7 @@ pub(crate) trait Driver: Sync {
         card: &Card,
         sizing: Sizing,
         recipe: Option<ToneMapping>,
+        brightness: WideGamutBrightness,
         reads_the_film: bool,
     ) -> Vec<String>;
 
@@ -312,13 +307,6 @@ impl ToneMapping {
     /// picture is once converted.
     pub fn lays_on_vulkan(self) -> bool {
         matches!(self, Self::VulkanOnTheCard { .. })
-    }
-
-    /// Whether what this recipe makes is to be looked at before it is kept:
-    /// a picture converted by Vulkan came out green, through a path where
-    /// every step said it had worked. The card's own filter never did.
-    fn looked_at_in_its_trial(self) -> bool {
-        !matches!(self, Self::OwnFilter)
     }
 }
 
@@ -500,16 +488,18 @@ impl Card {
         self.way.driver().opening(self, reads_the_film, recipe)
     }
 
-    /// The filters the picture goes through on the card.
+    /// The filters the picture goes through on the card, its colours
+    /// converted to the brightness in `tone_map` when they are.
     pub fn filters_for(
         &self,
         sizing: impl Into<Sizing>,
-        tone_map: bool,
+        tone_map: Option<WideGamutBrightness>,
         reads_the_film: bool,
     ) -> Vec<String> {
         self.chain(
             sizing.into(),
-            self.tone_mapping.filter(|_| tone_map),
+            self.tone_mapping.filter(|_| tone_map.is_some()),
+            tone_map.unwrap_or_default(),
             reads_the_film,
         )
     }
@@ -519,13 +509,14 @@ impl Card {
     pub fn filters_until_it_comes_down(
         &self,
         sizing: impl Into<Sizing>,
-        tone_map: bool,
+        tone_map: Option<WideGamutBrightness>,
         reads_the_film: bool,
     ) -> Vec<String> {
         self.way.driver().chain(
             self,
             sizing.into(),
-            self.tone_mapping.filter(|_| tone_map),
+            self.tone_mapping.filter(|_| tone_map.is_some()),
+            tone_map.unwrap_or_default(),
             reads_the_film,
         )
     }
@@ -544,10 +535,11 @@ impl Card {
         &self,
         sizing: Sizing,
         recipe: Option<ToneMapping>,
+        brightness: WideGamutBrightness,
         reads_the_film: bool,
     ) -> Vec<String> {
         let driver = self.way.driver();
-        let mut filters = driver.chain(self, sizing, recipe, reads_the_film);
+        let mut filters = driver.chain(self, sizing, recipe, brightness, reads_the_film);
         filters.extend(driver.back_up(recipe).map(str::to_string));
         filters
     }
@@ -606,7 +598,10 @@ fn vulkan_on_the_card() -> Vec<String> {
 /// Vulkan making the picture smaller and converting its colours in one pass,
 /// cutting it out of its frame on the way when it comes in one: Vulkan reads
 /// none of what the film says about its frame, only what it is told here.
-fn converted_by_vulkan(sizing: Sizing) -> String {
+///
+/// It comes out in `VULKAN_LAYOUT`, in full range; what follows brings it to
+/// the encoder's layout, in standard range.
+fn converted_by_vulkan(sizing: Sizing, brightness: WideGamutBrightness) -> String {
     let cut = sizing
         .cut
         .map(|cut| {
@@ -617,14 +612,18 @@ fn converted_by_vulkan(sizing: Sizing) -> String {
         })
         .unwrap_or_default();
     let size = sizing.size().map(|size| format!("{size}:")).unwrap_or_default();
-    format!("libplacebo={cut}{size}format={VULKAN_LAYOUT}:{VULKAN_COLOURS}")
+    let colours = crate::wide_gamut::vulkan_colours(brightness);
+    format!("libplacebo={cut}{size}format={VULKAN_LAYOUT}:{colours}")
 }
 
 /// The same, brought down to the processor at its final size and to the
 /// layout every encoder takes.
-fn converted_by_vulkan_and_brought_down(sizing: Sizing) -> Vec<String> {
+fn converted_by_vulkan_and_brought_down(
+    sizing: Sizing,
+    brightness: WideGamutBrightness,
+) -> Vec<String> {
     vec![
-        converted_by_vulkan(sizing),
+        converted_by_vulkan(sizing, brightness),
         "hwdownload".to_string(),
         format!("format={VULKAN_LAYOUT}"),
         BROUGHT_TO_THE_ENCODERS_LAYOUT.to_string(),
@@ -689,6 +688,9 @@ fn handed_up_and_made_smaller(
 #[cfg(test)]
 pub(crate) mod test_cards {
     use super::*;
+
+    /// Colours converted, at the step every account starts on.
+    pub(crate) const CONVERTED: Option<WideGamutBrightness> = Some(WideGamutBrightness::Standard);
 
     /// An Intel card, with a say in what it was proved able to do.
     pub(crate) fn intel(can_scale: bool, can_tone_map: bool) -> Card {

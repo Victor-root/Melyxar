@@ -26,7 +26,7 @@ use melyxar_app::AppState;
 use melyxar_core::id::MediaSourceId;
 use melyxar_core::media::TrackKind;
 use melyxar_core::time::{Millis, Timestamp};
-use melyxar_core::user::{User, WideGamutChoice};
+use melyxar_core::user::{User, WideGamutBrightness, WideGamutChoice};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, ServerError};
@@ -139,6 +139,10 @@ struct PlanBody {
     /// account's own choice. Absent leaves it to that choice.
     #[serde(default)]
     wide_gamut: Option<String>,
+    /// How bright such colour comes out once converted, for this playback
+    /// alone, over the account's own choice. Absent leaves it to that choice.
+    #[serde(default)]
+    wide_gamut_brightness: Option<String>,
     /// Sent by a player about to show the film, rather than by a page asking
     /// only where it would resume: what is being watched starts here.
     #[serde(default)]
@@ -178,6 +182,17 @@ impl PlanBody {
                     WideGamutChoice::parse(choice).ok_or_else(|| {
                         ServerError::invalid_input(
                             "no choice about wide gamut colour goes by that name",
+                        )
+                    })
+                })
+                .transpose()?,
+            wide_gamut_brightness: self
+                .wide_gamut_brightness
+                .as_deref()
+                .map(|step| {
+                    WideGamutBrightness::parse(step).ok_or_else(|| {
+                        ServerError::invalid_input(
+                            "no brightness of converted wide gamut colour goes by that name",
                         )
                     })
                 })
@@ -270,6 +285,10 @@ struct WideGamutView {
     /// Whether the viewer's choice decided it. When it did not, choosing
     /// otherwise changes nothing, and a player does not offer to.
     follows_choice: bool,
+    /// How bright it comes out where it is converted, and the steps a player
+    /// offers to change it to.
+    brightness: &'static str,
+    brightness_choices: Vec<&'static str>,
 }
 
 /// What the file holds, as the analyser read it.
@@ -535,6 +554,10 @@ fn plan_view(plan: &PlayPlan) -> PlanView {
             .map(|_| WideGamutView {
                 converted: plan.decision.tone_map,
                 follows_choice: plan.decision.wide_gamut_follows_choice,
+                brightness: plan.wide_gamut_brightness.as_str(),
+                brightness_choices: WideGamutBrightness::every()
+                    .map(WideGamutBrightness::as_str)
+                    .to_vec(),
             }),
         film,
         sound_offset_seconds: plan.sync.sound.as_seconds_f64(),
@@ -1853,6 +1876,7 @@ mod tests {
             tracks: vec![picture.clone(), words.clone()],
             downmix: Default::default(),
             downmix_gain: melyxar_core::user::DEFAULT_DOWNMIX_GAIN,
+            wide_gamut_brightness: WideGamutBrightness::Standard,
             rebuild: None,
             thumbnails: None,
             chapters: vec![

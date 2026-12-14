@@ -8,6 +8,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use melyxar_core::user::WideGamutBrightness;
 use tokio::process::Command as TokioCommand;
 
 use super::Card;
@@ -467,7 +468,10 @@ pub(super) async fn looks_right(
     let processor = looked_at(
         ffmpeg,
         &TrialInput::File(sample),
-        &format!("{WHAT_THE_SAMPLE_IS},{},", crate::command::TONE_MAP_FILTER),
+        &format!(
+            "{WHAT_THE_SAMPLE_IS},{},",
+            crate::wide_gamut::processor_filter(WideGamutBrightness::default())
+        ),
     )
     .await;
     let judged = match (card, processor) {
@@ -802,7 +806,7 @@ mod tests {
             Vec::new(),
             "libx264",
             sample.path(),
-            crate::command::TONE_MAP_FILTER,
+            &crate::wide_gamut::processor_filter(WideGamutBrightness::default()),
         )
         .await;
         assert!(worked, "{said}");

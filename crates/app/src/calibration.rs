@@ -235,7 +235,11 @@ fn video_encode_for(
         }
     };
     encode.scale_to_height = (height < against.native_height).then_some(height);
-    encode.tone_map = against.wide_gamut;
+    // At the standard brightness: what is measured is how hard the clip is to
+    // decode, which the brightness of its picture does not change.
+    encode.tone_map = against
+        .wide_gamut
+        .then_some(melyxar_core::user::WideGamutBrightness::Standard);
     encode.max_bitrate = Some(crate::playback::rate_for(Some(height), codec));
     Ok(encode)
 }

@@ -13,6 +13,8 @@
 
 use std::path::{Path, PathBuf};
 
+use melyxar_core::user::WideGamutBrightness;
+
 use super::trials::WIDE_GAMUT_CODEC;
 use super::{
     converted_by_vulkan, converted_by_vulkan_and_brought_down, handed_up_and_made_smaller,
@@ -116,10 +118,13 @@ impl Driver for Vaapi {
         card: &Card,
         sizing: Sizing,
         recipe: Option<ToneMapping>,
+        brightness: WideGamutBrightness,
         reads_the_film: bool,
     ) -> Vec<String> {
         match recipe {
-            Some(ToneMapping::VulkanBesideTheCard { .. }) => return through_vulkan(sizing),
+            Some(ToneMapping::VulkanBesideTheCard { .. }) => {
+                return through_vulkan(sizing, brightness)
+            }
             // Handed a picture the processor read, Vulkan converts it and
             // hands it back to the processor, where the card cannot take it
             // without a copy: it is handed up first, with its ten bits.
@@ -128,7 +133,7 @@ impl Driver for Vaapi {
                     true => Vec::new(),
                     false => vec!["format=p010".to_string(), "hwupload".to_string()],
                 };
-                filters.push(converted_by_vulkan(sizing));
+                filters.push(converted_by_vulkan(sizing, brightness));
                 return filters;
             }
             _ => {}
@@ -137,6 +142,7 @@ impl Driver for Vaapi {
         let mut filters =
             handed_up_and_made_smaller(card, sizing, tone_map, reads_the_film);
         if tone_map {
+            filters.push(crate::wide_gamut::card_lift(brightness));
             filters.push("tonemap_vaapi=format=nv12".to_string());
         }
         filters
@@ -243,8 +249,8 @@ impl Driver for Vaapi {
 /// The conversion takes the picture from wherever it was read, makes it
 /// smaller as it converts, and it comes down at its final size to be handed
 /// back up to the card. Handing it back up is `back_up`'s.
-fn through_vulkan(sizing: Sizing) -> Vec<String> {
-    converted_by_vulkan_and_brought_down(sizing)
+fn through_vulkan(sizing: Sizing, brightness: WideGamutBrightness) -> Vec<String> {
+    converted_by_vulkan_and_brought_down(sizing, brightness)
 }
 
 /// The cards driven by the open interface: every working device under
@@ -369,7 +375,7 @@ fn model_in(list: &str, vendor: &str, model: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_cards::intel as card;
+    use super::super::test_cards::{intel as card, CONVERTED};
     use super::*;
 
     #[test]
@@ -409,12 +415,12 @@ mod tests {
     fn wide_gamut_colour_is_handed_to_the_card_with_all_its_bits() {
         // Handing it up as eight bits would throw away exactly what is about
         // to be converted, and the conversion would have nothing to work with.
-        let filters = card(true, true).filters_for(Some(1080), true, false);
+        let filters = card(true, true).filters_for(Some(1080), CONVERTED, false);
         assert_eq!(filters[0], "format=p010");
         assert_eq!(filters[1], "hwupload");
         assert!(filters.iter().any(|value| value.contains("tonemap_vaapi")));
 
-        let plain = card(true, true).filters_for(None, false, false);
+        let plain = card(true, true).filters_for(None, None, false);
         assert_eq!(
             plain,
             vec!["format=nv12".to_string(), "hwupload".to_string()]
@@ -425,7 +431,7 @@ mod tests {
     fn the_picture_is_made_smaller_before_its_colours_are_converted() {
         // The same reason as in software: converting colours is the most
         // expensive thing done to a picture, so it is done on fewer pixels.
-        let filters = card(true, true).filters_for(Some(1080), true, false);
+        let filters = card(true, true).filters_for(Some(1080), CONVERTED, false);
         let scale = filters
             .iter()
             .position(|value| value.starts_with("scale_vaapi"))
@@ -445,15 +451,15 @@ mod tests {
         // of somebody's film, and the trial never saw it because the trial was
         // not running the chain a real film runs.
         assert_eq!(
-            card(true, true).filters_for(None, false, true),
+            card(true, true).filters_for(None, None, true),
             vec!["scale_vaapi=format=nv12".to_string()]
         );
 
         // Converting the colours already ends in that layout, so nothing is
         // added in front of it.
         assert_eq!(
-            card(true, true).filters_for(None, true, true),
-            vec!["tonemap_vaapi=format=nv12".to_string()]
+            card(true, true).filters_for(None, CONVERTED, true),
+            vec!["procamp_vaapi=b=16".to_string(), "tonemap_vaapi=format=nv12".to_string()]
         );
     }
 
@@ -461,11 +467,12 @@ mod tests {
     fn a_resize_before_a_conversion_keeps_the_bits_the_conversion_works_from() {
         // Made smaller first, which is the whole point, but not made smaller
         // and flattened first: the conversion starts from those bits.
-        let converting = card(true, true).filters_for(Some(1080), true, true);
+        let converting = card(true, true).filters_for(Some(1080), CONVERTED, true);
         assert_eq!(
             converting,
             vec![
                 "scale_vaapi=w=-2:h=1080".to_string(),
+                "procamp_vaapi=b=16".to_string(),
                 "tonemap_vaapi=format=nv12".to_string(),
             ]
         );
@@ -473,7 +480,7 @@ mod tests {
         // Nothing converts the colours here, so the resize is what has to
         // leave the picture in the layout the encoder takes.
         assert_eq!(
-            card(true, true).filters_for(Some(1080), false, true),
+            card(true, true).filters_for(Some(1080), None, true),
             vec!["scale_vaapi=w=-2:h=1080:format=nv12".to_string()]
         );
     }
@@ -536,17 +543,17 @@ mod tests {
         let passed_on = "hwmap=derive_device=vaapi:reverse=1,format=vaapi,\
              scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=tv"
             .to_string();
-        let read_by_vulkan = on_the_card(true).filters_for(Some(1080), true, true);
-        assert_eq!(read_by_vulkan, vec![converted_by_vulkan(Some(1080).into()), passed_on.clone()]);
+        let read_by_vulkan = on_the_card(true).filters_for(Some(1080), CONVERTED, true);
+        assert_eq!(read_by_vulkan, vec![converted_by_vulkan(Some(1080).into(), WideGamutBrightness::Standard), passed_on.clone()]);
         // Vulkan hands a picture the processor read back to the processor,
         // where the card cannot map it from: it goes up first.
-        let read_by_the_processor = on_the_card(false).filters_for(Some(1080), true, false);
+        let read_by_the_processor = on_the_card(false).filters_for(Some(1080), CONVERTED, false);
         assert_eq!(
             read_by_the_processor,
             vec![
                 "format=p010".to_string(),
                 "hwupload".to_string(),
-                converted_by_vulkan(Some(1080).into()),
+                converted_by_vulkan(Some(1080).into(), WideGamutBrightness::Standard),
                 passed_on,
             ]
         );
@@ -555,12 +562,12 @@ mod tests {
         }
         // One plane, full range, which is what passes across whole; the
         // card's filter brings it to the encoder's layout in standard range.
-        assert!(converted_by_vulkan(Sizing::default()).contains("format=rgba"));
-        assert!(converted_by_vulkan(Sizing::default()).contains("range=pc"));
+        assert!(converted_by_vulkan(Sizing::default(), WideGamutBrightness::Standard).contains("format=rgba"));
+        assert!(converted_by_vulkan(Sizing::default(), WideGamutBrightness::Standard).contains("range=pc"));
         // A film whose colours are left alone is not touched by any of it.
         assert_eq!(
-            on_the_card(true).filters_for(None, false, true),
-            card(true, false).filters_for(None, false, true)
+            on_the_card(true).filters_for(None, None, true),
+            card(true, false).filters_for(None, None, true)
         );
     }
 
@@ -573,8 +580,8 @@ mod tests {
         assert!(!converting.lays_on_vulkan(false), "the picture is never on Vulkan");
         assert!(!converting.takes_a_picture_subtitle(false));
         assert_eq!(
-            converting.filters_until_it_comes_down(Some(720), true, true),
-            vec![converted_by_vulkan(Some(720).into())]
+            converting.filters_until_it_comes_down(Some(720), CONVERTED, true),
+            vec![converted_by_vulkan(Some(720).into(), WideGamutBrightness::Standard)]
         );
     }
 
@@ -618,10 +625,10 @@ mod tests {
         // Read by Vulkan or by the processor, the same chain: the conversion
         // takes the picture from wherever it was read.
         for reads_the_film in [true, false] {
-            let mut expected = converted_by_vulkan_and_brought_down(Some(1080).into());
+            let mut expected = converted_by_vulkan_and_brought_down(Some(1080).into(), WideGamutBrightness::Standard);
             expected.push("format=nv12,hwupload=derive_device=vaapi".to_string());
             assert_eq!(
-                through_vulkan(true).filters_for(Some(1080), true, reads_the_film),
+                through_vulkan(true).filters_for(Some(1080), CONVERTED, reads_the_film),
                 expected
             );
         }
@@ -635,8 +642,8 @@ mod tests {
         assert!(converting.takes_a_picture_subtitle(true));
         assert!(!converting.takes_a_picture_subtitle(false), "the picture stays up");
         assert_eq!(
-            converting.filters_until_it_comes_down(Some(720), true, true),
-            converted_by_vulkan_and_brought_down(Some(720).into())
+            converting.filters_until_it_comes_down(Some(720), CONVERTED, true),
+            converted_by_vulkan_and_brought_down(Some(720).into(), WideGamutBrightness::Standard)
         );
         assert_eq!(
             converting.back_up(true),
@@ -647,7 +654,7 @@ mod tests {
 
     #[test]
     fn a_card_that_cannot_make_a_picture_smaller_is_still_used_at_full_size() {
-        let filters = card(false, true).filters_for(Some(1080), false, false);
+        let filters = card(false, true).filters_for(Some(1080), None, false);
         assert!(
             !filters.iter().any(|value| value.starts_with("scale_")),
             "asking for something the card refused is how a film stops playing: {filters:?}"

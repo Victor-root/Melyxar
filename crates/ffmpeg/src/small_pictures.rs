@@ -59,7 +59,7 @@ pub fn small_pictures_arguments(
     // that is then thrown away.
     let mut filters = vec![format!("fps={PICTURES_A_SECOND}")];
     if let Some(card) = card {
-        filters.extend(card.filters_until_it_comes_down(Some(MADE_SMALL_ON_THE_CARD), false, true));
+        filters.extend(card.filters_until_it_comes_down(Some(MADE_SMALL_ON_THE_CARD), None, true));
         filters.extend(["hwdownload".to_string(), "format=nv12".to_string()]);
     }
     filters.push(format!("scale={SIDE}:{SIDE}:flags=area"));

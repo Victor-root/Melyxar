@@ -34,6 +34,7 @@ pub mod spoken_lines;
 pub mod sound;
 pub mod subtitles;
 pub mod thumbnails;
+mod wide_gamut;
 
 use std::path::PathBuf;
 

@@ -34,6 +34,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use melyxar_core::time::Millis;
+use melyxar_core::user::WideGamutBrightness;
 
 use crate::command::{rebuilt_size, Command, VideoEncode};
 use crate::hardware::{
@@ -83,17 +84,17 @@ impl<'a> Place<'a> {
     pub(crate) fn of(encode: &'a VideoEncode) -> Self {
         if let Some((card, _)) = encode
             .card()
-            .filter(|(card, _)| card.lays_on_vulkan(encode.tone_map))
+            .filter(|(card, _)| card.lays_on_vulkan(encode.tone_map.is_some()))
         {
             return on_vulkan(
                 encode.rebuilt_size(),
                 CANVAS,
-                card.back_up(encode.tone_map),
+                card.back_up(encode.tone_map.is_some()),
             );
         }
         let proved = encode
             .card()
-            .filter(|(card, _)| !card.brings_the_picture_down(encode.tone_map))
+            .filter(|(card, _)| !card.brings_the_picture_down(encode.tone_map.is_some()))
             .and_then(|(card, _)| card.picture_subtitle_layout().map(|layout| (card, layout)));
         match proved {
             Some((card, layout)) => Self::Card {
@@ -111,7 +112,7 @@ impl<'a> Place<'a> {
                     .map(|picture| fitted(CANVAS, picture)),
                 back_up: encode
                     .card()
-                    .and_then(|(card, _)| card.back_up(encode.tone_map)),
+                    .and_then(|(card, _)| card.back_up(encode.tone_map.is_some())),
             },
         }
     }
@@ -241,7 +242,7 @@ pub fn announce(session: &str, index: u32, command: &Command) {
     let painted_by = match (&place, encode.card()) {
         (Place::Card { .. }, _) => "card",
         (Place::Vulkan { .. }, _) => "card, through Vulkan, where the picture is once converted",
-        (Place::Processor { .. }, Some((card, _))) if card.brings_the_picture_down(encode.tone_map) => {
+        (Place::Processor { .. }, Some((card, _))) if card.brings_the_picture_down(encode.tone_map.is_some()) => {
             "processor, the picture comes down from the card once its colours are converted"
         }
         (Place::Processor { .. }, Some(_)) => "processor, this card was never proved to paint",
@@ -265,7 +266,7 @@ pub fn announce(session: &str, index: u32, command: &Command) {
         picture_read_at = ?encode.picture_size,
         subtitle_sized_to = ?subtitle_sized_to,
         scale_to_height = encode.scale_to_height,
-        tone_map = encode.tone_map,
+        tone_map = encode.tone_map.map(|brightness| brightness.as_str()),
         sound_read_apart = command.reads_the_sound_apart(),
         graph = command.picture_painted_with_subtitles(),
         "a subtitle made of pictures is painted onto the picture"
@@ -403,7 +404,7 @@ pub(crate) fn trial_arguments(card: &Card, encoder: &str, layout: &str) -> Vec<S
             A_SUBTITLE_SIZE,
         ),
     };
-    let before = card.filters_for(Some(TRIAL_HEIGHT), false, false).join(",");
+    let before = card.filters_for(Some(TRIAL_HEIGHT), None, false).join(",");
     trial_with(card.opening_arguments(false, false), &before, &place, encoder, None)
 }
 
@@ -419,7 +420,7 @@ pub(crate) fn trial_on_vulkan_arguments(card: &Card, encoder: &str, to: &Path) -
         card.back_up(true),
     );
     let before = card
-        .filters_until_it_comes_down(Some(LOOKED_AT_HEIGHT), true, false)
+        .filters_until_it_comes_down(Some(LOOKED_AT_HEIGHT), Some(WideGamutBrightness::default()), false)
         .join(",");
     trial_with(card.opening_arguments(false, true), &before, &place, encoder, Some(to))
 }

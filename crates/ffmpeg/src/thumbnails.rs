@@ -98,7 +98,11 @@ pub fn arguments(
     );
     if tone_map {
         chain.push(',');
-        chain.push_str(crate::command::TONE_MAP_FILTER);
+        // At the standard brightness: a thumbnail is shared by every viewer,
+        // whatever each chose for the films they watch.
+        chain.push_str(&crate::wide_gamut::processor_filter(
+            melyxar_core::user::WideGamutBrightness::Standard,
+        ));
     }
     // Named rather than left to be agreed between the filters and the encoder:
     // with no picture to agree over, the encoder refuses to open and a reading

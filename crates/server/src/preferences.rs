@@ -11,7 +11,7 @@ use melyxar_core::id::LibraryId;
 use melyxar_core::library::LibraryKind;
 use melyxar_core::user::{
     Backdrop, DownmixMethod, HeaderButton, HomeSection, LibraryView, PlaybackQuality, Preferences,
-    SubtitleMode, ThemeMode, WideGamutChoice,
+    SubtitleMode, ThemeMode, WideGamutBrightness, WideGamutChoice,
 };
 use melyxar_core::work::{ResumeRules, LEAST_MAX_PERCENT, MOST_MIN_PERCENT, MOST_MIN_SECONDS};
 use serde::{Deserialize, Serialize};
@@ -114,6 +114,10 @@ struct PreferencesView {
     wide_gamut: &'static str,
     /// Every choice offered for it, in the order a screen shows them.
     wide_gamut_choices: Vec<&'static str>,
+    /// How bright such a film comes out where it is converted, and every
+    /// step offered, darkest first.
+    wide_gamut_brightness: &'static str,
+    wide_gamut_brightness_choices: Vec<&'static str>,
     /// What the picture of a film is held to, the player's name for it, on
     /// every device this person plays on.
     playback_quality: &'static str,
@@ -202,6 +206,8 @@ struct PreferencesBody {
     resume_rules_by_kind: Option<Vec<KindRulesView>>,
     #[serde(default)]
     wide_gamut: Option<String>,
+    #[serde(default)]
+    wide_gamut_brightness: Option<String>,
     #[serde(default)]
     playback_quality: Option<String>,
     /// One library laid out anew, the others left as they were: two screens
@@ -350,6 +356,13 @@ async fn write(
     if let Some(choice) = body.wide_gamut {
         chosen.wide_gamut = WideGamutChoice::parse(&choice).ok_or_else(|| {
             ServerError::invalid_input("no choice about wide gamut colour goes by that name")
+        })?;
+    }
+    if let Some(step) = body.wide_gamut_brightness {
+        chosen.wide_gamut_brightness = WideGamutBrightness::parse(&step).ok_or_else(|| {
+            ServerError::invalid_input(
+                "no brightness of converted wide gamut colour goes by that name",
+            )
         })?;
     }
     if let Some(choice) = body.playback_quality {
@@ -548,6 +561,10 @@ async fn view(
             .iter()
             .map(|choice| choice.as_str())
             .collect(),
+        wide_gamut_brightness: chosen.wide_gamut_brightness.as_str(),
+        wide_gamut_brightness_choices: WideGamutBrightness::every()
+            .map(WideGamutBrightness::as_str)
+            .to_vec(),
         playback_quality: chosen.playback_quality.as_str(),
         library_views: chosen
             .library_views

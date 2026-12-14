@@ -11,6 +11,8 @@
 
 use std::path::Path;
 
+use melyxar_core::user::WideGamutBrightness;
+
 use super::trials::WIDE_GAMUT_CODEC;
 use super::{
     converted_by_vulkan_and_brought_down, handed_up_and_made_smaller, opening_with, vulkan_on_the_card, Card,
@@ -80,11 +82,12 @@ impl Driver for Cuda {
         card: &Card,
         sizing: Sizing,
         recipe: Option<ToneMapping>,
+        brightness: WideGamutBrightness,
         reads_the_film: bool,
     ) -> Vec<String> {
         match recipe {
             Some(ToneMapping::ThroughVulkan { .. }) => {
-                converted_by_vulkan_and_brought_down(sizing)
+                converted_by_vulkan_and_brought_down(sizing, brightness)
             }
             _ => handed_up_and_made_smaller(card, sizing, false, reads_the_film),
         }
@@ -224,7 +227,7 @@ fn nvidia_information(text: &str) -> NvidiaInformation {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_cards::{intel as card, nvidia as nvidia_card};
+    use super::super::test_cards::{intel as card, nvidia as nvidia_card, CONVERTED};
     use super::*;
 
     fn through_vulkan(reads: bool) -> Card {
@@ -260,11 +263,11 @@ mod tests {
     #[test]
     fn an_nvidia_card_makes_a_picture_smaller_with_its_own_filter() {
         assert_eq!(
-            nvidia_card().filters_for(Some(1080), false, true),
+            nvidia_card().filters_for(Some(1080), None, true),
             vec!["scale_cuda=w=-2:h=1080:format=nv12".to_string()]
         );
         assert_eq!(
-            nvidia_card().filters_for(None, false, false),
+            nvidia_card().filters_for(None, None, false),
             vec!["format=nv12".to_string(), "hwupload".to_string()]
         );
     }
@@ -273,7 +276,7 @@ mod tests {
     fn a_card_with_no_way_to_convert_colour_is_never_asked_to() {
         // A chain asking for a conversion the card was never proved to make
         // would be refused in the middle of a film.
-        let filters = nvidia_card().filters_for(Some(1080), true, true);
+        let filters = nvidia_card().filters_for(Some(1080), CONVERTED, true);
         assert!(
             !filters.iter().any(|value| value.contains("tonemap") || value.contains("libplacebo")),
             "{filters:?}"
@@ -324,15 +327,15 @@ mod tests {
     fn through_vulkan_the_picture_comes_down_at_its_final_size() {
         // In one plane, then to the layout the encoder takes on the way: a
         // picture of two planes came out of Vulkan green.
-        let down = through_vulkan(true).filters_for(Some(1080), true, true);
-        assert_eq!(down, converted_by_vulkan_and_brought_down(Some(1080).into()));
+        let down = through_vulkan(true).filters_for(Some(1080), CONVERTED, true);
+        assert_eq!(down, converted_by_vulkan_and_brought_down(Some(1080).into(), WideGamutBrightness::Standard));
         assert!(down[0].contains("format=rgba"), "{down:?}");
         assert_eq!(down.last().map(String::as_str), Some("format=nv12"));
         // Read by the processor, the same chain: Vulkan takes the picture
         // from wherever it was read.
         assert_eq!(
-            through_vulkan(false).filters_for(None, true, false),
-            converted_by_vulkan_and_brought_down(Sizing::default())
+            through_vulkan(false).filters_for(None, CONVERTED, false),
+            converted_by_vulkan_and_brought_down(Sizing::default(), WideGamutBrightness::Standard)
         );
     }
 
