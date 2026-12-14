@@ -367,12 +367,13 @@ fun PlayerScreen(play: Play, onDone: (reached: Play?) -> Unit, onNext: (Play) ->
                                     glimpse()
                                 }
                                 event.key == Key.Back -> return@onPreviewKeyEvent false
+                                // Pauses and plays on without bringing the controls:
+                                // on a remote with no key of its own for it, this is
+                                // the play key, and the controls coming up each time
+                                // covered the very picture paused on.
                                 event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter -> {
                                     if (!quietHeld) return@onPreviewKeyEvent false
-                                    if (!repeated(event)) {
-                                        playback.toggle()
-                                        nudge()
-                                    }
+                                    if (!repeated(event)) playback.toggle()
                                 }
                                 // The controls up with nothing chosen: an arrow
                                 // comes back to the button last on, or to play;
