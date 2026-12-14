@@ -109,6 +109,11 @@
     <string name="tv_wide_gamut_why">For this film only. Keep HDR on a screen that shows it, and convert if the colours look washed out.</string>
     <string name="tv_wide_gamut_imposed_converted">Converted whatever is chosen here: the picture is rebuilt for another reason, or this HDR format cannot be shown as it is.</string>
     <string name="tv_wide_gamut_imposed_kept">Kept whatever is chosen here: the server is set never to convert HDR.</string>
+    <string name="tv_wide_gamut_brightness">HDR conversion</string>
+    <string name="tv_wide_gamut_brightness_why">For this film only. Brightens a converted HDR film that looks too dark, without burning its highlights.</string>
+    <string name="tv_wide_gamut_brightness_standard">Standard</string>
+    <string name="tv_wide_gamut_brightness_bright">Bright</string>
+    <string name="tv_wide_gamut_brightness_brighter">Brighter</string>
     <string name="tv_words_offset">Subtitle sync</string>
     <string name="tv_words_offset_why">Adjust subtitle timing if it is ahead of or behind the video.</string>
     <string name="tv_sound_offset">Audio sync</string>
@@ -309,6 +314,7 @@
     <string name="tv_hdr_automatic">Automatic</string>
     <string name="tv_hdr_always_convert">Always convert</string>
     <string name="tv_hdr_never_convert">Never convert</string>
+    <string name="tv_setting_hdr_brightness">HDR conversion brightness</string>
     <string name="tv_setting_audio_language">Audio language</string>
     <string name="tv_setting_subtitle_language">Subtitle language</string>
     <string name="tv_language_none">No preference</string>

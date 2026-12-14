@@ -72,6 +72,7 @@ import app.melyxar.tv.play.WordsSample
 import app.melyxar.tv.play.WordsSize
 import app.melyxar.tv.play.named
 import app.melyxar.tv.play.passSoundOn
+import app.melyxar.tv.play.wideGamutBrightnessName
 import app.melyxar.tv.play.soundPassedOn
 import app.melyxar.tv.probe.Part
 import app.melyxar.tv.probe.Probe
@@ -352,6 +353,17 @@ fun SettingsScreen(sessions: Sessions) {
                         Line("hdr", title, stringResource(hdrName(chosen.wideGamut)), memory) {
                             ask(title, chosen.wideGamutChoices, names, chosen.wideGamut) { gamut ->
                                 preferences.change({ it.copy(wideGamut = gamut) }, buildJsonObject { put("wide_gamut", gamut) })
+                            }
+                        }
+                        val brightnessTitle = stringResource(R.string.tv_setting_hdr_brightness)
+                        val steps = chosen.wideGamutBrightnessChoices
+                        val stepNames = steps.map { stringResource(wideGamutBrightnessName(it)) }
+                        Line("hdr-brightness", brightnessTitle, stringResource(wideGamutBrightnessName(chosen.wideGamutBrightness)), memory) {
+                            ask(brightnessTitle, steps, stepNames, chosen.wideGamutBrightness) { step ->
+                                preferences.change(
+                                    { it.copy(wideGamutBrightness = step) },
+                                    buildJsonObject { put("wide_gamut_brightness", step) },
+                                )
                             }
                         }
                     }

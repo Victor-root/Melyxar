@@ -33,6 +33,7 @@ enum class Menu(val from: Menu? = null) {
     Speed(Settings),
     Quality(Settings),
     WideGamut(Settings),
+    WideGamutBrightness(Settings),
     Brightness(Settings),
     Contrast(Settings),
     WordsOffset(Settings),
@@ -215,6 +216,11 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
                 wideGamut?.let {
                     Menu.WideGamut to stringResource(if (it.converted) R.string.tv_wide_gamut_converted else R.string.tv_wide_gamut_kept)
                 },
+                // Only while the server converts it: kept as it is, the film
+                // is as bright as the screen makes it.
+                wideGamut?.takeIf { it.converted }?.let {
+                    Menu.WideGamutBrightness to stringResource(wideGamutBrightnessName(it.brightness))
+                },
                 (Menu.Brightness to lightName(playback.brightness)).takeIf { playback.lightsThePicture },
                 (Menu.Contrast to lightName(playback.contrast)).takeIf { playback.lightsThePicture },
                 Menu.WordsOffset to offsetName(playback.wordsOffset),
@@ -294,6 +300,20 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
                 )
             }
         }
+        Menu.WideGamutBrightness -> {
+            val steps = listOf<String?>(null) + plan.wideGamut?.brightnessChoices.orEmpty()
+            ChoiceList(
+                title = settingName(menu),
+                choices = steps.map { step ->
+                    stringResource(step?.let(::wideGamutBrightnessName) ?: R.string.tv_wide_gamut_account)
+                },
+                chosen = steps.indexOf(playback.wideGamutBrightness),
+                onChoose = { playback.chooseWideGamutBrightness(steps[it]) },
+                onClose = back,
+                modifier = placed,
+                note = stringResource(R.string.tv_wide_gamut_brightness_why),
+            )
+        }
     }
 }
 
@@ -348,6 +368,7 @@ private fun settingName(menu: Menu): String = stringResource(
     when (menu) {
         Menu.Quality -> R.string.tv_quality
         Menu.WideGamut -> R.string.tv_wide_gamut
+        Menu.WideGamutBrightness -> R.string.tv_wide_gamut_brightness
         Menu.WordsOffset -> R.string.tv_words_offset
         Menu.Brightness -> R.string.tv_brightness
         Menu.Contrast -> R.string.tv_contrast
@@ -365,6 +386,14 @@ private fun settingName(menu: Menu): String = stringResource(
 
 /** A step of light as the reader's language writes a share: "120%". */
 private fun lightName(light: Float): String = NumberFormat.getPercentInstance().format(light)
+
+/** What a step of brightness of converted HDR is called, in the player and
+ *  in the settings alike. */
+internal fun wideGamutBrightnessName(step: String): Int = when (step) {
+    "bright" -> R.string.tv_wide_gamut_brightness_bright
+    "brighter" -> R.string.tv_wide_gamut_brightness_brighter
+    else -> R.string.tv_wide_gamut_brightness_standard
+}
 
 /** A track as a viewer tells it apart: its language, then what the sound is
  *  made of, then its own title. */

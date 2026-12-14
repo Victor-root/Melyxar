@@ -79,6 +79,10 @@ data class Preferences(
     /** What is done with a film of wide gamut colour, and every choice. */
     val wideGamut: String = "automatic",
     val wideGamutChoices: List<String> = emptyList(),
+    /** How bright such a film comes out where it is converted, and every
+     *  step, darkest first. */
+    val wideGamutBrightness: String = "standard",
+    val wideGamutBrightnessChoices: List<String> = emptyList(),
     /** The languages the libraries hold, which are what is offered. */
     val audioLanguages: List<String> = emptyList(),
     val subtitleLanguages: List<String> = emptyList(),
@@ -499,6 +503,10 @@ data class WideGamutHandling(
     /** Whether the viewer's choice decided it: when it did not, choosing
      *  otherwise changes nothing. */
     val followsChoice: Boolean,
+    /** How bright it comes out where it is converted, and the steps offered,
+     *  darkest first. */
+    val brightness: String = "standard",
+    val brightnessChoices: List<String> = emptyList(),
 )
 
 /** A film the server rebuilds as it is watched, and where to read it. */

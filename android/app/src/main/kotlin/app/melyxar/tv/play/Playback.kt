@@ -199,6 +199,11 @@ class Playback(
     var wideGamut by mutableStateOf<String?>(null)
         private set
 
+    /** How bright the film's HDR comes out once converted, for this film
+     *  alone: standard, bright or brighter, or the account's own choice. */
+    var wideGamutBrightness by mutableStateOf<String?>(null)
+        private set
+
     var speed by mutableFloatStateOf(1f)
         private set
 
@@ -383,7 +388,7 @@ class Playback(
     /** The subtitle the server paints into the film, if any. */
     private val paintedChoice: TrackChoice get() = painted?.let { TrackChoice.Painted(it.id) } ?: TrackChoice.Unsaid
 
-    private suspend fun asked(subtitle: TrackChoice) = Asked(profileOf(context, held), audio, subtitle, wideGamut, soundAsked)
+    private suspend fun asked(subtitle: TrackChoice) = Asked(profileOf(context, held), audio, subtitle, wideGamut, wideGamutBrightness, soundAsked)
 
     /** Plays a plan from [at] seconds: the file itself, or a film rebuilt
      *  from there, paused unless [going]. */
@@ -532,6 +537,14 @@ class Playback(
             return
         }
         wideGamut = choice
+        again(paintedChoice)
+    }
+
+    fun chooseWideGamutBrightness(step: String?) {
+        if (step == wideGamutBrightness) {
+            return
+        }
+        wideGamutBrightness = step
         again(paintedChoice)
     }
 
