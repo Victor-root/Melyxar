@@ -40,18 +40,8 @@ impl VideoCapability {
 
     /// Whether this capability covers a stream.
     pub fn covers(&self, codec: &str, profile: Option<&str>, level: Option<i32>) -> bool {
-        if !self.codec.eq_ignore_ascii_case(codec) {
+        if !self.covers_the_profile(codec, profile) {
             return false;
-        }
-        if !self.profiles.is_empty() {
-            let accepted = profile.is_some_and(|value| {
-                self.profiles
-                    .iter()
-                    .any(|allowed| allowed.eq_ignore_ascii_case(value))
-            });
-            if !accepted {
-                return false;
-            }
         }
         match (self.max_level, level) {
             (Some(max), Some(actual)) => actual <= max,
@@ -59,6 +49,20 @@ impl VideoCapability {
             // perfectly playable files for no reason.
             _ => true,
         }
+    }
+
+    /// Whether this capability covers a stream's codec and profile, whatever
+    /// its level.
+    pub fn covers_the_profile(&self, codec: &str, profile: Option<&str>) -> bool {
+        if !self.codec.eq_ignore_ascii_case(codec) {
+            return false;
+        }
+        self.profiles.is_empty()
+            || profile.is_some_and(|value| {
+                self.profiles
+                    .iter()
+                    .any(|allowed| allowed.eq_ignore_ascii_case(value))
+            })
     }
 }
 

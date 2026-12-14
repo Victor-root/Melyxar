@@ -446,10 +446,11 @@ pub async fn plan(
     // For a film of wide gamut colour, what the browser said it shows as it
     // is and what the viewer chose: together, why it was or was not
     // converted, which nothing else on a screen says.
-    let has_wide_gamut = tracks.iter().any(|track| match &track.kind {
-        melyxar_core::media::TrackKind::Video(details) => details.hdr.is_some(),
-        _ => false,
+    let film_picture = tracks.iter().find_map(|track| match &track.kind {
+        melyxar_core::media::TrackKind::Video(details) => Some(details),
+        _ => None,
     });
+    let has_wide_gamut = film_picture.is_some_and(|details| details.hdr.is_some());
     let wide_gamut_shown = has_wide_gamut.then(|| wide_gamut_shown(&profile));
     tracing::info!(
         account = %who.name,
@@ -482,6 +483,19 @@ pub async fn plan(
         // to what height: what decides whether a card is offered the film at
         // all, and nowhere else to be read afterwards.
         client_decodes_rebuilt = ?profile.rebuilt_video,
+        // What the client said it reads of this film's own codec, beside what
+        // the film is: whether it is the profile or the level it stops short
+        // of, which is what decides whether the film is rebuilt at all.
+        client_reads_this_codec = ?film_picture.map(|details| {
+            profile
+                .video
+                .iter()
+                .filter(|capability| capability.codec.eq_ignore_ascii_case(&details.codec))
+                .map(|capability| (capability.profiles.clone(), capability.max_level))
+                .collect::<Vec<_>>()
+        }),
+        film_profile = film_picture.and_then(|details| details.profile.as_deref()),
+        film_level = film_picture.and_then(|details| details.level),
         client_tallest = profile.max_height,
         wide_gamut = has_wide_gamut.then_some(wide_gamut.as_str()),
         wide_gamut_shown = wide_gamut_shown.as_deref(),

@@ -73,6 +73,14 @@ pub enum Reason {
         codec: String,
         profile: Option<String>,
     },
+    /// The client reads the codec and the profile, but not as high a level:
+    /// the picture is larger or heavier than its decoder goes.
+    VideoLevelTooHigh {
+        codec: String,
+        profile: Option<String>,
+        level: Option<i32>,
+        max_level: Option<i32>,
+    },
     ResolutionTooHigh {
         height: i32,
         max_height: i32,
@@ -132,6 +140,25 @@ pub enum Reason {
     /// The client cannot switch tracks inside a file it plays directly, so
     /// choosing another one means rebuilding the stream.
     NonDefaultTrackSelected,
+}
+
+impl Reason {
+    /// Whether this reason, on its own, has the picture rebuilt: what a
+    /// viewer is told when a choice that would keep the picture as it is
+    /// cannot be offered.
+    pub fn rebuilds_the_picture(&self) -> bool {
+        matches!(
+            self,
+            Self::VideoCodecNotSupported { .. }
+                | Self::VideoProfileNotSupported { .. }
+                | Self::VideoLevelTooHigh { .. }
+                | Self::ResolutionTooHigh { .. }
+                | Self::InterlacedPicture
+                | Self::BitrateTooHigh { .. }
+                | Self::SubtitleMustBeBurnedIn { .. }
+                | Self::SubtitleFormatNotDrawnByClient { .. }
+        )
+    }
 }
 
 /// What to do with each stream.
@@ -555,7 +582,25 @@ fn decide_video(
             .video
             .iter()
             .any(|capability| capability.codec.eq_ignore_ascii_case(&details.codec));
-        if codec_known {
+        // The profile read, but only up to a lower level: said apart, since a
+        // device that reads Main 10 and one that does not are not the same
+        // answer, and a viewer was told the second when it was the first.
+        let highest_level = profile
+            .video
+            .iter()
+            .filter(|capability| {
+                capability.covers_the_profile(&details.codec, details.profile.as_deref())
+            })
+            .map(|capability| capability.max_level)
+            .max();
+        if let Some(max_level) = highest_level {
+            reasons.push(Reason::VideoLevelTooHigh {
+                codec: details.codec.clone(),
+                profile: details.profile.clone(),
+                level: details.level,
+                max_level,
+            });
+        } else if codec_known {
             reasons.push(Reason::VideoProfileNotSupported {
                 codec: details.codec.clone(),
                 profile: details.profile.clone(),
@@ -1706,6 +1751,55 @@ mod tests {
             .reasons
             .iter()
             .any(|reason| matches!(reason, Reason::InterlacedPicture)));
+    }
+
+    #[test]
+    fn a_profile_read_only_to_a_lower_level_is_told_apart_from_one_not_read() {
+        // The film is High at level 4.0. Read up to 3.1 only, it is the level
+        // that is too high, and the viewer is told so; a picture rebuilt for
+        // it cannot keep its wide gamut colour either way.
+        let mut profile = ClientProfile::conservative_browser();
+        profile.containers.push("matroska".into());
+        profile.video = vec![crate::profile::VideoCapability {
+            codec: "h264".into(),
+            profiles: vec!["High".into()],
+            max_level: Some(31),
+        }];
+        let source = source(
+            "matroska,webm",
+            vec![
+                video_track(0, "h264", 1080, None),
+                audio_track(1, "aac", 2, true),
+            ],
+        );
+        let decision = decide(&source, &request(&profile));
+
+        let level = decision
+            .reasons
+            .iter()
+            .find(|reason| matches!(reason, Reason::VideoLevelTooHigh { .. }))
+            .expect("the level is said");
+        assert_eq!(
+            level,
+            &Reason::VideoLevelTooHigh {
+                codec: "h264".into(),
+                profile: Some("High".into()),
+                level: Some(40),
+                max_level: Some(31),
+            }
+        );
+        assert!(level.rebuilds_the_picture());
+        assert!(!decision
+            .reasons
+            .iter()
+            .any(|reason| matches!(reason, Reason::VideoProfileNotSupported { .. })));
+    }
+
+    #[test]
+    fn only_what_concerns_the_picture_is_said_to_rebuild_it() {
+        assert!(Reason::InterlacedPicture.rebuilds_the_picture());
+        assert!(!Reason::AudioCodecNotSupported { codec: "ac3".into() }.rebuilds_the_picture());
+        assert!(!Reason::WideGamutRebuiltAsStandard { format: HdrFormat::Hdr10 }.rebuilds_the_picture());
     }
 
     #[test]

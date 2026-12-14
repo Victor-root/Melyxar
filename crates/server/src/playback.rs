@@ -298,6 +298,9 @@ struct WideGamutView {
     custom_level: u8,
     lowest_level: u8,
     highest_level: u8,
+    /// Why the picture is rebuilt whatever is chosen, when it is: what a
+    /// player says in place of the choices it cannot offer.
+    rebuilt_for: Vec<serde_json::Value>,
 }
 
 /// What the file holds, as the analyser read it.
@@ -570,6 +573,13 @@ fn plan_view(plan: &PlayPlan) -> PlanView {
                 custom_level: plan.wide_gamut_custom_level.get(),
                 lowest_level: WideGamutLevel::LOWEST,
                 highest_level: WideGamutLevel::HIGHEST,
+                rebuilt_for: plan
+                    .decision
+                    .reasons
+                    .iter()
+                    .filter(|reason| reason.rebuilds_the_picture())
+                    .map(|reason| serde_json::to_value(reason).unwrap_or(serde_json::Value::Null))
+                    .collect(),
             }),
         film,
         sound_offset_seconds: plan.sync.sound.as_seconds_f64(),
