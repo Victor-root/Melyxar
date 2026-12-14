@@ -87,12 +87,18 @@ const PLAY_ICON = 34;
  * button pressed with the mouse keeps the keyboard, and it used to take
  * them: the arrows moved the sound slider by a hundredth without the player
  * hearing of it, and the space bar pressed the last button again.
+ *
+ * Except a slider in an open panel: it is reached there to be moved, and its
+ * arrows jumped the film by thirty seconds instead.
  */
 function isTypedIn(target: EventTarget | null): boolean {
   if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
     return true;
   }
-  return target instanceof HTMLInputElement && target.type !== "range";
+  if (!(target instanceof HTMLInputElement)) {
+    return false;
+  }
+  return target.type !== "range" || target.closest(".player-menu") !== null;
 }
 
 /** How large what a key did is drawn in the middle of the picture. */

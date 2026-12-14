@@ -141,6 +141,7 @@ export const FINDABLE: FindableSection[] = [
       ["settings.picture", "settings.picture_why"],
       ["settings.wide_gamut"],
       ["settings.wide_gamut_brightness"],
+      ["wide_gamut_brightness.level"],
       ["settings.steps", "settings.steps_why"],
       ["settings.step_on"],
       ["settings.step_back"],
@@ -166,6 +167,7 @@ export const FINDABLE: FindableSection[] = [
         "wide_gamut_brightness.standard",
         "wide_gamut_brightness.bright",
         "wide_gamut_brightness.brighter",
+        "wide_gamut_brightness.custom",
       ],
       "settings.resuming": [
         "settings.resume_min_percent",

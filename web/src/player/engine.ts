@@ -213,6 +213,9 @@ export interface Playback {
   /** How bright the film's wide gamut colour comes out once converted, for
    *  this film alone, and null when that is left to the account's choice. */
   wideGamutBrightness: WideGamutBrightness | null;
+  /** Where a custom brightness stands for this film alone, null when that
+   *  is left to the account's own. */
+  wideGamutCustomLevel: number | null;
   speed: number;
   /** Chooses a soundtrack and a subtitle, and remembers the choice. */
   choose: (audio: string | null, subtitle: string | null) => void;
@@ -220,6 +223,7 @@ export interface Playback {
   setCodec: (key: string) => void;
   setWideGamut: (choice: WideGamutChoice | null) => void;
   setWideGamutBrightness: (step: WideGamutBrightness) => void;
+  setWideGamutCustomLevel: (level: number) => void;
   setSpeed: (value: number) => void;
   /** A hand landing on the bar, and coming off it, saying what it did. */
   viewerMoving: () => void;
@@ -407,6 +411,7 @@ export function usePlayback({
   /* How bright it comes out once converted, over the account's own choice,
      for the same reason and with the same reach. */
   const [wideGamutBrightness, setWideGamutBrightness] = useState<WideGamutBrightness | null>(null);
+  const [wideGamutCustomLevel, setWideGamutCustomLevel] = useState<number | null>(null);
   /* Which picture the browser has actually opened. Null until it has: the
      words are hung on the picture, and only once it is there. */
   const [readyPicture, setReadyPicture] = useState<string | null>(null);
@@ -487,6 +492,7 @@ export function usePlayback({
             preferred_video_codec: requestedCodec(codec),
             wide_gamut: wideGamut,
             wide_gamut_brightness: wideGamutBrightness,
+            wide_gamut_custom_level: wideGamutCustomLevel,
             sound_offset_seconds: askedSoundOffset,
             // This is the player about to show the film, which is what makes
             // it one being watched.
@@ -517,7 +523,7 @@ export function usePlayback({
         }
       });
     return () => controller.abort();
-  }, [sourceId, workId, audioId, subtitleId, fromTheStart, startAt, asked, codec, wideGamut, wideGamutBrightness, choiceSerial, askedSoundOffset]);
+  }, [sourceId, workId, audioId, subtitleId, fromTheStart, startAt, asked, codec, wideGamut, wideGamutBrightness, wideGamutCustomLevel, choiceSerial, askedSoundOffset]);
 
   const rebuilt = plan !== null && !canBePlayedAsItIs(plan);
   /* A subtitle made of pictures has to be painted into the picture, so the one
@@ -536,7 +542,11 @@ export function usePlayback({
      over alongside the picture changes none of it, so turning subtitles on
      must not throw away a conversion already under way and make the viewer
      wait through it again. */
-  const convertedBrightness = plan?.wide_gamut?.converted ? plan.wide_gamut.brightness : "";
+  /* How bright the conversion is, the point of a custom one included: moving
+     it is a film converted again. */
+  const convertedBrightness = plan?.wide_gamut?.converted
+    ? `${plan.wide_gamut.brightness}${plan.wide_gamut.brightness === "custom" ? plan.wide_gamut.custom_level : ""}`
+    : "";
   const beingProduced = rebuilt
     ? `${plan.method}:${audioId ?? ""}:${paintedIn ?? ""}:${plan.wide_gamut?.converted ?? ""}:${convertedBrightness}:${planFor ?? ""}:${codecFor ?? ""}:${plan.sound_offset_seconds}:${afresh}`
     : null;
@@ -593,6 +603,7 @@ export function usePlayback({
           preferred_video_codec: requestedCodec(codec),
           wide_gamut: wideGamut,
           wide_gamut_brightness: wideGamutBrightness,
+          wide_gamut_custom_level: wideGamutCustomLevel,
           sound_offset_seconds: plan?.sound_offset_seconds,
           start_at_seconds: openedAt.current,
         }),
@@ -1659,12 +1670,14 @@ export function usePlayback({
     codec,
     wideGamut,
     wideGamutBrightness,
+    wideGamutCustomLevel,
     speed,
     choose,
     setQuality,
     setCodec,
     setWideGamut,
     setWideGamutBrightness,
+    setWideGamutCustomLevel,
     setSpeed,
     viewerMoving,
     viewerMoved,

@@ -16,7 +16,7 @@ import type { SheetName } from "./drawer";
 import { SPEEDS } from "./engine";
 import { LIGHTS, lightName, lightsThePicture } from "./picture-light";
 import type { Playback } from "./engine";
-import { Line, Menu, OffsetSlider, offsetSaid } from "./menu";
+import { Line, Menu, MenuSlider, OffsetSlider, offsetSaid } from "./menu";
 import type { Surroundings } from "./overlay";
 import { ADAPTIVE, AS_IT_IS, QUALITIES, qualityName, rungShortName } from "./quality";
 import type { Wording } from "../readable";
@@ -496,10 +496,16 @@ function sheetFor(
                 label={t("player.wide_gamut")}
                 value={
                   plan.wide_gamut.converted
-                    ? `${t("player.wide_gamut.converted")} · ${t(`wide_gamut_brightness.${plan.wide_gamut.brightness}`)}`
+                    ? `${t("player.wide_gamut.converted")} · ${t(`wide_gamut_brightness.${plan.wide_gamut.brightness}`)}${
+                        plan.wide_gamut.brightness === "custom" ? ` ${plan.wide_gamut.custom_level}` : ""
+                      }`
                     : t("player.wide_gamut.kept")
                 }
-                changed={playback.wideGamut !== null || playback.wideGamutBrightness !== null}
+                changed={
+                  playback.wideGamut !== null ||
+                  playback.wideGamutBrightness !== null ||
+                  playback.wideGamutCustomLevel !== null
+                }
                 into
                 onPick={() => onPanel("settings.wide_gamut")}
               />
@@ -697,6 +703,18 @@ function sheetFor(
                     onPick={() => playback.setWideGamutBrightness(step)}
                   />
                 ))}
+                {(playback.wideGamutBrightness ?? handling.brightness) === "custom" && (
+                  <MenuSlider
+                    label={t("wide_gamut_brightness.level")}
+                    value={playback.wideGamutCustomLevel ?? handling.custom_level}
+                    min={handling.lowest_level}
+                    max={handling.highest_level}
+                    step={1}
+                    said={String}
+                    changed={() => false}
+                    onCommit={playback.setWideGamutCustomLevel}
+                  />
+                )}
               </>
             )}
           </>

@@ -109,6 +109,19 @@ export function MyPlayback() {
               onPick={(wide_gamut_brightness) => change({ wide_gamut_brightness })}
             />
           </Setting>
+          {kept.wide_gamut_brightness === "custom" && (
+            <Setting label={t("wide_gamut_brightness.level")}>
+              <Slider
+                label={t("wide_gamut_brightness.level")}
+                value={kept.wide_gamut_custom_level}
+                min={kept.wide_gamut_lowest_level}
+                max={kept.wide_gamut_highest_level}
+                step={1}
+                shown={String(kept.wide_gamut_custom_level)}
+                onChange={(wide_gamut_custom_level) => change({ wide_gamut_custom_level })}
+              />
+            </Setting>
+          )}
         </Panel>
       )}
 

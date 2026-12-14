@@ -1890,13 +1890,17 @@ export interface WideGamutHandling {
    *  darkest first. */
   brightness: WideGamutBrightness;
   brightness_choices: WideGamutBrightness[];
+  /** Where a custom step stands, and the ends of the scale it moves on. */
+  custom_level: number;
+  lowest_level: number;
+  highest_level: number;
 }
 
 /** What a viewer wants done with a film of wide gamut colour. */
 export type WideGamutChoice = "automatic" | "always_convert" | "never_convert";
 
 /** How bright a film of wide gamut colour comes out once converted. */
-export type WideGamutBrightness = "low" | "standard" | "bright" | "brighter";
+export type WideGamutBrightness = "low" | "standard" | "bright" | "brighter" | "custom";
 
 /** What is drawn behind the pages: a painting of light, the drawn shelf, or
  *  nothing. */
@@ -2121,6 +2125,10 @@ export interface ViewerPreferences {
   /** How bright such a film comes out where it is converted. */
   wide_gamut_brightness: WideGamutBrightness;
   wide_gamut_brightness_choices: WideGamutBrightness[];
+  /** Where the custom step stands, and the ends of the scale it moves on. */
+  wide_gamut_custom_level: number;
+  wide_gamut_lowest_level: number;
+  wide_gamut_highest_level: number;
   /** How each library this account laid out anew is laid out, by library.
    *  One not named shows its posters. */
   library_views: Record<string, LibraryView>;

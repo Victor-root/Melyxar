@@ -90,14 +90,68 @@ function Switch({ on }: { on: boolean }) {
 }
 
 /**
- * The bar for shifting words against what plays: the subtitles of a film,
- * the lyrics of a song.
+ * A bar in a panel, said as a line above it.
  *
  * Held in a draft of its own while a hand is on it, and only handed over on
- * release: applying it moves every line, which a drag would otherwise ask
- * for many times a second for no reason, since only the place a hand lets go
- * of the bar was ever going to be watched from.
+ * release: what it sets is costly to apply (every line of the words moved, a
+ * film converted again), which a drag would otherwise ask for many times a
+ * second for no reason, since only the place a hand lets go of the bar was
+ * ever going to be watched from.
  */
+export function MenuSlider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  said,
+  changed,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  said: (value: number) => string;
+  /** Whether a value stands away from where it starts. */
+  changed: (value: number) => boolean;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    if (draft !== value) {
+      onCommit(draft);
+    }
+  };
+  return (
+    <>
+      <Line label={label} value={said(draft)} changed={changed(draft)} />
+      <div
+        className="player-menu-slider"
+        role="presentation"
+        style={{ ["--share" as string]: `${((draft - min) / (max - min)) * 100}` }}
+      >
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={draft}
+          aria-label={label}
+          onChange={(event) => setDraft(Number(event.target.value))}
+          onPointerUp={commit}
+          onKeyUp={commit}
+          onBlur={commit}
+        />
+      </div>
+    </>
+  );
+}
+
+/** The bar for shifting words against what plays: the subtitles of a film,
+ *  the lyrics of a song. */
 export function OffsetSlider({
   label,
   seconds,
@@ -112,31 +166,17 @@ export function OffsetSlider({
   step: number;
   onCommit: (seconds: number) => void;
 }) {
-  const [draft, setDraft] = useState(seconds);
-  useEffect(() => setDraft(seconds), [seconds]);
-  const commit = () => onCommit(draft);
   return (
-    <>
-      <Line label={label} value={offsetSaid(draft)} changed={draft !== 0} />
-      <div
-        className="player-menu-slider"
-        role="presentation"
-        style={{ ["--share" as string]: `${((draft + furthest) / (2 * furthest)) * 100}` }}
-      >
-        <input
-          type="range"
-          min={-furthest}
-          max={furthest}
-          step={step}
-          value={draft}
-          aria-label={label}
-          onChange={(event) => setDraft(Number(event.target.value))}
-          onPointerUp={commit}
-          onKeyUp={commit}
-          onBlur={commit}
-        />
-      </div>
-    </>
+    <MenuSlider
+      label={label}
+      value={seconds}
+      min={-furthest}
+      max={furthest}
+      step={step}
+      said={offsetSaid}
+      changed={(draft) => draft !== 0}
+      onCommit={onCommit}
+    />
   );
 }
 
