@@ -101,7 +101,7 @@ pub fn arguments(
         // At the standard brightness: a thumbnail is shared by every viewer,
         // whatever each chose for the films they watch.
         chain.push_str(&crate::wide_gamut::processor_filter(
-            melyxar_core::user::WideGamutBrightness::Standard,
+            melyxar_core::user::WideGamutLevel::default(),
         ));
     }
     // Named rather than left to be agreed between the filters and the encoder:

@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use melyxar_core::user::WideGamutBrightness;
+use melyxar_core::user::WideGamutLevel;
 
 use super::trials::WIDE_GAMUT_CODEC;
 use super::{
@@ -82,7 +82,7 @@ impl Driver for Cuda {
         card: &Card,
         sizing: Sizing,
         recipe: Option<ToneMapping>,
-        brightness: WideGamutBrightness,
+        brightness: WideGamutLevel,
         reads_the_film: bool,
     ) -> Vec<String> {
         match recipe {
@@ -328,14 +328,14 @@ mod tests {
         // In one plane, then to the layout the encoder takes on the way: a
         // picture of two planes came out of Vulkan green.
         let down = through_vulkan(true).filters_for(Some(1080), CONVERTED, true);
-        assert_eq!(down, converted_by_vulkan_and_brought_down(Some(1080).into(), WideGamutBrightness::Standard));
+        assert_eq!(down, converted_by_vulkan_and_brought_down(Some(1080).into(), WideGamutLevel::default()));
         assert!(down[0].contains("format=rgba"), "{down:?}");
         assert_eq!(down.last().map(String::as_str), Some("format=nv12"));
         // Read by the processor, the same chain: Vulkan takes the picture
         // from wherever it was read.
         assert_eq!(
             through_vulkan(false).filters_for(None, CONVERTED, false),
-            converted_by_vulkan_and_brought_down(Sizing::default(), WideGamutBrightness::Standard)
+            converted_by_vulkan_and_brought_down(Sizing::default(), WideGamutLevel::default())
         );
     }
 

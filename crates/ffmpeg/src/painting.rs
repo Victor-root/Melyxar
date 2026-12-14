@@ -34,7 +34,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use melyxar_core::time::Millis;
-use melyxar_core::user::WideGamutBrightness;
+use melyxar_core::user::WideGamutLevel;
 
 use crate::command::{rebuilt_size, Command, VideoEncode};
 use crate::hardware::{
@@ -266,7 +266,7 @@ pub fn announce(session: &str, index: u32, command: &Command) {
         picture_read_at = ?encode.picture_size,
         subtitle_sized_to = ?subtitle_sized_to,
         scale_to_height = encode.scale_to_height,
-        tone_map = encode.tone_map.map(|brightness| brightness.as_str()),
+        tone_map = encode.tone_map.map(WideGamutLevel::get),
         sound_read_apart = command.reads_the_sound_apart(),
         graph = command.picture_painted_with_subtitles(),
         "a subtitle made of pictures is painted onto the picture"
@@ -420,7 +420,7 @@ pub(crate) fn trial_on_vulkan_arguments(card: &Card, encoder: &str, to: &Path) -
         card.back_up(true),
     );
     let before = card
-        .filters_until_it_comes_down(Some(LOOKED_AT_HEIGHT), Some(WideGamutBrightness::default()), false)
+        .filters_until_it_comes_down(Some(LOOKED_AT_HEIGHT), Some(WideGamutLevel::default()), false)
         .join(",");
     trial_with(card.opening_arguments(false, true), &before, &place, encoder, Some(to))
 }

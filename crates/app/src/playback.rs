@@ -17,7 +17,7 @@ use melyxar_core::media_log::file_name_of;
 use melyxar_core::segments::MediaSegment;
 use melyxar_core::thumbnails::Thumbnails;
 use melyxar_core::time::Millis;
-use melyxar_core::user::{DownmixMethod, WideGamutBrightness, WideGamutChoice};
+use melyxar_core::user::{DownmixMethod, WideGamutBrightness, WideGamutChoice, WideGamutLevel};
 use melyxar_playback::decision::{decide, PlaybackRequest};
 
 pub use melyxar_database::sync_offsets::SyncOffsets;
@@ -72,6 +72,9 @@ pub struct PlayRequest {
     /// How bright such colour comes out once converted, for this playback
     /// alone, over the account's own choice. Absent leaves it to that choice.
     pub wide_gamut_brightness: Option<WideGamutBrightness>,
+    /// Where a custom brightness stands, for this playback alone, over the
+    /// account's own. Absent leaves it to that one.
+    pub wide_gamut_custom_level: Option<WideGamutLevel>,
     /// How far to move the sound against the picture, later when positive.
     /// Absent means where this account last put it for this file.
     pub sound_offset: Option<Millis>,
@@ -120,6 +123,11 @@ pub struct PlayPlan {
     /// converts it. On the plan for the same reason as the fold: the
     /// conversion is only performed later.
     pub wide_gamut_brightness: WideGamutBrightness,
+    /// Where that step stands on the scale, which is what the conversion is
+    /// told.
+    pub wide_gamut_level: WideGamutLevel,
+    /// Where a custom step stands, said to a player that offers to move it.
+    pub wide_gamut_custom_level: WideGamutLevel,
     /// How the picture will actually be rebuilt, when it is.
     ///
     /// Worked out here rather than where the tool is set going, because a page
@@ -387,6 +395,13 @@ pub async fn plan(
             .map(|values| values.wide_gamut_brightness)
             .unwrap_or_default()
     });
+    let wide_gamut_custom_level = request.wide_gamut_custom_level.unwrap_or_else(|| {
+        preferences.as_ref().map_or_else(
+            || melyxar_core::user::Preferences::default().wide_gamut_custom_level,
+            |values| values.wide_gamut_custom_level,
+        )
+    });
+    let wide_gamut_level = wide_gamut_brightness.level(wide_gamut_custom_level);
 
     let decision = decide(
         &media,
@@ -450,6 +465,7 @@ pub async fn plan(
         // How bright, and by what: the two things a film converted too dark
         // or too bright is asked about.
         wide_gamut_brightness = decision.tone_map.then_some(wide_gamut_brightness.as_str()),
+        wide_gamut_level = decision.tone_map.then_some(wide_gamut_level.get()),
         converted_by = decision.tone_map.then(|| what_converts(rebuild.as_ref())),
         picture_subtitle_painted = painting,
         card_paints_picture_subtitles = card
@@ -534,6 +550,8 @@ pub async fn plan(
         downmix,
         downmix_gain,
         wide_gamut_brightness,
+        wide_gamut_level,
+        wide_gamut_custom_level,
         rebuild,
         thumbnails,
         chapters,
@@ -1335,7 +1353,7 @@ fn encode_for(
     };
     encode.scale_to_height = rebuild.height;
     encode.max_bitrate = rebuild.bitrate;
-    encode.tone_map = plan.decision.tone_map.then_some(plan.wide_gamut_brightness);
+    encode.tone_map = plan.decision.tone_map.then_some(plan.wide_gamut_level);
     encode.burn_in_subtitle = painted_on;
     encode.picture_size = size_of(&plan.tracks);
     encode.margins = margins_of(&plan.tracks);
@@ -1646,6 +1664,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -1715,6 +1734,7 @@ mod tests {
                     preferred_video_codec: None,
                     wide_gamut: None,
                     wide_gamut_brightness: None,
+                    wide_gamut_custom_level: None,
                     sound_offset: None,
                 },
             )
@@ -1845,6 +1865,7 @@ mod tests {
             preferred_video_codec: None,
             wide_gamut: None,
             wide_gamut_brightness: None,
+            wide_gamut_custom_level: None,
             sound_offset: None,
         };
 
@@ -1886,6 +1907,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -1938,6 +1960,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -1976,6 +1999,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -2118,6 +2142,7 @@ mod tests {
                         preferred_video_codec: None,
                         wide_gamut: None,
                         wide_gamut_brightness: None,
+                        wide_gamut_custom_level: None,
                         sound_offset: None,
                     },
                 )
@@ -2309,6 +2334,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -2343,6 +2369,7 @@ mod tests {
                         preferred_video_codec: None,
                         wide_gamut: None,
                         wide_gamut_brightness: None,
+                        wide_gamut_custom_level: None,
                         sound_offset: None,
                     },
                 )
@@ -2398,6 +2425,7 @@ mod tests {
             preferred_video_codec: None,
             wide_gamut: None,
             wide_gamut_brightness: None,
+            wide_gamut_custom_level: None,
             sound_offset: None,
         };
 
@@ -2492,6 +2520,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -2535,6 +2564,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -2586,6 +2616,7 @@ mod tests {
             preferred_video_codec: None,
             wide_gamut: None,
             wide_gamut_brightness: None,
+            wide_gamut_custom_level: None,
             sound_offset,
         };
 
@@ -2639,6 +2670,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -2690,6 +2722,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -2746,6 +2779,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -2802,6 +2836,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -2838,6 +2873,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -3043,6 +3079,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -3468,6 +3505,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -3570,6 +3608,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -3726,6 +3765,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -3777,6 +3817,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -3846,6 +3887,7 @@ mod tests {
                     preferred_video_codec: None,
                     wide_gamut: None,
                     wide_gamut_brightness: None,
+                    wide_gamut_custom_level: None,
                     sound_offset: None,
                 },
             )
@@ -3968,6 +4010,7 @@ mod tests {
                     preferred_video_codec: None,
                     wide_gamut: None,
                     wide_gamut_brightness: None,
+                    wide_gamut_custom_level: None,
                     sound_offset: None,
                 },
             )
@@ -4044,6 +4087,7 @@ mod tests {
                     preferred_video_codec: None,
                     wide_gamut: None,
                     wide_gamut_brightness: None,
+                    wide_gamut_custom_level: None,
                     sound_offset: None,
                 },
             )
@@ -4126,6 +4170,7 @@ mod tests {
                 preferred_video_codec: None,
                 wide_gamut: None,
                 wide_gamut_brightness: None,
+                wide_gamut_custom_level: None,
                 sound_offset: None,
             },
         )
@@ -4160,6 +4205,7 @@ mod tests {
             preferred_video_codec: None,
             wide_gamut: None,
             wide_gamut_brightness: None,
+            wide_gamut_custom_level: None,
             sound_offset: None,
         };
 

@@ -42,7 +42,7 @@ pub(crate) use trials::{A_GENERATED_PICTURE_SIZE, LOOKED_AT_HEIGHT, TRIAL_HEIGHT
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use melyxar_core::user::WideGamutBrightness;
+use melyxar_core::user::WideGamutLevel;
 use serde::Serialize;
 
 /// The name the tool gives the card inside one invocation.
@@ -131,7 +131,7 @@ pub(crate) trait Driver: Sync {
         card: &Card,
         sizing: Sizing,
         recipe: Option<ToneMapping>,
-        brightness: WideGamutBrightness,
+        brightness: WideGamutLevel,
         reads_the_film: bool,
     ) -> Vec<String>;
 
@@ -493,7 +493,7 @@ impl Card {
     pub fn filters_for(
         &self,
         sizing: impl Into<Sizing>,
-        tone_map: Option<WideGamutBrightness>,
+        tone_map: Option<WideGamutLevel>,
         reads_the_film: bool,
     ) -> Vec<String> {
         self.chain(
@@ -509,7 +509,7 @@ impl Card {
     pub fn filters_until_it_comes_down(
         &self,
         sizing: impl Into<Sizing>,
-        tone_map: Option<WideGamutBrightness>,
+        tone_map: Option<WideGamutLevel>,
         reads_the_film: bool,
     ) -> Vec<String> {
         self.way.driver().chain(
@@ -535,7 +535,7 @@ impl Card {
         &self,
         sizing: Sizing,
         recipe: Option<ToneMapping>,
-        brightness: WideGamutBrightness,
+        brightness: WideGamutLevel,
         reads_the_film: bool,
     ) -> Vec<String> {
         let driver = self.way.driver();
@@ -601,7 +601,7 @@ fn vulkan_on_the_card() -> Vec<String> {
 ///
 /// It comes out in `VULKAN_LAYOUT`, in full range; what follows brings it to
 /// the encoder's layout, in standard range.
-fn converted_by_vulkan(sizing: Sizing, brightness: WideGamutBrightness) -> String {
+fn converted_by_vulkan(sizing: Sizing, brightness: WideGamutLevel) -> String {
     let cut = sizing
         .cut
         .map(|cut| {
@@ -620,7 +620,7 @@ fn converted_by_vulkan(sizing: Sizing, brightness: WideGamutBrightness) -> Strin
 /// layout every encoder takes.
 fn converted_by_vulkan_and_brought_down(
     sizing: Sizing,
-    brightness: WideGamutBrightness,
+    brightness: WideGamutLevel,
 ) -> Vec<String> {
     vec![
         converted_by_vulkan(sizing, brightness),
@@ -690,7 +690,7 @@ pub(crate) mod test_cards {
     use super::*;
 
     /// Colours converted, at the step every account starts on.
-    pub(crate) const CONVERTED: Option<WideGamutBrightness> = Some(WideGamutBrightness::Standard);
+    pub(crate) const CONVERTED: Option<WideGamutLevel> = Some(WideGamutLevel::STANDARD);
 
     /// An Intel card, with a say in what it was proved able to do.
     pub(crate) fn intel(can_scale: bool, can_tone_map: bool) -> Card {

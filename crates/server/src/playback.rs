@@ -26,7 +26,7 @@ use melyxar_app::AppState;
 use melyxar_core::id::MediaSourceId;
 use melyxar_core::media::TrackKind;
 use melyxar_core::time::{Millis, Timestamp};
-use melyxar_core::user::{User, WideGamutBrightness, WideGamutChoice};
+use melyxar_core::user::{User, WideGamutBrightness, WideGamutChoice, WideGamutLevel};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, ServerError};
@@ -143,6 +143,10 @@ struct PlanBody {
     /// alone, over the account's own choice. Absent leaves it to that choice.
     #[serde(default)]
     wide_gamut_brightness: Option<String>,
+    /// Where a custom brightness stands, from 1 to 10, for this playback
+    /// alone. Absent leaves it where the account keeps it.
+    #[serde(default)]
+    wide_gamut_custom_level: Option<i64>,
     /// Sent by a player about to show the film, rather than by a page asking
     /// only where it would resume: what is being watched starts here.
     #[serde(default)]
@@ -197,6 +201,7 @@ impl PlanBody {
                     })
                 })
                 .transpose()?,
+            wide_gamut_custom_level: self.wide_gamut_custom_level.map(WideGamutLevel::new),
             sound_offset: self
                 .sound_offset_seconds
                 .map(melyxar_app::playback::sync_offset)
@@ -289,6 +294,10 @@ struct WideGamutView {
     /// offers to change it to.
     brightness: &'static str,
     brightness_choices: Vec<&'static str>,
+    /// Where a custom step stands, and the ends of the scale it moves on.
+    custom_level: u8,
+    lowest_level: u8,
+    highest_level: u8,
 }
 
 /// What the file holds, as the analyser read it.
@@ -558,6 +567,9 @@ fn plan_view(plan: &PlayPlan) -> PlanView {
                 brightness_choices: WideGamutBrightness::every()
                     .map(WideGamutBrightness::as_str)
                     .to_vec(),
+                custom_level: plan.wide_gamut_custom_level.get(),
+                lowest_level: WideGamutLevel::LOWEST,
+                highest_level: WideGamutLevel::HIGHEST,
             }),
         film,
         sound_offset_seconds: plan.sync.sound.as_seconds_f64(),
@@ -1877,6 +1889,8 @@ mod tests {
             downmix: Default::default(),
             downmix_gain: melyxar_core::user::DEFAULT_DOWNMIX_GAIN,
             wide_gamut_brightness: WideGamutBrightness::Standard,
+            wide_gamut_level: WideGamutLevel::STANDARD,
+            wide_gamut_custom_level: WideGamutLevel::STANDARD,
             rebuild: None,
             thumbnails: None,
             chapters: vec![

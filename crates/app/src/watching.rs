@@ -1088,6 +1088,8 @@ mod tests {
             downmix: melyxar_core::user::DownmixMethod::default(),
             downmix_gain: 1.0,
             wide_gamut_brightness: Default::default(),
+            wide_gamut_level: Default::default(),
+            wide_gamut_custom_level: Default::default(),
             rebuild: None,
             thumbnails: None,
             chapters: Vec::new(),

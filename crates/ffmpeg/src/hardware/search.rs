@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use melyxar_core::user::WideGamutBrightness;
+use melyxar_core::user::WideGamutLevel;
 use serde::Serialize;
 
 use super::trials::{
@@ -245,7 +245,7 @@ impl CardSearch {
         // refuses what comes out of the one before it is exactly the failure
         // that only shows up in the middle of somebody's film.
         let chain = card
-            .chain(Some(TRIAL_HEIGHT).into(), None, WideGamutBrightness::default(), false)
+            .chain(Some(TRIAL_HEIGHT).into(), None, WideGamutLevel::default(), false)
             .join(",");
         let (can_scale, said) = try_it(
             ffmpeg,
@@ -295,7 +295,7 @@ impl CardSearch {
         for recipe in card.way.driver().recipes() {
             let reads = recipe.read_in_its_trial();
             let chain = card
-                .chain(Some(TRIAL_HEIGHT).into(), Some(*recipe), WideGamutBrightness::default(), reads)
+                .chain(Some(TRIAL_HEIGHT).into(), Some(*recipe), WideGamutLevel::default(), reads)
                 .join(",");
             let (worked, said) = try_it(
                 ffmpeg,
@@ -345,7 +345,7 @@ impl CardSearch {
             false => TRIAL_HEIGHT,
         };
         let chain = card
-            .chain(Some(height).into(), Some(recipe), WideGamutBrightness::default(), reads)
+            .chain(Some(height).into(), Some(recipe), WideGamutLevel::default(), reads)
             .join(",");
         let (looks, said) = looks_right(
             ffmpeg,
@@ -493,7 +493,7 @@ impl CardSearch {
                     .tone_mapping
                     .is_some_and(ToneMapping::fed_by_the_cards_own_reader);
             let chain = card
-                .filters_for(None, tone_map.then_some(WideGamutBrightness::default()), true)
+                .filters_for(None, tone_map.then_some(WideGamutLevel::default()), true)
                 .join(",");
             let (worked, said) = try_reading(
                 ffmpeg,

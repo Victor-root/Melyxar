@@ -239,7 +239,7 @@ fn video_encode_for(
     // decode, which the brightness of its picture does not change.
     encode.tone_map = against
         .wide_gamut
-        .then_some(melyxar_core::user::WideGamutBrightness::Standard);
+        .then_some(melyxar_core::user::WideGamutLevel::STANDARD);
     encode.max_bitrate = Some(crate::playback::rate_for(Some(height), codec));
     Ok(encode)
 }

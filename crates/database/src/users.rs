@@ -12,7 +12,7 @@ use melyxar_core::work::ResumeRules;
 use melyxar_core::user::{
     Backdrop, DownmixMethod, HeaderButton, HomeSection, LibraryView, Permissions,
     PlaybackQuality, Preferences, SubtitleMode, ThemeMode, User, WideGamutBrightness,
-    WideGamutChoice,
+    WideGamutChoice, WideGamutLevel,
 };
 use sqlx::{AssertSqlSafe, Row};
 
@@ -67,6 +67,7 @@ const WHAT_AN_ACCOUNT_IS: &str =
      p.step_back_seconds, p.step_on_seconds, p.resume_rewind_seconds,
      p.resume_min_percent, p.resume_max_percent, p.resume_min_seconds,
      p.resume_rules_per_kind, p.resume_rules_by_kind, p.wide_gamut, p.wide_gamut_brightness,
+     p.wide_gamut_custom_level,
      p.library_views,
      p.playback_quality";
 
@@ -472,7 +473,8 @@ impl Database {
                 hidden_home_sections = ?, step_back_seconds = ?,
                 step_on_seconds = ?, resume_rewind_seconds = ?, resume_min_percent = ?,
                 resume_max_percent = ?, resume_min_seconds = ?, resume_rules_per_kind = ?,
-                resume_rules_by_kind = ?, wide_gamut = ?, wide_gamut_brightness = ?, library_views = ?,
+                resume_rules_by_kind = ?, wide_gamut = ?, wide_gamut_brightness = ?, wide_gamut_custom_level = ?,
+                library_views = ?,
                 playback_quality = ?
              WHERE user_id = ?",
         )
@@ -514,6 +516,7 @@ impl Database {
         .bind(written_rules(&preferences.resume_rules_by_kind))
         .bind(preferences.wide_gamut.as_str())
         .bind(preferences.wide_gamut_brightness.as_str())
+        .bind(i64::from(preferences.wide_gamut_custom_level.get()))
         .bind(written_views(&preferences.library_views))
         .bind(preferences.playback_quality.as_str())
         .bind(id.to_db_string())
@@ -681,7 +684,7 @@ async fn write_an_account(
                                        banner_fills_the_screen, header_hides_on_scroll,
                                        header_hides_on_scroll_phone, hidden_at_the_door, home_order, step_back_seconds,
                                        step_on_seconds, wide_gamut, wide_gamut_brightness,
-                                       subtitle_mode,
+                                       wide_gamut_custom_level, subtitle_mode,
                                        home_sections, hidden_home_sections,
                                        resume_rewind_seconds, resume_min_percent,
                                        resume_max_percent, resume_min_seconds,
@@ -689,7 +692,7 @@ async fn write_an_account(
                                        header_buttons, buttons_in_the_bar, backdrop,
                                        backdrop_light, playback_quality)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id.to_db_string())
     .bind(&preferences.interface_language)
@@ -711,6 +714,7 @@ async fn write_an_account(
     .bind(preferences.step_on_seconds)
     .bind(preferences.wide_gamut.as_str())
     .bind(preferences.wide_gamut_brightness.as_str())
+    .bind(i64::from(preferences.wide_gamut_custom_level.get()))
     .bind(preferences.subtitle_mode.as_str())
     .bind(written_sections(&preferences.home_sections))
     .bind(written_sections(&preferences.hidden_home_sections))
@@ -860,6 +864,7 @@ pub(crate) fn build_user(row: &sqlx::sqlite::SqliteRow, allowed: &[(String,)]) -
                 &row.try_get::<String, _>("wide_gamut_brightness")?,
             )
             .unwrap_or_default(),
+            wide_gamut_custom_level: WideGamutLevel::new(row.try_get("wide_gamut_custom_level")?),
             library_views: read_views(&row.try_get::<String, _>("library_views")?),
             playback_quality: PlaybackQuality::parse(&row.try_get::<String, _>("playback_quality")?)
                 .unwrap_or_default(),
@@ -1697,7 +1702,8 @@ mod tests {
             step_back_seconds: 0,
             step_on_seconds: 30,
             wide_gamut: WideGamutChoice::NeverConvert,
-            wide_gamut_brightness: WideGamutBrightness::Brighter,
+            wide_gamut_brightness: WideGamutBrightness::Custom,
+            wide_gamut_custom_level: WideGamutLevel::new(9),
             playback_quality: PlaybackQuality::Adaptive,
             subtitle_mode: SubtitleMode::OnlyForced,
             home_sections: vec![HomeSection::Newest(anime)],
@@ -1765,6 +1771,7 @@ mod tests {
         assert_eq!(fresh.preferences.backdrop, Backdrop::Light);
         assert_eq!(fresh.preferences.backdrop_light, 1, "the light every page always wore");
         assert_eq!(fresh.preferences.wide_gamut_brightness, WideGamutBrightness::Standard);
+        assert_eq!(fresh.preferences.wide_gamut_custom_level.get(), 6);
         assert_eq!(
             loaded.preferences.step_back_seconds,
             melyxar_core::user::SHORTEST_STEP,
@@ -1772,7 +1779,8 @@ mod tests {
         );
         assert_eq!(loaded.preferences.step_on_seconds, 30);
         assert_eq!(loaded.preferences.wide_gamut, WideGamutChoice::NeverConvert);
-        assert_eq!(loaded.preferences.wide_gamut_brightness, WideGamutBrightness::Brighter);
+        assert_eq!(loaded.preferences.wide_gamut_brightness, WideGamutBrightness::Custom);
+        assert_eq!(loaded.preferences.wide_gamut_custom_level.get(), 9);
         assert_eq!(loaded.preferences.playback_quality, PlaybackQuality::Adaptive);
         assert_eq!(loaded.preferences.subtitle_mode, SubtitleMode::OnlyForced);
         assert_eq!(

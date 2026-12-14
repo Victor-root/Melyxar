@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use melyxar_core::user::WideGamutBrightness;
+use melyxar_core::user::WideGamutLevel;
 
 use super::trials::WIDE_GAMUT_CODEC;
 use super::{
@@ -118,7 +118,7 @@ impl Driver for Vaapi {
         card: &Card,
         sizing: Sizing,
         recipe: Option<ToneMapping>,
-        brightness: WideGamutBrightness,
+        brightness: WideGamutLevel,
         reads_the_film: bool,
     ) -> Vec<String> {
         match recipe {
@@ -249,7 +249,7 @@ impl Driver for Vaapi {
 /// The conversion takes the picture from wherever it was read, makes it
 /// smaller as it converts, and it comes down at its final size to be handed
 /// back up to the card. Handing it back up is `back_up`'s.
-fn through_vulkan(sizing: Sizing, brightness: WideGamutBrightness) -> Vec<String> {
+fn through_vulkan(sizing: Sizing, brightness: WideGamutLevel) -> Vec<String> {
     converted_by_vulkan_and_brought_down(sizing, brightness)
 }
 
@@ -544,7 +544,7 @@ mod tests {
              scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=tv"
             .to_string();
         let read_by_vulkan = on_the_card(true).filters_for(Some(1080), CONVERTED, true);
-        assert_eq!(read_by_vulkan, vec![converted_by_vulkan(Some(1080).into(), WideGamutBrightness::Standard), passed_on.clone()]);
+        assert_eq!(read_by_vulkan, vec![converted_by_vulkan(Some(1080).into(), WideGamutLevel::default()), passed_on.clone()]);
         // Vulkan hands a picture the processor read back to the processor,
         // where the card cannot map it from: it goes up first.
         let read_by_the_processor = on_the_card(false).filters_for(Some(1080), CONVERTED, false);
@@ -553,7 +553,7 @@ mod tests {
             vec![
                 "format=p010".to_string(),
                 "hwupload".to_string(),
-                converted_by_vulkan(Some(1080).into(), WideGamutBrightness::Standard),
+                converted_by_vulkan(Some(1080).into(), WideGamutLevel::default()),
                 passed_on,
             ]
         );
@@ -562,8 +562,8 @@ mod tests {
         }
         // One plane, full range, which is what passes across whole; the
         // card's filter brings it to the encoder's layout in standard range.
-        assert!(converted_by_vulkan(Sizing::default(), WideGamutBrightness::Standard).contains("format=rgba"));
-        assert!(converted_by_vulkan(Sizing::default(), WideGamutBrightness::Standard).contains("range=pc"));
+        assert!(converted_by_vulkan(Sizing::default(), WideGamutLevel::default()).contains("format=rgba"));
+        assert!(converted_by_vulkan(Sizing::default(), WideGamutLevel::default()).contains("range=pc"));
         // A film whose colours are left alone is not touched by any of it.
         assert_eq!(
             on_the_card(true).filters_for(None, None, true),
@@ -581,7 +581,7 @@ mod tests {
         assert!(!converting.takes_a_picture_subtitle(false));
         assert_eq!(
             converting.filters_until_it_comes_down(Some(720), CONVERTED, true),
-            vec![converted_by_vulkan(Some(720).into(), WideGamutBrightness::Standard)]
+            vec![converted_by_vulkan(Some(720).into(), WideGamutLevel::default())]
         );
     }
 
@@ -625,7 +625,7 @@ mod tests {
         // Read by Vulkan or by the processor, the same chain: the conversion
         // takes the picture from wherever it was read.
         for reads_the_film in [true, false] {
-            let mut expected = converted_by_vulkan_and_brought_down(Some(1080).into(), WideGamutBrightness::Standard);
+            let mut expected = converted_by_vulkan_and_brought_down(Some(1080).into(), WideGamutLevel::default());
             expected.push("format=nv12,hwupload=derive_device=vaapi".to_string());
             assert_eq!(
                 through_vulkan(true).filters_for(Some(1080), CONVERTED, reads_the_film),
@@ -643,7 +643,7 @@ mod tests {
         assert!(!converting.takes_a_picture_subtitle(false), "the picture stays up");
         assert_eq!(
             converting.filters_until_it_comes_down(Some(720), CONVERTED, true),
-            converted_by_vulkan_and_brought_down(Some(720).into(), WideGamutBrightness::Standard)
+            converted_by_vulkan_and_brought_down(Some(720).into(), WideGamutLevel::default())
         );
         assert_eq!(
             converting.back_up(true),

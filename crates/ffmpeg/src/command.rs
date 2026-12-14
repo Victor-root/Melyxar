@@ -15,7 +15,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use melyxar_core::time::Millis;
-use melyxar_core::user::{DownmixMethod, WideGamutBrightness};
+use melyxar_core::user::{DownmixMethod, WideGamutLevel};
 
 use crate::hardware::{Card, Cut, Sizing};
 use crate::painting;
@@ -114,7 +114,7 @@ pub struct VideoEncode {
     ///
     /// Absent leaves it as it is, for a screen that shows it: shown on one that
     /// does not, a picture left unconverted comes out washed out and grey.
-    pub tone_map: Option<WideGamutBrightness>,
+    pub tone_map: Option<WideGamutLevel>,
     /// Force a key frame at this interval, in milliseconds.
     ///
     /// This is what makes segments land on exact boundaries, which in turn is
@@ -1561,7 +1561,7 @@ mod tests {
         // slideshow with sound, against faster than real time this way.
         // Nobody can see the difference; everybody can see a film stutter.
         let mut encode = VideoEncode::software_h264();
-        encode.tone_map = Some(WideGamutBrightness::Standard);
+        encode.tone_map = Some(WideGamutLevel::default());
         encode.scale_to_height = Some(1080);
         let command = Command::new(
             Input::new("/media/film.mkv"),
@@ -1671,7 +1671,7 @@ mod tests {
             ..an_nvidia_card()
         };
         let mut encode = VideoEncode::on_a_card(&card, "hevc", true).expect("proved");
-        encode.tone_map = Some(WideGamutBrightness::Standard);
+        encode.tone_map = Some(WideGamutLevel::default());
         encode.scale_to_height = Some(1080);
         encode.burn_in_subtitle = Some(5);
         encode.picture_size = Some((3840, 1600));
@@ -1715,7 +1715,7 @@ mod tests {
             ..a_card()
         };
         let mut encode = VideoEncode::on_a_card(&card, "h264", true).expect("proved");
-        encode.tone_map = Some(WideGamutBrightness::Standard);
+        encode.tone_map = Some(WideGamutLevel::default());
         encode.scale_to_height = Some(720);
         encode.burn_in_subtitle = Some(4);
         encode.picture_size = Some((3840, 1600));
@@ -1753,7 +1753,7 @@ mod tests {
             ..a_card()
         };
         let mut encode = VideoEncode::on_a_card(&card, "h264", true).expect("proved");
-        encode.tone_map = Some(WideGamutBrightness::Standard);
+        encode.tone_map = Some(WideGamutLevel::default());
         encode.scale_to_height = Some(720);
         encode.burn_in_subtitle = Some(4);
         encode.picture_size = Some((3840, 1600));
@@ -1892,7 +1892,7 @@ mod tests {
         let mut encode =
             VideoEncode::on_a_card(&a_card(), "hevc", false).expect("this card produces it");
         encode.scale_to_height = Some(1080);
-        encode.tone_map = Some(WideGamutBrightness::Standard);
+        encode.tone_map = Some(WideGamutLevel::default());
         let args = arguments(
             &Command::new(
                 Input::new("/media/film.mkv"),
@@ -1918,7 +1918,7 @@ mod tests {
         // again is how a card refuses a film it was reading perfectly well.
         let mut encode = VideoEncode::on_a_card(&a_card(), "av1", true).expect("proved");
         encode.scale_to_height = Some(1080);
-        encode.tone_map = Some(WideGamutBrightness::Standard);
+        encode.tone_map = Some(WideGamutLevel::default());
         let args = arguments(
             &Command::new(
                 Input::new("/media/film.mkv"),
@@ -1955,7 +1955,7 @@ mod tests {
             right: 0,
         });
         encode.scale_to_height = height;
-        encode.tone_map = tone_map.then_some(WideGamutBrightness::Standard);
+        encode.tone_map = tone_map.then_some(WideGamutLevel::default());
         let args = arguments(
             &Command::new(
                 Input::new("/media/film.mkv"),

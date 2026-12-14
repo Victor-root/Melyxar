@@ -349,12 +349,14 @@ pub enum WideGamutBrightness {
     Standard,
     Bright,
     Brighter,
+    /// Any point of the scale, chosen by the viewer.
+    Custom,
 }
 
 impl WideGamutBrightness {
     /// Every step, darkest first, in the order a screen offers them.
-    pub const fn every() -> [Self; 4] {
-        [Self::Low, Self::Standard, Self::Bright, Self::Brighter]
+    pub const fn every() -> [Self; 5] {
+        [Self::Low, Self::Standard, Self::Bright, Self::Brighter, Self::Custom]
     }
 
     pub fn as_str(self) -> &'static str {
@@ -363,6 +365,19 @@ impl WideGamutBrightness {
             Self::Standard => "standard",
             Self::Bright => "bright",
             Self::Brighter => "brighter",
+            Self::Custom => "custom",
+        }
+    }
+
+    /// Where this step stands on the scale, the viewer's own point for a
+    /// custom one.
+    pub fn level(self, custom: WideGamutLevel) -> WideGamutLevel {
+        match self {
+            Self::Low => WideGamutLevel(2),
+            Self::Standard => WideGamutLevel::STANDARD,
+            Self::Bright => WideGamutLevel(4),
+            Self::Brighter => WideGamutLevel(5),
+            Self::Custom => custom,
         }
     }
 
@@ -372,6 +387,39 @@ impl WideGamutBrightness {
             .find(|step| step.as_str() == value)
     }
 }
+
+/// A point on the scale of brightness of converted wide gamut colour, from the
+/// darkest to the brightest. The named steps stand on it, the lowest of them
+/// second: below it is darker than the standards, above the last of them is
+/// for a viewer who wants more still.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WideGamutLevel(u8);
+
+impl WideGamutLevel {
+    pub const LOWEST: u8 = 1;
+    pub const HIGHEST: u8 = 10;
+    /// Where the step every account starts on stands.
+    pub const STANDARD: Self = Self(3);
+
+    /// A point brought onto the scale: a client can send anything.
+    pub fn new(level: i64) -> Self {
+        Self(level.clamp(i64::from(Self::LOWEST), i64::from(Self::HIGHEST)) as u8)
+    }
+
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for WideGamutLevel {
+    fn default() -> Self {
+        Self::STANDARD
+    }
+}
+
+/// Where a custom brightness stands until the viewer moves it: one point above
+/// the brightest named step, since choosing custom is asking for more.
+pub const DEFAULT_CUSTOM_WIDE_GAMUT_LEVEL: u8 = 6;
 
 /// What the picture of a film is held to, as the player offers it: the film
 /// as it is, the rung chosen for the connection, or one rung of the ladder.
@@ -870,6 +918,9 @@ pub struct Preferences {
     pub wide_gamut: WideGamutChoice,
     /// How bright such a film comes out where it is converted.
     pub wide_gamut_brightness: WideGamutBrightness,
+    /// Where the custom step stands on the scale, kept while another step is
+    /// chosen.
+    pub wide_gamut_custom_level: WideGamutLevel,
     /// What the picture of a film is held to, kept for every device.
     pub playback_quality: PlaybackQuality,
     /// The libraries this person changed the layout of, and how. One never
@@ -920,6 +971,7 @@ impl Default for Preferences {
             resume_rules_by_kind: Vec::new(),
             wide_gamut: WideGamutChoice::default(),
             wide_gamut_brightness: WideGamutBrightness::default(),
+            wide_gamut_custom_level: WideGamutLevel::new(i64::from(DEFAULT_CUSTOM_WIDE_GAMUT_LEVEL)),
             playback_quality: PlaybackQuality::default(),
             library_views: Vec::new(),
         }
@@ -1329,6 +1381,18 @@ mod tests {
         }
         assert_eq!(WideGamutBrightness::parse("blinding"), None);
         assert_eq!(WideGamutBrightness::default(), WideGamutBrightness::Standard);
+    }
+
+    #[test]
+    fn the_named_steps_stand_in_order_on_the_scale_and_custom_where_it_is_put() {
+        let custom = WideGamutLevel::new(9);
+        let levels: Vec<u8> = WideGamutBrightness::every()
+            .map(|step| step.level(custom).get())
+            .to_vec();
+        assert_eq!(levels, [2, 3, 4, 5, 9]);
+        assert_eq!(WideGamutLevel::default().get(), 3);
+        assert_eq!(WideGamutLevel::new(0).get(), WideGamutLevel::LOWEST);
+        assert_eq!(WideGamutLevel::new(99).get(), WideGamutLevel::HIGHEST);
     }
 
     #[test]
