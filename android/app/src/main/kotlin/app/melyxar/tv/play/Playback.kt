@@ -55,6 +55,10 @@ import kotlin.math.roundToLong
 /** How often the server is told where the film is, as the web tells it. */
 private const val REPORT_EVERY_MS = 10_000L
 
+/** How long the remote has to rest on a custom brightness before the film is
+ *  converted again at it: each press would start it over otherwise. */
+private const val LEVEL_SETTLES_MS = 700L
+
 /** How long a line to the server that broke waits before it is tied again. */
 private const val LINE_AGAIN_AFTER_MS = 3_000L
 
@@ -203,6 +207,13 @@ class Playback(
      *  alone: standard, bright or brighter, or the account's own choice. */
     var wideGamutBrightness by mutableStateOf<String?>(null)
         private set
+
+    /** Where a custom brightness stands for this film alone, or the
+     *  account's own when null. */
+    var wideGamutCustomLevel by mutableStateOf<Int?>(null)
+        private set
+
+    private var levelSettling: Job? = null
 
     var speed by mutableFloatStateOf(1f)
         private set
@@ -388,7 +399,7 @@ class Playback(
     /** The subtitle the server paints into the film, if any. */
     private val paintedChoice: TrackChoice get() = painted?.let { TrackChoice.Painted(it.id) } ?: TrackChoice.Unsaid
 
-    private suspend fun asked(subtitle: TrackChoice) = Asked(profileOf(context, held), audio, subtitle, wideGamut, wideGamutBrightness, soundAsked)
+    private suspend fun asked(subtitle: TrackChoice) = Asked(profileOf(context, held), audio, subtitle, wideGamut, wideGamutBrightness, wideGamutCustomLevel, soundAsked)
 
     /** Plays a plan from [at] seconds: the file itself, or a film rebuilt
      *  from there, paused unless [going]. */
@@ -546,6 +557,22 @@ class Playback(
         }
         wideGamutBrightness = step
         again(paintedChoice)
+    }
+
+    /** Moves a custom brightness [by] points, held to the scale. */
+    fun nudgeWideGamutCustomLevel(by: Int) {
+        val handling = plan?.wideGamut ?: return
+        val now = wideGamutCustomLevel ?: handling.customLevel
+        val level = (now + by).coerceIn(handling.lowestLevel, handling.highestLevel)
+        if (level == now) {
+            return
+        }
+        wideGamutCustomLevel = level
+        levelSettling?.cancel()
+        levelSettling = scope.launch {
+            delay(LEVEL_SETTLES_MS)
+            again(paintedChoice)
+        }
     }
 
     fun chooseLight(brightness: Float, contrast: Float) {

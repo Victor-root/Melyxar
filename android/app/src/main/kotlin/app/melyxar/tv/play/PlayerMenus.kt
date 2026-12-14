@@ -12,6 +12,7 @@ import app.melyxar.player.LIGHTS
 import app.melyxar.server.Track
 import app.melyxar.tv.languageName
 import app.melyxar.tv.look.ChoiceList
+import app.melyxar.tv.look.Nudge
 import app.melyxar.tv.look.Gutter
 import app.melyxar.tv.offsetName
 import app.melyxar.tv.soundName
@@ -215,7 +216,8 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
                 wideGamut?.let {
                     Menu.WideGamut to when (it.converted) {
                         true -> stringResource(R.string.tv_wide_gamut_converted) + " · " +
-                            stringResource(wideGamutBrightnessName(it.brightness))
+                            stringResource(wideGamutBrightnessName(it.brightness)) +
+                            (if (it.brightness == "custom") " ${playback.wideGamutCustomLevel ?: it.customLevel}" else "")
                         false -> stringResource(R.string.tv_wide_gamut_kept)
                     }
                 },
@@ -281,6 +283,7 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
             // as bright as the screen makes it.
             val steps = handling?.takeIf { it.converted }?.brightnessChoices.orEmpty()
             val brightness = playback.wideGamutBrightness ?: handling?.brightness
+            val custom = steps.indexOf("custom").takeIf { it >= 0 && brightness == "custom" }?.plus(choices.size)
             val inForce = choices.indexOfFirst { it.first == playback.wideGamut }
             val stepInForce = steps.indexOf(brightness).takeIf { it >= 0 }?.plus(choices.size)
             ChoiceList(
@@ -298,6 +301,15 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
                 },
                 onClose = back,
                 modifier = placed,
+                // Left open once something is chosen, as the web's panel: a
+                // custom brightness is moved with the arrows right after.
+                leadsOn = true,
+                nudges = if (custom == null || handling == null) emptyMap() else mapOf(
+                    custom to Nudge(
+                        said = (playback.wideGamutCustomLevel ?: handling.customLevel).toString(),
+                        by = playback::nudgeWideGamutCustomLevel,
+                    ),
+                ),
                 note = stringResource(
                     when {
                         offered -> R.string.tv_wide_gamut_why
@@ -385,6 +397,7 @@ internal fun wideGamutBrightnessName(step: String): Int = when (step) {
     "low" -> R.string.tv_wide_gamut_brightness_low
     "bright" -> R.string.tv_wide_gamut_brightness_bright
     "brighter" -> R.string.tv_wide_gamut_brightness_brighter
+    "custom" -> R.string.tv_wide_gamut_brightness_custom
     else -> R.string.tv_wide_gamut_brightness_standard
 }
 

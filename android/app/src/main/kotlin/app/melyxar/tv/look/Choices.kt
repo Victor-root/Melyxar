@@ -36,6 +36,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -79,7 +84,8 @@ private val LARGE = Scale(620.dp, 760.dp, 560.dp, 10.dp, 22.sp, 19.sp, 17.sp, 16
  *
  * A list holding two groups of choices heads the second, and any after it,
  * from [heads], by the place of their first choice, and ticks the one in
- * force in each, [ticked].
+ * force in each, [ticked]. A choice that also stands at a point the remote
+ * moves left and right says it, and moves it, through [nudges].
  */
 @Composable
 fun ChoiceList(
@@ -98,6 +104,7 @@ fun ChoiceList(
     large: Boolean = false,
     heads: Map<Int, String> = emptyMap(),
     ticked: Set<Int> = setOfNotNull(chosen),
+    nudges: Map<Int, Nudge> = emptyMap(),
 ) {
     val palette = LocalPalette.current
     val scale = if (large) LARGE else SMALL
@@ -140,6 +147,7 @@ fun ChoiceList(
                     swatch = swatches.getOrNull(at),
                     icon = icons.getOrNull(at),
                     chosen = at in ticked,
+                    nudge = nudges[at],
                     scale = scale,
                     onClick = {
                         onChoose(at)
@@ -152,6 +160,10 @@ fun ChoiceList(
     }
     LaunchedEffect(Unit) { start.requestFocus() }
 }
+
+/** A point a choice stands at, as it is said, and what moves it by one point
+ *  either way. */
+class Nudge(val said: String, val by: (Int) -> Unit)
 
 /** The head of a group of choices, ruled off from the group before it, in
  *  the words the web's player heads its groups with. */
@@ -181,6 +193,7 @@ private fun Choice(
     scale: Scale,
     onClick: () -> Unit,
     modifier: Modifier,
+    nudge: Nudge? = null,
 ) {
     val palette = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
@@ -194,6 +207,21 @@ private fun Choice(
             .clip(shape)
             .drawBehind { drawRect(palette.accent.copy(alpha = 0.26f * lit)) }
             .border(1.dp, palette.accent.copy(alpha = 0.45f * lit), shape)
+            .then(
+                nudge?.let {
+                    Modifier.onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) {
+                            return@onPreviewKeyEvent false
+                        }
+                        when (event.key) {
+                            Key.DirectionLeft -> it.by(-1)
+                            Key.DirectionRight -> it.by(1)
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        true
+                    }
+                } ?: Modifier,
+            )
             .clickable(interaction, indication = null, onClick = onClick)
             .padding(horizontal = scale.across, vertical = scale.down),
         verticalAlignment = Alignment.CenterVertically,
@@ -234,6 +262,19 @@ private fun Choice(
                 modifier = Modifier.padding(start = 12.dp),
             )
             Glyph(Icons.ChevronRight, palette.textFaint, scale.glyph - 2.dp, Modifier.padding(start = 4.dp))
+        }
+        // The arrows say the remote moves it, lit with the line.
+        nudge?.let {
+            val ink = if (bright) palette.text else palette.textFaint
+            Glyph(Icons.ChevronLeft, ink, scale.glyph - 2.dp, Modifier.padding(start = 12.dp))
+            Text(
+                it.said,
+                fontSize = scale.value,
+                color = if (bright) palette.text else palette.textSoft,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Glyph(Icons.ChevronRight, ink, scale.glyph - 2.dp)
         }
     }
 }

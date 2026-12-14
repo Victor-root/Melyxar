@@ -115,6 +115,7 @@
     <string name="tv_wide_gamut_brightness_standard">Standard</string>
     <string name="tv_wide_gamut_brightness_bright">Lumineux</string>
     <string name="tv_wide_gamut_brightness_brighter">Très lumineux</string>
+    <string name="tv_wide_gamut_brightness_custom">Personnalisé</string>
     <string name="tv_words_offset">Synchronisation des sous-titres</string>
     <string name="tv_words_offset_why">Ajustez le décalage des sous-titres s’ils sont en avance ou en retard sur la vidéo.</string>
     <string name="tv_sound_offset">Synchronisation du son</string>
@@ -320,6 +321,7 @@
     <string name="tv_hdr_always_convert">Toujours convertir</string>
     <string name="tv_hdr_never_convert">Ne jamais convertir</string>
     <string name="tv_setting_hdr_brightness">Luminosité de la conversion HDR</string>
+    <string name="tv_setting_hdr_level">Niveau personnalisé</string>
     <string name="tv_setting_audio_language">Langue audio</string>
     <string name="tv_setting_subtitle_language">Langue des sous-titres</string>
     <string name="tv_language_none">Aucune préférence</string>

@@ -366,6 +366,18 @@ fun SettingsScreen(sessions: Sessions) {
                                 )
                             }
                         }
+                        if (chosen.wideGamutBrightness == "custom") {
+                            val levelTitle = stringResource(R.string.tv_setting_hdr_level)
+                            val levels = (chosen.wideGamutLowestLevel..chosen.wideGamutHighestLevel).toList()
+                            Line("hdr-level", levelTitle, chosen.wideGamutCustomLevel.toString(), memory) {
+                                ask(levelTitle, levels, levels.map(Int::toString), chosen.wideGamutCustomLevel) { level ->
+                                    preferences.change(
+                                        { it.copy(wideGamutCustomLevel = level) },
+                                        buildJsonObject { put("wide_gamut_custom_level", level) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (open == "tracks") {

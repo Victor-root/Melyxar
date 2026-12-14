@@ -83,6 +83,10 @@ data class Preferences(
      *  step, darkest first. */
     val wideGamutBrightness: String = "standard",
     val wideGamutBrightnessChoices: List<String> = emptyList(),
+    /** Where the custom step stands, and the ends of the scale it moves on. */
+    val wideGamutCustomLevel: Int = 6,
+    val wideGamutLowestLevel: Int = 1,
+    val wideGamutHighestLevel: Int = 10,
     /** The languages the libraries hold, which are what is offered. */
     val audioLanguages: List<String> = emptyList(),
     val subtitleLanguages: List<String> = emptyList(),
@@ -507,6 +511,10 @@ data class WideGamutHandling(
      *  darkest first. */
     val brightness: String = "standard",
     val brightnessChoices: List<String> = emptyList(),
+    /** Where a custom step stands, and the ends of the scale it moves on. */
+    val customLevel: Int = 6,
+    val lowestLevel: Int = 1,
+    val highestLevel: Int = 10,
 )
 
 /** A film the server rebuilds as it is watched, and where to read it. */
