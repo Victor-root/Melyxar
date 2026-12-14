@@ -28,7 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 
 import { api, ApiError } from "../api";
 import { wasAbandoned } from "../asking";
-import type { HowItMoved, PlaybackPlan, PlaybackSession, Reading, WideGamutChoice } from "../api";
+import type { HowItMoved, PlaybackPlan, PlaybackSession, Reading, WideGamutBrightness, WideGamutChoice } from "../api";
 import { qualityCalled } from "./quality";
 import type { Quality } from "./quality";
 import { codecCalled, rememberCodec, requestedCodec, storedCodec } from "./codec";
@@ -210,12 +210,16 @@ export interface Playback {
   /** What is done with the film's wide gamut colour for this film alone, and
    *  null when that is left to the account's own choice. */
   wideGamut: WideGamutChoice | null;
+  /** How bright the film's wide gamut colour comes out once converted, for
+   *  this film alone, and null when that is left to the account's choice. */
+  wideGamutBrightness: WideGamutBrightness | null;
   speed: number;
   /** Chooses a soundtrack and a subtitle, and remembers the choice. */
   choose: (audio: string | null, subtitle: string | null) => void;
   setQuality: (key: string) => void;
   setCodec: (key: string) => void;
   setWideGamut: (choice: WideGamutChoice | null) => void;
+  setWideGamutBrightness: (step: WideGamutBrightness | null) => void;
   setSpeed: (value: number) => void;
   /** A hand landing on the bar, and coming off it, saying what it did. */
   viewerMoving: () => void;
@@ -400,6 +404,9 @@ export function usePlayback({
      about one screen on one evening, and the account's choice is where a
      lasting answer goes. */
   const [wideGamut, setWideGamut] = useState<WideGamutChoice | null>(null);
+  /* How bright it comes out once converted, over the account's own choice,
+     for the same reason and with the same reach. */
+  const [wideGamutBrightness, setWideGamutBrightness] = useState<WideGamutBrightness | null>(null);
   /* Which picture the browser has actually opened. Null until it has: the
      words are hung on the picture, and only once it is there. */
   const [readyPicture, setReadyPicture] = useState<string | null>(null);
@@ -479,6 +486,7 @@ export function usePlayback({
             subtitles_off: subtitlesOff,
             preferred_video_codec: requestedCodec(codec),
             wide_gamut: wideGamut,
+            wide_gamut_brightness: wideGamutBrightness,
             sound_offset_seconds: askedSoundOffset,
             // This is the player about to show the film, which is what makes
             // it one being watched.
@@ -509,7 +517,7 @@ export function usePlayback({
         }
       });
     return () => controller.abort();
-  }, [sourceId, workId, audioId, subtitleId, fromTheStart, startAt, asked, codec, wideGamut, choiceSerial, askedSoundOffset]);
+  }, [sourceId, workId, audioId, subtitleId, fromTheStart, startAt, asked, codec, wideGamut, wideGamutBrightness, choiceSerial, askedSoundOffset]);
 
   const rebuilt = plan !== null && !canBePlayedAsItIs(plan);
   /* A subtitle made of pictures has to be painted into the picture, so the one
@@ -528,8 +536,9 @@ export function usePlayback({
      over alongside the picture changes none of it, so turning subtitles on
      must not throw away a conversion already under way and make the viewer
      wait through it again. */
+  const convertedBrightness = plan?.wide_gamut?.converted ? plan.wide_gamut.brightness : "";
   const beingProduced = rebuilt
-    ? `${plan.method}:${audioId ?? ""}:${paintedIn ?? ""}:${plan.wide_gamut?.converted ?? ""}:${planFor ?? ""}:${codecFor ?? ""}:${plan.sound_offset_seconds}:${afresh}`
+    ? `${plan.method}:${audioId ?? ""}:${paintedIn ?? ""}:${plan.wide_gamut?.converted ?? ""}:${convertedBrightness}:${planFor ?? ""}:${codecFor ?? ""}:${plan.sound_offset_seconds}:${afresh}`
     : null;
   /* Which picture is on screen: the file itself, or one session of segments.
      A change here means a fresh element rather than a new address on the old
@@ -583,6 +592,7 @@ export function usePlayback({
           subtitles_off: paintedIn === null && subtitlesOff,
           preferred_video_codec: requestedCodec(codec),
           wide_gamut: wideGamut,
+          wide_gamut_brightness: wideGamutBrightness,
           sound_offset_seconds: plan?.sound_offset_seconds,
           start_at_seconds: openedAt.current,
         }),
@@ -1648,11 +1658,13 @@ export function usePlayback({
     adaptiveRung,
     codec,
     wideGamut,
+    wideGamutBrightness,
     speed,
     choose,
     setQuality,
     setCodec,
     setWideGamut,
+    setWideGamutBrightness,
     setSpeed,
     viewerMoving,
     viewerMoved,

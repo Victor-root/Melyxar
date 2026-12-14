@@ -9,7 +9,7 @@
 
 import { BottomSheet } from "../components/bottom-sheet";
 import { PHONE_SIDEWAYS, PHONE_UPRIGHT, useMediaQuery } from "../media-query";
-import type { WideGamutChoice } from "../api";
+import type { WideGamutBrightness, WideGamutChoice } from "../api";
 import { BACKGROUNDS, COLOURS, DEFAULT_APPEARANCE, EDGES, HEIGHTS, SIZES } from "./appearance";
 import { AUTOMATIC, CODECS, codecName } from "./codec";
 import type { SheetName } from "./drawer";
@@ -44,6 +44,7 @@ export type Panel =
   | "settings.quality"
   | "settings.codec"
   | "settings.wide_gamut"
+  | "settings.wide_gamut_brightness"
   | "settings.brightness"
   | "settings.contrast"
   | "settings.shape"
@@ -500,6 +501,17 @@ function sheetFor(
                 onPick={() => onPanel("settings.wide_gamut")}
               />
             )}
+            {/* Only while the server converts it: kept as it is, the film is
+                as bright as the screen makes it. */}
+            {plan.wide_gamut?.converted && (
+              <Line
+                label={t("player.wide_gamut_brightness")}
+                value={t(`wide_gamut_brightness.${plan.wide_gamut.brightness}`)}
+                changed={playback.wideGamutBrightness !== null}
+                into
+                onPick={() => onPanel("settings.wide_gamut_brightness")}
+              />
+            )}
             {/* Only while the picture is shown in standard range: a film
                 shown in HDR is the screen's to light. */}
             {lightsThePicture(plan) && (
@@ -679,6 +691,27 @@ function sheetFor(
               ))}
             </>
           ),
+      };
+    }
+
+    case "settings.wide_gamut_brightness": {
+      const steps: (WideGamutBrightness | null)[] = [null, ...(plan.wide_gamut?.brightness_choices ?? [])];
+      return {
+        title: t("player.wide_gamut_brightness"),
+        from: "settings",
+        lines: (
+          <>
+            <p className="player-menu-why">{t("player.wide_gamut_brightness.why")}</p>
+            {steps.map((step) => (
+              <Line
+                key={step ?? "account"}
+                label={t(step === null ? "player.wide_gamut.account" : `wide_gamut_brightness.${step}`)}
+                chosen={playback.wideGamutBrightness === step}
+                onPick={() => playback.setWideGamutBrightness(step)}
+              />
+            ))}
+          </>
+        ),
       };
     }
 

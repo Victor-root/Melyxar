@@ -1886,10 +1886,17 @@ export interface WideGamutHandling {
   /** Whether the viewer's choice decided it. When it did not, choosing
    *  otherwise changes nothing, and the player does not offer to. */
   follows_choice: boolean;
+  /** How bright it comes out where it is converted, and the steps offered,
+   *  darkest first. */
+  brightness: WideGamutBrightness;
+  brightness_choices: WideGamutBrightness[];
 }
 
 /** What a viewer wants done with a film of wide gamut colour. */
 export type WideGamutChoice = "automatic" | "always_convert" | "never_convert";
+
+/** How bright a film of wide gamut colour comes out once converted. */
+export type WideGamutBrightness = "standard" | "bright" | "brighter";
 
 /** What is drawn behind the pages: a painting of light, the drawn shelf, or
  *  nothing. */
@@ -2111,6 +2118,9 @@ export interface ViewerPreferences {
   /** What is done with a film of wide gamut colour. */
   wide_gamut: WideGamutChoice;
   wide_gamut_choices: WideGamutChoice[];
+  /** How bright such a film comes out where it is converted. */
+  wide_gamut_brightness: WideGamutBrightness;
+  wide_gamut_brightness_choices: WideGamutBrightness[];
   /** How each library this account laid out anew is laid out, by library.
    *  One not named shows its posters. */
   library_views: Record<string, LibraryView>;

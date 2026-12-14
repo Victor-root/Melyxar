@@ -140,6 +140,7 @@ export const FINDABLE: FindableSection[] = [
       ["work.audio"],
       ["settings.picture", "settings.picture_why"],
       ["settings.wide_gamut"],
+      ["settings.wide_gamut_brightness"],
       ["settings.steps", "settings.steps_why"],
       ["settings.step_on"],
       ["settings.step_back"],
@@ -159,6 +160,11 @@ export const FINDABLE: FindableSection[] = [
         "wide_gamut.automatic",
         "wide_gamut.always_convert",
         "wide_gamut.never_convert",
+      ],
+      "settings.wide_gamut_brightness": [
+        "wide_gamut_brightness.standard",
+        "wide_gamut_brightness.bright",
+        "wide_gamut_brightness.brighter",
       ],
       "settings.resuming": [
         "settings.resume_min_percent",

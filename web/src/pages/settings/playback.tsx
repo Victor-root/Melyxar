@@ -96,6 +96,19 @@ export function MyPlayback() {
               onPick={(wide_gamut) => change({ wide_gamut })}
             />
           </Setting>
+          <Setting
+            label={t("settings.wide_gamut_brightness")}
+            why={t(`wide_gamut_brightness.${kept.wide_gamut_brightness}_why`)}
+          >
+            <Picker
+              label={t("settings.wide_gamut_brightness")}
+              value={kept.wide_gamut_brightness}
+              options={kept.wide_gamut_brightness_choices.map(
+                (step) => [step, t(`wide_gamut_brightness.${step}`)] as const,
+              )}
+              onPick={(wide_gamut_brightness) => change({ wide_gamut_brightness })}
+            />
+          </Setting>
         </Panel>
       )}
 
