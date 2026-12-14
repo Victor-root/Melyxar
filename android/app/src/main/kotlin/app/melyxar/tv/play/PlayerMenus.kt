@@ -382,6 +382,7 @@ private fun lightName(light: Float): String = NumberFormat.getPercentInstance().
 /** What a step of brightness of converted HDR is called, in the player and
  *  in the settings alike. */
 internal fun wideGamutBrightnessName(step: String): Int = when (step) {
+    "low" -> R.string.tv_wide_gamut_brightness_low
     "bright" -> R.string.tv_wide_gamut_brightness_bright
     "brighter" -> R.string.tv_wide_gamut_brightness_brighter
     else -> R.string.tv_wide_gamut_brightness_standard

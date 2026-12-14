@@ -111,6 +111,7 @@
     <string name="tv_wide_gamut_imposed_converted">Converti quel que soit le choix fait ici : l’image est refaite pour une autre raison, ou ce format HDR ne peut pas être affiché tel quel.</string>
     <string name="tv_wide_gamut_imposed_kept">Conservé quel que soit le choix fait ici : le serveur est réglé pour ne jamais convertir le HDR.</string>
     <string name="tv_wide_gamut_brightness">Luminosité de la conversion</string>
+    <string name="tv_wide_gamut_brightness_low">Faible</string>
     <string name="tv_wide_gamut_brightness_standard">Standard</string>
     <string name="tv_wide_gamut_brightness_bright">Lumineux</string>
     <string name="tv_wide_gamut_brightness_brighter">Très lumineux</string>
