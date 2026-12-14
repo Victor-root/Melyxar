@@ -162,6 +162,7 @@ export const FINDABLE: FindableSection[] = [
         "wide_gamut.never_convert",
       ],
       "settings.wide_gamut_brightness": [
+        "wide_gamut_brightness.low",
         "wide_gamut_brightness.standard",
         "wide_gamut_brightness.bright",
         "wide_gamut_brightness.brighter",

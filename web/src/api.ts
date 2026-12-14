@@ -1896,7 +1896,7 @@ export interface WideGamutHandling {
 export type WideGamutChoice = "automatic" | "always_convert" | "never_convert";
 
 /** How bright a film of wide gamut colour comes out once converted. */
-export type WideGamutBrightness = "standard" | "bright" | "brighter";
+export type WideGamutBrightness = "low" | "standard" | "bright" | "brighter";
 
 /** What is drawn behind the pages: a painting of light, the drawn shelf, or
  *  nothing. */
