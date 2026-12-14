@@ -16,6 +16,7 @@ import type { SheetName } from "./drawer";
 import { SPEEDS } from "./engine";
 import { LIGHTS, lightName, lightsThePicture } from "./picture-light";
 import type { Playback } from "./engine";
+import { reasonsInASentence } from "./describe";
 import { Line, Menu, MenuSlider, OffsetSlider, offsetSaid } from "./menu";
 import type { Surroundings } from "./overlay";
 import { ADAPTIVE, AS_IT_IS, QUALITIES, qualityName, rungShortName } from "./quality";
@@ -675,7 +676,9 @@ function sheetFor(
               /* Nothing to offer: whatever is picked, the film comes out the
                  same, and a choice that changes nothing is worse than none. */
               <p className="player-menu-why">
-                {t(handling.converted ? "player.wide_gamut.imposed_converted" : "player.wide_gamut.imposed_kept")}
+                {handling.converted && handling.rebuilt_for.length > 0
+                  ? t("player.wide_gamut.imposed_rebuilt", { why: reasonsInASentence(handling.rebuilt_for, t) })
+                  : t(handling.converted ? "player.wide_gamut.imposed_converted" : "player.wide_gamut.imposed_kept")}
               </p>
             ) : (
               <>

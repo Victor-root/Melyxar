@@ -1894,6 +1894,8 @@ export interface WideGamutHandling {
   custom_level: number;
   lowest_level: number;
   highest_level: number;
+  /** Why the picture is rebuilt whatever is chosen, when it is. */
+  rebuilt_for: { code: string }[];
 }
 
 /** What a viewer wants done with a film of wide gamut colour. */

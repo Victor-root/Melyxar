@@ -52,6 +52,11 @@ export function reasonsSaid(reasons: { code: string }[], t: Wording): string | n
   return reasons.length > 0 ? reasons.map((reason) => t(`reason.${reason.code}`)).join(" · ") : null;
 }
 
+/** The same reasons inside a sentence, one after the other. */
+export function reasonsInASentence(reasons: { code: string }[], t: Wording): string {
+  return reasons.map((reason) => t(`reason.${reason.code}`)).join(", ");
+}
+
 /** The picture the file holds. */
 export function pictureHeld(picture: NonNullable<FilmHolds["picture"]>, t: Wording): string {
   return [
