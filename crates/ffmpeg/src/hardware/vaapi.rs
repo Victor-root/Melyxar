@@ -459,7 +459,7 @@ mod tests {
         // added in front of it.
         assert_eq!(
             card(true, true).filters_for(None, CONVERTED, true),
-            vec!["procamp_vaapi=b=16".to_string(), "tonemap_vaapi=format=nv12".to_string()]
+            vec!["procamp_vaapi=b=23".to_string(), "tonemap_vaapi=format=nv12".to_string()]
         );
     }
 
@@ -472,7 +472,7 @@ mod tests {
             converting,
             vec![
                 "scale_vaapi=w=-2:h=1080".to_string(),
-                "procamp_vaapi=b=16".to_string(),
+                "procamp_vaapi=b=23".to_string(),
                 "tonemap_vaapi=format=nv12".to_string(),
             ]
         );

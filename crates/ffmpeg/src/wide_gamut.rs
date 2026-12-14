@@ -9,8 +9,9 @@
 //! of known brightness, from near black to a thousand candelas, so that the
 //! three give the same picture at the same step within a few hundredths.
 //!
-//! What every step keeps: black stays black, and the brightest parts of the
-//! picture are compressed rather than cut off.
+//! What every step keeps: black stays black, a few hundredths above it at the
+//! brightest step on a card, and the brightest parts of the picture are
+//! compressed rather than cut off.
 
 use melyxar_core::user::WideGamutBrightness;
 
@@ -24,9 +25,10 @@ pub(crate) fn processor_filter(brightness: WideGamutBrightness) -> String {
     let white = match brightness {
         // The reference white of wide gamut films, which is what the standards
         // map to the white of a standard range screen.
-        WideGamutBrightness::Standard => 203,
-        WideGamutBrightness::Bright => 150,
-        WideGamutBrightness::Brighter => 120,
+        WideGamutBrightness::Low => 203,
+        WideGamutBrightness::Standard => 150,
+        WideGamutBrightness::Bright => 120,
+        WideGamutBrightness::Brighter => 80,
     };
     format!(
         "zscale=transfer=linear:npl={white},format=gbrpf32le,zscale=primaries=bt709,\
@@ -41,9 +43,10 @@ pub(crate) fn processor_filter(brightness: WideGamutBrightness) -> String {
 /// lifts the dark and middle tones above it, the ends staying where they are.
 pub(crate) fn vulkan_colours(brightness: WideGamutBrightness) -> String {
     let gamma = match brightness {
-        WideGamutBrightness::Standard => "",
-        WideGamutBrightness::Bright => ":gamma=1.1",
-        WideGamutBrightness::Brighter => ":gamma=1.2",
+        WideGamutBrightness::Low => "",
+        WideGamutBrightness::Standard => ":gamma=1.1",
+        WideGamutBrightness::Bright => ":gamma=1.2",
+        WideGamutBrightness::Brighter => ":gamma=1.3",
     };
     format!(
         "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=bt.2390{gamma}"
@@ -59,12 +62,13 @@ pub(crate) fn vulkan_colours(brightness: WideGamutBrightness) -> String {
 /// beforehand, while the picture is still wide gamut, the filter then folds
 /// what was lifted into the top of the range as it would the brightest parts
 /// of any film, so black stays black and nothing is cut off. Jellyfin lifts it
-/// the same way, by 16 unless told otherwise.
+/// the same way, by 16 unless told otherwise, which is the lowest step here.
 pub(crate) fn card_lift(brightness: WideGamutBrightness) -> String {
     let lift = match brightness {
-        WideGamutBrightness::Standard => 16,
-        WideGamutBrightness::Bright => 23,
-        WideGamutBrightness::Brighter => 30,
+        WideGamutBrightness::Low => 16,
+        WideGamutBrightness::Standard => 23,
+        WideGamutBrightness::Bright => 30,
+        WideGamutBrightness::Brighter => 37,
     };
     format!("procamp_vaapi=b={lift}")
 }
@@ -83,9 +87,9 @@ mod tests {
     }
 
     #[test]
-    fn the_standard_step_maps_the_reference_white_to_the_screens_white() {
-        let standard = processor_filter(WideGamutBrightness::Standard);
-        assert!(standard.starts_with("zscale=transfer=linear:npl=203,"), "{standard}");
-        assert!(!vulkan_colours(WideGamutBrightness::Standard).contains("gamma"));
+    fn the_lowest_step_maps_the_reference_white_to_the_screens_white() {
+        let low = processor_filter(WideGamutBrightness::Low);
+        assert!(low.starts_with("zscale=transfer=linear:npl=203,"), "{low}");
+        assert!(!vulkan_colours(WideGamutBrightness::Low).contains("gamma"));
     }
 }

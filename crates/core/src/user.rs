@@ -341,7 +341,10 @@ impl WideGamutChoice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WideGamutBrightness {
-    /// The level the standards for converting wide gamut colour aim at.
+    /// The level the standards for converting wide gamut colour aim at,
+    /// which looks dark anywhere but in a dark room.
+    Low,
+    /// One step above the standards, which suits an ordinary room.
     #[default]
     Standard,
     Bright,
@@ -350,12 +353,13 @@ pub enum WideGamutBrightness {
 
 impl WideGamutBrightness {
     /// Every step, darkest first, in the order a screen offers them.
-    pub const fn every() -> [Self; 3] {
-        [Self::Standard, Self::Bright, Self::Brighter]
+    pub const fn every() -> [Self; 4] {
+        [Self::Low, Self::Standard, Self::Bright, Self::Brighter]
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Low => "low",
             Self::Standard => "standard",
             Self::Bright => "bright",
             Self::Brighter => "brighter",

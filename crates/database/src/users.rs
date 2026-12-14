@@ -1086,6 +1086,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_chosen_brightness_keeps_its_picture_when_the_steps_are_renamed() {
+        let database = database().await;
+        let mut kept = Vec::new();
+        // Written under the old names: bright was the second step of three,
+        // brighter the third, standard the first and every account's own.
+        for (name, step) in [
+            ("Never chose", WideGamutBrightness::Standard),
+            ("Chose bright", WideGamutBrightness::Bright),
+            ("Chose brighter", WideGamutBrightness::Brighter),
+        ] {
+            let mut user = database
+                .create_user(name, None, &Permissions::viewer())
+                .await
+                .expect("account created");
+            user.preferences.wide_gamut_brightness = step;
+            database
+                .save_preferences(user.id, &user.preferences)
+                .await
+                .expect("saved");
+            kept.push(user.id);
+        }
+
+        sqlx::query(include_str!("../migrations/0148_a_lower_step_of_wide_gamut_brightness.sql"))
+            .execute(database.writer())
+            .await
+            .expect("run");
+
+        let mut now = Vec::new();
+        for id in kept {
+            now.push(database.user(id).await.expect("read").expect("there").preferences.wide_gamut_brightness);
+        }
+        assert_eq!(
+            now,
+            [WideGamutBrightness::Standard, WideGamutBrightness::Standard, WideGamutBrightness::Bright]
+        );
+    }
+
+    #[tokio::test]
     async fn an_account_takes_a_new_name_unless_another_one_has_it() {
         let database = database().await;
         let zoe = database

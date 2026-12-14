@@ -1734,7 +1734,7 @@ mod tests {
             command.picture_painted_with_subtitles().expect("painted"),
             "[0:4]scale=1280:720[words];[0:v:0]libplacebo=w=-2:h=720:format=rgba\
              :colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc\
-             :tonemapping=bt.2390,hwdownload,format=rgba,scale=out_color_matrix=bt709:out_range=tv\
+             :tonemapping=bt.2390:gamma=1.1,hwdownload,format=rgba,scale=out_color_matrix=bt709:out_range=tv\
              ,format=nv12[picture];\
              [picture][words]overlay=shortest=0:x='(main_w-overlay_w)/2':y='main_h-overlay_h'\
              ,format=nv12,hwupload=derive_device=vaapi[painted]"
@@ -1773,7 +1773,7 @@ mod tests {
             painted,
             "[0:4]scale=1280:720,format=rgba,hwupload[words];\
              [0:v:0]libplacebo=w=-2:h=720:format=rgba:colorspace=bt709\
-             :color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=bt.2390[picture];\
+             :color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=bt.2390:gamma=1.1[picture];\
              [picture][words]overlay_vulkan=x=224:y=0,hwmap=derive_device=vaapi:reverse=1,format=vaapi,\
              scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=tv[painted]"
         );
@@ -1791,7 +1791,7 @@ mod tests {
         assert_eq!(
             args[position(&args, "-vf").expect("a chain") + 1],
             "libplacebo=w=-2:h=720:format=rgba:colorspace=bt709:color_primaries=bt709\
-             :color_trc=bt709:range=pc:tonemapping=bt.2390,hwmap=derive_device=vaapi:reverse=1,format=vaapi,\
+             :color_trc=bt709:range=pc:tonemapping=bt.2390:gamma=1.1,hwmap=derive_device=vaapi:reverse=1,format=vaapi,\
              scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=tv"
         );
     }
@@ -1904,7 +1904,7 @@ mod tests {
         let filters = &args[position(&args, "-vf").expect("a filter chain is present") + 1];
         assert_eq!(
             filters,
-            "format=p010,hwupload,scale_vaapi=w=-2:h=1080,procamp_vaapi=b=16,tonemap_vaapi=format=nv12"
+            "format=p010,hwupload,scale_vaapi=w=-2:h=1080,procamp_vaapi=b=23,tonemap_vaapi=format=nv12"
         );
         assert!(
             !filters.contains("zscale"),
@@ -1939,7 +1939,7 @@ mod tests {
         );
 
         let filters = &args[position(&args, "-vf").expect("a filter chain is present") + 1];
-        assert_eq!(filters, "scale_vaapi=w=-2:h=1080,procamp_vaapi=b=16,tonemap_vaapi=format=nv12");
+        assert_eq!(filters, "scale_vaapi=w=-2:h=1080,procamp_vaapi=b=23,tonemap_vaapi=format=nv12");
         assert!(!filters.contains("hwupload"), "{filters}");
     }
 
@@ -1977,7 +1977,7 @@ mod tests {
         );
         assert_eq!(
             cut_filters(&a_card(), true, true, None),
-            "scale_vaapi=w=1920:h=800,procamp_vaapi=b=16,tonemap_vaapi=format=nv12",
+            "scale_vaapi=w=1920:h=800,procamp_vaapi=b=23,tonemap_vaapi=format=nv12",
             "sized before its colours are converted, keeping its bits"
         );
         assert_eq!(
