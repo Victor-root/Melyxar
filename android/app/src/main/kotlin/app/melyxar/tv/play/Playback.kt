@@ -540,7 +540,7 @@ class Playback(
         again(paintedChoice)
     }
 
-    fun chooseWideGamutBrightness(step: String?) {
+    fun chooseWideGamutBrightness(step: String) {
         if (step == wideGamutBrightness) {
             return
         }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /** How large a list of choices is drawn: small over a film, where it must
@@ -74,6 +76,10 @@ private val LARGE = Scale(620.dp, 760.dp, 560.dp, 10.dp, 22.sp, 19.sp, 17.sp, 16
  * [note] says what the choices are for; a list with none says only that.
  * Colours to choose from show each its own in [swatches], and a menu its
  * choices' icons in [icons].
+ *
+ * A list holding two groups of choices heads the second, and any after it,
+ * from [heads], by the place of their first choice, and ticks the one in
+ * force in each, [ticked].
  */
 @Composable
 fun ChoiceList(
@@ -90,6 +96,8 @@ fun ChoiceList(
     swatches: List<Color> = emptyList(),
     icons: List<ImageVector?> = emptyList(),
     large: Boolean = false,
+    heads: Map<Int, String> = emptyMap(),
+    ticked: Set<Int> = setOfNotNull(chosen),
 ) {
     val palette = LocalPalette.current
     val scale = if (large) LARGE else SMALL
@@ -125,12 +133,13 @@ fun ChoiceList(
             modifier = Modifier.heightIn(max = scale.tallest),
         ) {
             itemsIndexed(choices) { at, name ->
+                heads[at]?.let { GroupHead(it, scale) }
                 Choice(
                     name,
                     value = values.getOrNull(at),
                     swatch = swatches.getOrNull(at),
                     icon = icons.getOrNull(at),
-                    chosen = at == chosen,
+                    chosen = at in ticked,
                     scale = scale,
                     onClick = {
                         onChoose(at)
@@ -142,6 +151,24 @@ fun ChoiceList(
         }
     }
     LaunchedEffect(Unit) { start.requestFocus() }
+}
+
+/** The head of a group of choices, ruled off from the group before it, in
+ *  the words the web's player heads its groups with. */
+@Composable
+private fun GroupHead(name: String, scale: Scale) {
+    val palette = LocalPalette.current
+    Column(Modifier.padding(horizontal = scale.across).padding(top = scale.down, bottom = scale.down * 0.6f)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border))
+        Text(
+            name.uppercase(),
+            fontSize = scale.note * 0.92f,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.05.em,
+            color = palette.textSoft,
+            modifier = Modifier.padding(top = scale.down * 1.2f),
+        )
+    }
 }
 
 @Composable

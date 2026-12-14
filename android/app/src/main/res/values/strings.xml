@@ -109,8 +109,7 @@
     <string name="tv_wide_gamut_why">For this film only. Keep HDR on a screen that shows it, and convert if the colours look washed out.</string>
     <string name="tv_wide_gamut_imposed_converted">Converted whatever is chosen here: the picture is rebuilt for another reason, or this HDR format cannot be shown as it is.</string>
     <string name="tv_wide_gamut_imposed_kept">Kept whatever is chosen here: the server is set never to convert HDR.</string>
-    <string name="tv_wide_gamut_brightness">HDR conversion</string>
-    <string name="tv_wide_gamut_brightness_why">For this film only. Brightens a converted HDR film that looks too dark, without burning its highlights.</string>
+    <string name="tv_wide_gamut_brightness">Conversion brightness</string>
     <string name="tv_wide_gamut_brightness_standard">Standard</string>
     <string name="tv_wide_gamut_brightness_bright">Bright</string>
     <string name="tv_wide_gamut_brightness_brighter">Brighter</string>

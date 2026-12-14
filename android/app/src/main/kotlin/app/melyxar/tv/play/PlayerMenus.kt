@@ -33,7 +33,6 @@ enum class Menu(val from: Menu? = null) {
     Speed(Settings),
     Quality(Settings),
     WideGamut(Settings),
-    WideGamutBrightness(Settings),
     Brightness(Settings),
     Contrast(Settings),
     WordsOffset(Settings),
@@ -214,12 +213,11 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
                     else -> playback.adaptiveRung?.let { "$adaptiveShort · ${it.shortName(originalShort)}" } ?: adaptive
                 },
                 wideGamut?.let {
-                    Menu.WideGamut to stringResource(if (it.converted) R.string.tv_wide_gamut_converted else R.string.tv_wide_gamut_kept)
-                },
-                // Only while the server converts it: kept as it is, the film
-                // is as bright as the screen makes it.
-                wideGamut?.takeIf { it.converted }?.let {
-                    Menu.WideGamutBrightness to stringResource(wideGamutBrightnessName(it.brightness))
+                    Menu.WideGamut to when (it.converted) {
+                        true -> stringResource(R.string.tv_wide_gamut_converted) + " · " +
+                            stringResource(wideGamutBrightnessName(it.brightness))
+                        false -> stringResource(R.string.tv_wide_gamut_kept)
+                    }
                 },
                 (Menu.Brightness to lightName(playback.brightness)).takeIf { playback.lightsThePicture },
                 (Menu.Contrast to lightName(playback.contrast)).takeIf { playback.lightsThePicture },
@@ -274,44 +272,39 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
         Menu.WordsOffset -> wordsOffsetList(menu, playback, back, placed)
         Menu.WideGamut -> {
             val handling = plan.wideGamut
-            if (handling != null && !handling.followsChoice) {
-                // Whatever is picked, the film comes out the same: a choice
-                // that changes nothing is worse than none.
-                ChoiceList(
-                    title = settingName(menu),
-                    choices = emptyList(),
-                    chosen = null,
-                    onChoose = {},
-                    onClose = back,
-                    modifier = placed,
-                    note = stringResource(
-                        if (handling.converted) R.string.tv_wide_gamut_imposed_converted else R.string.tv_wide_gamut_imposed_kept,
-                    ),
-                )
-            } else {
-                ChoiceList(
-                    title = settingName(menu),
-                    choices = WIDE_GAMUT_HERE.map { stringResource(it.second) },
-                    chosen = WIDE_GAMUT_HERE.indexOfFirst { it.first == playback.wideGamut },
-                    onChoose = { playback.chooseWideGamut(WIDE_GAMUT_HERE[it].first) },
-                    onClose = back,
-                    modifier = placed,
-                    note = stringResource(R.string.tv_wide_gamut_why),
-                )
-            }
-        }
-        Menu.WideGamutBrightness -> {
-            val steps = listOf<String?>(null) + plan.wideGamut?.brightnessChoices.orEmpty()
+            // Whatever is picked when the choice is not the viewer's, the film
+            // comes out the same: a choice that changes nothing is worse than
+            // none, and only the reason is said.
+            val offered = handling == null || handling.followsChoice
+            val choices = if (offered) WIDE_GAMUT_HERE else emptyList()
+            // Only while the server converts it: kept as it is, the film is
+            // as bright as the screen makes it.
+            val steps = handling?.takeIf { it.converted }?.brightnessChoices.orEmpty()
+            val brightness = playback.wideGamutBrightness ?: handling?.brightness
+            val inForce = choices.indexOfFirst { it.first == playback.wideGamut }
+            val stepInForce = steps.indexOf(brightness).takeIf { it >= 0 }?.plus(choices.size)
             ChoiceList(
                 title = settingName(menu),
-                choices = steps.map { step ->
-                    stringResource(step?.let(::wideGamutBrightnessName) ?: R.string.tv_wide_gamut_account)
+                choices = choices.map { stringResource(it.second) } +
+                    steps.map { stringResource(wideGamutBrightnessName(it)) },
+                chosen = inForce.takeIf { it >= 0 } ?: stepInForce,
+                ticked = setOfNotNull(inForce.takeIf { it >= 0 }, stepInForce),
+                heads = if (steps.isEmpty()) emptyMap() else mapOf(choices.size to stringResource(R.string.tv_wide_gamut_brightness)),
+                onChoose = { at ->
+                    when {
+                        at < choices.size -> playback.chooseWideGamut(choices[at].first)
+                        else -> playback.chooseWideGamutBrightness(steps[at - choices.size])
+                    }
                 },
-                chosen = steps.indexOf(playback.wideGamutBrightness),
-                onChoose = { playback.chooseWideGamutBrightness(steps[it]) },
                 onClose = back,
                 modifier = placed,
-                note = stringResource(R.string.tv_wide_gamut_brightness_why),
+                note = stringResource(
+                    when {
+                        offered -> R.string.tv_wide_gamut_why
+                        handling?.converted == true -> R.string.tv_wide_gamut_imposed_converted
+                        else -> R.string.tv_wide_gamut_imposed_kept
+                    },
+                ),
             )
         }
     }
@@ -368,7 +361,6 @@ private fun settingName(menu: Menu): String = stringResource(
     when (menu) {
         Menu.Quality -> R.string.tv_quality
         Menu.WideGamut -> R.string.tv_wide_gamut
-        Menu.WideGamutBrightness -> R.string.tv_wide_gamut_brightness
         Menu.WordsOffset -> R.string.tv_words_offset
         Menu.Brightness -> R.string.tv_brightness
         Menu.Contrast -> R.string.tv_contrast
