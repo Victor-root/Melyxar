@@ -761,11 +761,11 @@ panel() {
 banner() {
   clear 2>/dev/null || true
   echo
-  # Le Y est rapproché du L de trois colonnes. Le L est creux en haut à
-  # droite, le Y l'est en bas à gauche, et laissés à leur chasse naturelle les
-  # deux creux se font face : sept colonnes de vide au plus large, là où les
-  # autres lettres se touchent. Trois est le maximum, au-delà le pied du Y
-  # entre dans celui du L.
+  # The Y is brought three columns closer to the L. The L is hollow at the top
+  # right and the Y at the bottom left, and left at their natural width the
+  # two hollows face each other: seven columns of emptiness at the widest,
+  # where the other letters touch. Three is the maximum, beyond it the foot of
+  # the Y runs into that of the L.
   printf "%b%s%b\n" "${RED}" "███╗   ███╗███████╗██╗  ██╗   ██╗██╗  ██╗ █████╗ ██████╗ " "${RESET}"
   printf "%b%s%b\n" "${RED}" "████╗ ████║██╔════╝██║  ╚██╗ ██╔╝╚██╗██╔╝██╔══██╗██╔══██╗" "${RESET}"
   printf "%b%s%b\n" "${RED}" "██╔████╔██║█████╗  ██║   ╚████╔╝  ╚███╔╝ ███████║██████╔╝" "${RESET}"
