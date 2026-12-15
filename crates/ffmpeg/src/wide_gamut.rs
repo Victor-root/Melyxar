@@ -28,8 +28,9 @@ fn at(level: WideGamutLevel, table: &[u16; 10]) -> u16 {
 const PROCESSOR_WHITE: [u16; 10] = [330, 203, 150, 120, 80, 58, 44, 34, 27, 20];
 
 /// Vulkan's gamma, in hundredths: lifts the dark and middle tones above the
-/// standard curve, the ends staying where they are.
-const VULKAN_GAMMA: [u16; 10] = [90, 100, 110, 120, 130, 140, 150, 170, 190, 220];
+/// standard curve, the ends staying where they are. Set again for libplacebo
+/// 7.387, which came out a few hundredths darker than 7.360 at every point.
+const VULKAN_GAMMA: [u16; 10] = [95, 105, 115, 125, 135, 145, 165, 190, 220, 250];
 
 /// How far an Intel or AMD card lifts the picture before its own filter.
 const CARD_LIFT: [u16; 10] = [9, 16, 23, 30, 37, 42, 48, 54, 58, 62];
@@ -64,14 +65,11 @@ pub(crate) fn processor_filter(level: WideGamutLevel) -> String {
 
 /// What Vulkan is told about the colours it converts to: the curve of the
 /// standard for showing wide gamut on a lesser screen, and the gamma of the
-/// point, said only when it moves anything.
+/// point.
 pub(crate) fn vulkan_colours(level: WideGamutLevel) -> String {
-    let gamma = match at(level, &VULKAN_GAMMA) {
-        100 => String::new(),
-        hundredths => format!(":gamma={}", f64::from(hundredths) / 100.0),
-    };
+    let gamma = f64::from(at(level, &VULKAN_GAMMA)) / 100.0;
     format!(
-        "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=bt.2390{gamma}"
+        "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=bt.2390:gamma={gamma}"
     )
 }
 
@@ -118,7 +116,7 @@ mod tests {
         let standards = WideGamutLevel::new(2);
         let filter = processor_filter(standards);
         assert!(filter.starts_with("zscale=transfer=linear:npl=203,"), "{filter}");
-        assert!(!vulkan_colours(standards).contains("gamma"));
-        assert_eq!(vulkan_colours(WideGamutLevel::new(10)), vulkan_colours(standards) + ":gamma=2.2");
+        assert!(vulkan_colours(standards).ends_with(":gamma=1.05"));
+        assert!(vulkan_colours(WideGamutLevel::new(10)).ends_with(":gamma=2.5"));
     }
 }

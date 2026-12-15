@@ -1734,7 +1734,7 @@ mod tests {
             command.picture_painted_with_subtitles().expect("painted"),
             "[0:4]scale=1280:720[words];[0:v:0]libplacebo=w=-2:h=720:format=rgba\
              :colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc\
-             :tonemapping=bt.2390:gamma=1.1,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL\
+             :tonemapping=bt.2390:gamma=1.15,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL\
              ,hwdownload,format=rgba,scale=out_color_matrix=bt709:out_range=tv\
              ,format=nv12[picture];\
              [picture][words]overlay=shortest=0:x='(main_w-overlay_w)/2':y='main_h-overlay_h'\
@@ -1774,7 +1774,7 @@ mod tests {
             painted,
             "[0:4]scale=1280:720,format=rgba,hwupload[words];\
              [0:v:0]libplacebo=w=-2:h=720:format=rgba:colorspace=bt709\
-             :color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=bt.2390:gamma=1.1\
+             :color_primaries=bt709:color_trc=bt709:range=pc:tonemapping=bt.2390:gamma=1.15\
              ,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL[picture];\
              [picture][words]overlay_vulkan=x=224:y=0,hwmap=derive_device=vaapi:reverse=1,format=vaapi,\
              scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=tv[painted]"
@@ -1793,7 +1793,7 @@ mod tests {
         assert_eq!(
             args[position(&args, "-vf").expect("a chain") + 1],
             "libplacebo=w=-2:h=720:format=rgba:colorspace=bt709:color_primaries=bt709\
-             :color_trc=bt709:range=pc:tonemapping=bt.2390:gamma=1.1,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL\
+             :color_trc=bt709:range=pc:tonemapping=bt.2390:gamma=1.15,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL\
              ,hwmap=derive_device=vaapi:reverse=1,format=vaapi,\
              scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=tv"
         );
