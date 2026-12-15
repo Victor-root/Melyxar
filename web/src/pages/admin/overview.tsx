@@ -14,6 +14,7 @@ import { api } from "../../api";
 import type { ActivityFamily, Job, Library, Overview } from "../../api";
 import { useAsked } from "../../asking";
 import { PageHead, Panel, Stat, StatePill } from "../../components/panel";
+import { CardAwake } from "./card-awake";
 import type { State } from "../../components/panel";
 import {
   ArrowRightIcon,
@@ -121,6 +122,7 @@ function ServerPanel({
   const now = useMinute();
   const { points, markSeen } = useAttention();
   const shown = points ?? [];
+  const [awake, setAwake] = useState<{ name: string; address: string } | null>(null);
 
   const worries = overview?.worries ?? [];
   const state: State = unreachable
@@ -240,27 +242,44 @@ function ServerPanel({
       <div className="lines">
         {shown.map((point, index) => {
           const said = sayPoint(point, t, language);
+          const line = (
+            <>
+              <span
+                className={`line-mark state-${point.state}`}
+                aria-hidden="true"
+              >
+                <WarningIcon size={18} />
+              </span>
+              <span className="line-words">
+                <span className="line-name">{said.title}</span>
+              </span>
+              <span className="line-end">
+                <ArrowRightIcon size={15} />
+              </span>
+            </>
+          );
           return (
             <div className="line line-link" key={index}>
-              <Link className="line-open" to={said.to}>
-                <span
-                  className={`line-mark state-${point.state}`}
-                  aria-hidden="true"
+              {point.kind === "card_left_to_sleep" ? (
+                <button
+                  type="button"
+                  className="line-open"
+                  onClick={() => setAwake({ name: point.name ?? "", address: point.address ?? "" })}
                 >
-                  <WarningIcon size={18} />
-                </span>
-                <span className="line-words">
-                  <span className="line-name">{said.title}</span>
-                </span>
-                <span className="line-end">
-                  <ArrowRightIcon size={15} />
-                </span>
-              </Link>
+                  {line}
+                </button>
+              ) : (
+                <Link className="line-open" to={said.to}>
+                  {line}
+                </Link>
+              )}
               {point.seen_as !== null && <PointSeen point={point.seen_as} />}
             </div>
           );
         })}
       </div>
+
+      {awake && <CardAwake {...awake} onClose={() => setAwake(null)} />}
 
       <div className="panel-foot">
         {shown.some((point) => point.seen_as !== null) && (

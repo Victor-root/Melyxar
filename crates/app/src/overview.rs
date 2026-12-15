@@ -68,7 +68,12 @@ pub enum Worry {
     CardUnreachable,
     /// A card that passed its trials, in use or not, which the machine lets
     /// fall asleep when idle.
-    CardLeftToSleep { name: String },
+    CardLeftToSleep {
+        name: String,
+        /// Where the host knows it, such as `0000:0e:00.0`, for the commands that
+        /// keep it awake.
+        address: String,
+    },
     /// A folder of a library is not where it was.
     FolderMissing { label: String },
     /// A disk the server uses is nearly full.
@@ -114,7 +119,10 @@ pub async fn collect(state: &AppState) -> Result<Overview> {
             cards
                 .iter()
                 .filter(|card| card.left_to_sleep())
-                .map(|card| card.name.clone())
+                .map(|card| {
+                    let address = card.key.split_once(':').map(|(_, address)| address);
+                    (card.name.clone(), address.unwrap_or_default().to_string())
+                })
                 .collect::<Vec<_>>(),
         )
     })
@@ -138,7 +146,11 @@ pub async fn collect(state: &AppState) -> Result<Overview> {
     if card.is_some() && !card_reachable {
         worries.push(Worry::CardUnreachable);
     }
-    worries.extend(cards_left_to_sleep.into_iter().map(|name| Worry::CardLeftToSleep { name }));
+    worries.extend(
+        cards_left_to_sleep
+            .into_iter()
+            .map(|(name, address)| Worry::CardLeftToSleep { name, address }),
+    );
     worries.extend(
         measuring
             .missing_folders()

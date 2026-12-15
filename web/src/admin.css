@@ -528,18 +528,21 @@
   padding: 0;
 }
 
-/* The lines a reverse proxy needs during a maintenance, with the button
-   that copies them in the frame's corner. */
-.maintenance-proxy {
+/* Commands to be typed somewhere else, with the button that copies them in
+   the frame's corner. */
+.command-block {
   position: relative;
 }
 
-.maintenance-proxy .log {
+.command-block .log {
   margin: 0;
   padding: 12px 14px;
+  padding-right: 84px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.maintenance-proxy-copy {
+.command-block-copy {
   position: absolute;
   top: 10px;
   right: 10px;
@@ -1629,8 +1632,23 @@
 .line-link {
   color: inherit;
   text-decoration: none;
+  /* The wash reaches past the words on both sides, so the mark and the arrow
+     are not flush against its edge. */
+  margin-inline: -10px;
+  padding-inline: 10px;
   border-radius: var(--radius-control);
   transition: background var(--quick) var(--ease);
+}
+
+/* A line that opens a window instead of a page. */
+button.line-open {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .line-link:hover {

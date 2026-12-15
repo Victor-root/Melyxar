@@ -34,7 +34,7 @@ import {
   ServerIcon,
   WarningIcon,
 } from "../../icons";
-import { putOnTheClipboard } from "../../clipboard";
+import { CommandBlock } from "../../components/command-block";
 import { HourField } from "../../components/hour-field";
 import { AccentSwatches } from "../../components/accent-swatches";
 import { UNNAMED } from "../../components/maintenance";
@@ -133,7 +133,6 @@ function MaintenancePanel() {
   const [ending, setEnding] = useState("");
   const endsAt = on ? (standing.until ? hourOfDayOf(standing.until) : "") : ending;
   const [sending, setSending] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [proxyShown, setProxyShown] = useState(false);
 
   /* After the start: an hour already gone today is tomorrow's. */
@@ -275,16 +274,7 @@ function MaintenancePanel() {
           </button>
         </Setting>
         {proxyShown && (
-          <div className="maintenance-proxy">
-            <pre className="log">{NGINX_EXAMPLE}</pre>
-            <button
-              type="button"
-              className="button button-small maintenance-proxy-copy"
-              onClick={() => void putOnTheClipboard(NGINX_EXAMPLE).then(setCopied)}
-            >
-              {t(copied ? "admin.maintenance_proxy_copied" : "admin.maintenance_proxy_copy")}
-            </button>
-          </div>
+          <CommandBlock text={NGINX_EXAMPLE} />
         )}
       </div>
     </Panel>

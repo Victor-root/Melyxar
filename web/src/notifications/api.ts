@@ -161,6 +161,8 @@ export interface AttentionPoint {
   label?: string;
   mount?: string;
   used?: number;
+  name?: string;
+  address?: string;
 }
 
 export const notesApi = {
