@@ -1,6 +1,6 @@
 # The latest stable release of each tool, checked when it was last raised.
 [versions]
-agp = "9.4.1"
+agp = "9.5.3"
 kotlin = "2.4.21"
 compose-bom = "2026.09.00"
 activity = "1.13.0"
