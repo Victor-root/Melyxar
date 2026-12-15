@@ -723,6 +723,8 @@ export interface CardOffered {
   reads: string[];
   converts_wide_gamut: boolean;
   paints_picture_subtitles: boolean;
+  /** Whether the machine lets it fall asleep when idle. */
+  left_to_sleep: boolean;
 }
 
 /** The cards there are to choose from, and which one converts films. */

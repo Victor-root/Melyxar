@@ -395,11 +395,19 @@ export function CardPanel() {
               label={card.name}
               why={whatItDoes(card, t)}
             >
+              {card.left_to_sleep && (
+                <StatePill state="attention">
+                  {t("admin.card_left_to_sleep")}
+                </StatePill>
+              )}
               {card.key === kept.in_use && (
                 <StatePill state="ok">{t("admin.card_in_use")}</StatePill>
               )}
             </Setting>
           ))}
+          {kept.cards.some((card) => card.left_to_sleep) && (
+            <p className="panel-notice">{t("admin.card_sleeps_notice")}</p>
+          )}
         </>
       )}
     </Panel>

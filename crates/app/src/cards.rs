@@ -42,6 +42,9 @@ pub struct CardOffered {
     pub reads: Vec<String>,
     pub converts_wide_gamut: bool,
     pub paints_picture_subtitles: bool,
+    /// Whether the machine lets it fall asleep when idle, which slows its
+    /// first films to a crawl.
+    pub left_to_sleep: bool,
 }
 
 impl CardOffered {
@@ -54,6 +57,7 @@ impl CardOffered {
             reads: card.decoders.iter().cloned().collect(),
             converts_wide_gamut: card.can_tone_map(),
             paints_picture_subtitles: card.picture_subtitle_layout().is_some(),
+            left_to_sleep: card.left_to_sleep(),
         }
     }
 }
@@ -190,6 +194,7 @@ mod tests {
             reads: Vec::new(),
             converts_wide_gamut: false,
             paints_picture_subtitles: false,
+            left_to_sleep: false,
         }
     }
 
