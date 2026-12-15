@@ -20,13 +20,13 @@ Vérifié avant de le garder : à part ces 52 décodeurs, tout est identique à 
 
 ## Passer à une nouvelle version de FFmpeg
 
-1. Dans `release` : la nouvelle version, l'empreinte SHA-256 de son `.tar.xz` publiée sur ffmpeg.org, et `MELYXAR_REVISION` remis à 1. Pour libplacebo, la nouvelle étiquette et le commit qu'elle désigne.
+1. Dans `release` : la nouvelle version, l'empreinte SHA-256 de son `.tar.xz` publiée sur ffmpeg.org, et `MELYXAR_REVISION` augmenté de 1 (il ne redescend jamais : c'est le nombre total de modifications faites de notre côté). Pour libplacebo, la nouvelle étiquette et le commit qu'elle désigne.
 2. Vérifier que chaque correction s'applique encore (`build.sh` s'arrête sinon). Une correction reprise dans l'officiel est supprimée ; une correction qui ne s'applique plus est refaite sur le nouveau code.
 3. Vérifier que les bibliothèques demandées par `configure-options` existent encore dans Debian aux versions que FFmpeg exige.
 
 ## Ajouter une correction
 
-Un nouveau fichier dans `patches/`, numéroté à la suite, au format `diff -u` appliqué depuis la racine des sources de FFmpeg (`patch -p1`), avec en tête l'explication de ce qu'il corrige. Puis `MELYXAR_REVISION` augmenté de 1.
+Un nouveau fichier dans `patches/`, numéroté à la suite, au format `diff -u` appliqué depuis la racine des sources de FFmpeg (`patch -p1`), avec en tête l'explication de ce qu'il corrige. Puis `MELYXAR_REVISION` augmenté de 1, y compris pour une option de `configure-options` modifiée.
 
 ## Ce qui reste à corriger
 

@@ -1331,7 +1331,7 @@ remove_debian_ffmpeg() {
   fi
 }
 
-# What is about to be built, as the tool will name itself: "9.0.2-melyxar1".
+# What is about to be built, as the tool will name itself: "9.1-melyxar7".
 media_tools_label() {
   (
     # shellcheck source=/dev/null
