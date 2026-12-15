@@ -73,7 +73,7 @@ impl Point {
     fn state(&self) -> State {
         match self {
             Self::Worry(
-                Worry::CardUnreachable | Worry::CardLeftToSleep | Worry::DiskNearlyFull { .. },
+                Worry::CardUnreachable | Worry::CardLeftToSleep { .. } | Worry::DiskNearlyFull { .. },
             )
             | Self::RefusedSignIns { .. }
             | Self::FallingBehind { .. }

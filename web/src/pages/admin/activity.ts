@@ -268,13 +268,15 @@ const WORRY_LEADS_TO: Record<string, string> = {
 /** A light of the summary that failed its check, said as what to go and
  *  look at. */
 export function sayWorry(
-  worry: { kind?: string; label?: string; mount?: string; used?: number },
+  worry: { kind?: string; label?: string; mount?: string; used?: number; name?: string },
   t: Wording,
   language: string,
 ): string {
   switch (worry.kind) {
     case "folder_missing":
       return t("admin.worry.folder_missing", { label: worry.label ?? "" });
+    case "card_left_to_sleep":
+      return t("admin.worry.card_left_to_sleep", { name: worry.name ?? "" });
     case "disk_nearly_full":
       return t("admin.worry.disk_nearly_full", {
         mount: worry.mount ?? "",
