@@ -1,5 +1,6 @@
 //! Maintenance: where it stands, for anybody, and switching it, for an
-//! administrator; and the answer given to whoever it turns away.
+//! administrator, with the hours the server is used to choose its moment;
+//! and the answer given to whoever it turns away.
 
 use axum::extract::State;
 use axum::http::{header, HeaderValue, Method, StatusCode};
@@ -21,6 +22,16 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route(STANDING, axum::routing::get(standing))
         .route("/api/v1/system/maintenance", axum::routing::put(switch))
+        .route("/api/v1/system/usage-hours", axum::routing::get(usage_hours))
+}
+
+/// Every playback the journal keeps, for the table of the hours the server
+/// is used.
+async fn usage_hours(
+    _: Administrator,
+    State(state): State<AppState>,
+) -> Result<Json<melyxar_app::usage_hours::UsageHours>> {
+    Ok(Json(melyxar_app::usage_hours::collect(&state).await?))
 }
 
 async fn standing(State(state): State<AppState>) -> Json<Seen> {

@@ -43,6 +43,7 @@ import { serverChanged, useBranding } from "../../player/logo";
 import { howMany, writtenMoment } from "../../readable";
 import { useSettings } from "../../settings";
 import { useOverview } from "./layout";
+import { UsageHoursPanel } from "./usage-hours";
 
 export function AdminSettings() {
   const { t } = useSettings();
@@ -52,6 +53,8 @@ export function AdminSettings() {
       <PageHead lead={t("admin.settings_lead")} />
       <div className="panels">
         <MaintenancePanel />
+
+        <UsageHoursPanel />
 
         <ServerPanel />
 

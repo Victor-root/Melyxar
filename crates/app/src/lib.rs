@@ -65,6 +65,7 @@ pub mod thumbnails;
 pub mod translation;
 pub mod uploads;
 pub mod upkeep;
+pub mod usage_hours;
 pub mod watching;
 mod wrong_answers;
 

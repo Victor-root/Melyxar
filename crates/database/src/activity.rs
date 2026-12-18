@@ -55,6 +55,16 @@ pub struct ActivityAccount {
     pub lines: i64,
 }
 
+/// A line of one kind about an account still there, with the name the
+/// account goes by now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccountLine {
+    pub at: Timestamp,
+    pub user_id: UserId,
+    pub user_name: String,
+    pub details: Option<String>,
+}
+
 /// `?, ?, ?` for as many kinds as asked about.
 fn placeholders(count: usize) -> String {
     vec!["?"; count].join(", ")
@@ -202,6 +212,31 @@ impl Database {
                     face_picture: FacePicture::parse(&row.try_get::<String, _>("face_picture")?)
                         .unwrap_or_default(),
                     lines: row.try_get("lines")?,
+                })
+            })
+            .collect()
+    }
+
+    /// Every line of a kind about an account still there, oldest first: a
+    /// line whose account was removed no longer names anybody to count it for.
+    pub async fn activity_of_kind_by_accounts(&self, kind: &str) -> Result<Vec<AccountLine>> {
+        let rows = sqlx::query(
+            "SELECT a.occurred_at, a.user_id, u.name, a.details
+               FROM activity_log a
+               JOIN users u ON u.id = a.user_id
+              WHERE a.kind = ?
+              ORDER BY a.occurred_at",
+        )
+        .bind(kind)
+        .fetch_all(self.reader())
+        .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(AccountLine {
+                    at: parse_timestamp(&row.try_get::<String, _>("occurred_at")?)?,
+                    user_id: parse_id(&row.try_get::<String, _>("user_id")?)?,
+                    user_name: row.try_get("name")?,
+                    details: row.try_get("details")?,
                 })
             })
             .collect()
@@ -438,6 +473,41 @@ mod tests {
                 .map(|one| (one.name.as_str(), one.lines))
                 .collect::<Vec<_>>(),
             vec![("ada", 2), ("bert", 2)]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_lines_of_a_kind_come_oldest_first_with_the_name_of_an_account_still_there() {
+        let database = Database::open_in_memory().await.expect("database opens");
+        let ada = account(&database, "ada").await;
+        let bert = account(&database, "bert").await;
+        let gone = account(&database, "gone").await;
+        for (at, kind, user, details) in [
+            (EVENING, "watched", Some(ada), Some(r#"{"played_seconds":60}"#)),
+            (MORNING, "watched", Some(bert), None),
+            (NOON, "watched", Some(gone), None),
+            (NOON, "watched", None, None),
+            (NOON, "signed_in", Some(ada), None),
+        ] {
+            database
+                .record_activity(&NewActivity { user_id: user, details, ..line(at, kind) })
+                .await
+                .expect("written");
+        }
+        database.delete_user(gone).await.expect("account removed");
+
+        let lines = database.activity_of_kind_by_accounts("watched").await.expect("read");
+        assert_eq!(
+            lines,
+            vec![
+                AccountLine { at: MORNING, user_id: bert, user_name: "bert".to_string(), details: None },
+                AccountLine {
+                    at: EVENING,
+                    user_id: ada,
+                    user_name: "ada".to_string(),
+                    details: Some(r#"{"played_seconds":60}"#.to_string()),
+                },
+            ]
         );
     }
 

@@ -1582,6 +1582,21 @@ export interface MaintenanceSwitched {
   message: string | null;
 }
 
+/** Every playback the journal keeps, for the week of hours the server is
+ *  used, the accounts the most used first. */
+export interface UsageHours {
+  accounts: { id: string; name: string }[];
+  playbacks: UsagePlayback[];
+}
+
+/** One playback: whose, by the place of its account in the list, when it
+ *  began, and how long somebody was there. */
+export interface UsagePlayback {
+  account: number;
+  from: string;
+  seconds: number;
+}
+
 export interface SystemInfo {
   server_name: string;
   version: string;
@@ -2763,6 +2778,9 @@ export const api = {
    *  is on; answers where it stands now. */
   setMaintenance: (switched: MaintenanceSwitched) =>
     put<Maintenance>("/api/v1/system/maintenance", switched),
+  /** Every playback the journal keeps, for choosing when a maintenance
+   *  disturbs the fewest. */
+  usageHours: (signal?: AbortSignal) => get<UsageHours>("/api/v1/system/usage-hours", signal),
   /* The live line of every page: what changes in this account's
      notifications and, for an administrator, "activity" whenever a line of
      the journal is written and, when asked for, "playing" with what is being
