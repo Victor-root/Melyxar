@@ -2,7 +2,6 @@ package app.melyxar.tv
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
@@ -10,7 +9,6 @@ import androidx.tvprovider.media.tv.PreviewChannelHelper
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.TvContractCompat.WatchNextPrograms
 import androidx.tvprovider.media.tv.WatchNextProgram
-import app.melyxar.connect.ConnectActivity
 import app.melyxar.server.Api
 import app.melyxar.server.Browse
 import app.melyxar.server.Card
@@ -150,8 +148,7 @@ class WatchNext(private val context: Context) {
         // What is carried on or comes next is played at once, where it left
         // off, rather than shown on its page; what is put aside is shown.
         val plays = entry.type != WatchNextPrograms.WATCH_NEXT_TYPE_WATCHLIST && card.source != null
-        val opening = Intent(context, ConnectActivity::class.java)
-            .putExtra(TvActivity.OPENING, if (plays) "${TvActivity.PLAY_OPENING}${card.id}|${card.source}" else card.id)
+        val opening = TvActivity.fromTheHomeScreen(context, if (plays) "${TvActivity.PLAY_OPENING}${card.id}|${card.source}" else card.id)
         return WatchNextProgram.Builder()
             .setInternalProviderId(card.id)
             .setContentId(card.id)

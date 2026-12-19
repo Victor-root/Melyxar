@@ -1,5 +1,6 @@
 package app.melyxar.tv
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.lifecycleScope
 import app.melyxar.R
+import app.melyxar.connect.ConnectActivity
 import app.melyxar.player.warmDecoders
 import app.melyxar.server.KnownServers
 import app.melyxar.server.Sessions
@@ -95,5 +97,15 @@ class TvActivity : ComponentActivity() {
 
         /** The same for an album of music. */
         const val ALBUM_OPENING = "album:"
+
+        /** What a title of the home screen's rows hands the launcher, to open
+         *  [opening]. Told to clear the way above it: the system takes a
+         *  request like the one that opened the application, what it carries
+         *  aside, for a mere return to it, which a title of these rows is when
+         *  another of them opened it. */
+        fun fromTheHomeScreen(context: Context, opening: String): Intent =
+            Intent(context, ConnectActivity::class.java)
+                .putExtra(OPENING, opening)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }

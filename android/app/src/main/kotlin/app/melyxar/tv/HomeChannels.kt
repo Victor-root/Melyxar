@@ -232,7 +232,7 @@ class HomeChannels(private val context: Context) {
 
     private fun programOf(channel: Long, tile: Tile, picture: Uri, weight: Int): PreviewProgram {
         val card = tile.card
-        val opening = Intent(context, ConnectActivity::class.java).putExtra(TvActivity.OPENING, tile.opens)
+        val opening = TvActivity.fromTheHomeScreen(context, tile.opens)
         return PreviewProgram.Builder()
             .setChannelId(channel)
             .setInternalProviderId(tile.opens)
