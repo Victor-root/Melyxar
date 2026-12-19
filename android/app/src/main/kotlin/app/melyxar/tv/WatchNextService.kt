@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -62,9 +63,19 @@ private const val NOTICE = 7
 class WatchNextService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** The account being followed, by its server and session. */
-    private var following: String? = null
+    /** The account being followed, by its server and session, with the
+     *  client for it. */
+    private var following: Pair<String, Api>? = null
     private var follow: Job? = null
+
+    /** The screen coming on again: after a sleep, the line may lead nowhere
+     *  without a word of it reaching here, while the launcher is looked at
+     *  now. A line opened afresh reads the account the moment it opens. */
+    private val awake = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            following?.let { followWith(it.second) }
+        }
+    }
 
     /** Asked for whenever the account should be read again; the latest ask
      *  stands for all those before it. */
@@ -100,6 +111,7 @@ class WatchNextService : Service() {
         } else {
             startForeground(NOTICE, notice)
         }
+        ContextCompat.registerReceiver(this, awake, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -108,15 +120,23 @@ class WatchNextService : Service() {
             scope.launch { signedOut() }
             return START_NOT_STICKY
         }
-        val (key, api) = account
         moreMoved.set(true)
         asked.trySend(Unit)
-        if (key != following) {
-            following = key
-            follow?.cancel()
-            follow = scope.launch { keepUpTo(api) }
+        if (account.first != following?.first) {
+            following = account
+            followWith(account.second)
         }
         return START_STICKY
+    }
+
+    /** Opens the line afresh, on connections opened afresh too: those kept
+     *  from before may lead nowhere just as the line did. */
+    private fun followWith(api: Api) {
+        follow?.cancel()
+        follow = scope.launch {
+            api.dropIdleConnections()
+            keepUpTo(api)
+        }
     }
 
     private suspend fun keepUpTo(api: Api) = coroutineScope {
@@ -194,6 +214,7 @@ class WatchNextService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(awake)
         scope.cancel()
         super.onDestroy()
     }

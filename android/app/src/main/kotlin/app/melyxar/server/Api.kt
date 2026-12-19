@@ -77,6 +77,13 @@ private val JSON = "application/json".toMediaType()
 /** Where the lines held open are counted, apart from every other call. */
 private val linesDispatcher = Dispatcher()
 
+/** How long a line held open may stay silent before it is taken for broken.
+ *  The server says something on it every fifteen seconds, even with nothing
+ *  to tell; a line whose far end went away without a word reaching here, the
+ *  device asleep or the network gone a while, would otherwise be waited on
+ *  for good. */
+private const val LINE_SILENT_AT_MOST_S = 45L
+
 /** What a television calls its browser in the server's lists of devices. */
 private const val DEVICE_NAME = "Melyxar"
 
@@ -494,11 +501,20 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
         http.newCall(request(path).get().build()).execute().use { read(it, answer) }
     }
 
-    /** The client the lines held open are asked through: never read as late,
-     *  and counted apart from every other call, so that two lines that stay
-     *  open for good take no place from the five a server is asked at once,
-     *  which a piece of film waits for behind a slow answer. */
-    private fun lineClient(): OkHttpClient = http.newBuilder().readTimeout(0, TimeUnit.SECONDS).dispatcher(linesDispatcher).build()
+    /** The client the lines held open are asked through: given up on only
+     *  past [LINE_SILENT_AT_MOST_S] without a word, and counted apart from
+     *  every other call, so that two lines that stay open for good take no
+     *  place from the five a server is asked at once, which a piece of film
+     *  waits for behind a slow answer. */
+    private fun lineClient(): OkHttpClient =
+        http.newBuilder().readTimeout(LINE_SILENT_AT_MOST_S, TimeUnit.SECONDS).dispatcher(linesDispatcher).build()
+
+    /** Lets go of the connections kept for the next calls. After a sleep they
+     *  may lead nowhere, the server having closed them meanwhile, and a call
+     *  sent down one would only fail once its patience ran out. */
+    fun dropIdleConnections() {
+        http.connectionPool.evictAll()
+    }
 
     /**
      * What the server's live line says, word by word, its opening said as
