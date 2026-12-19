@@ -21,17 +21,20 @@ export function CardAwake({
   return (
     <Modal title={t("card_awake.title", { name })} onClose={onClose}>
       <p className="settings-why">{t("card_awake.why")}</p>
-      <h3 className="settings-heading">{t("card_awake.now_title")}</h3>
-      <p className="settings-why">{t("card_awake.now_why")}</p>
-      <CommandBlock text={`echo on > ${power}`} />
-      <h3 className="settings-heading">{t("card_awake.always_title")}</h3>
-      <p className="settings-why">{t("card_awake.always_why")}</p>
-      <CommandBlock
-        text={`echo 'ACTION=="add|bind", SUBSYSTEM=="pci", DRIVER=="amdgpu", ATTR{power/control}="on"' > /etc/udev/rules.d/90-amdgpu-stay-awake.rules\nudevadm control --reload`}
-      />
-      <h3 className="settings-heading">{t("card_awake.check_title")}</h3>
-      <p className="settings-why">{t("card_awake.check_why")}</p>
-      <CommandBlock text={`cat ${power}`} />
+      <div className="card-awake-steps">
+        {[
+          `echo 'ACTION=="add|bind", SUBSYSTEM=="pci", DRIVER=="amdgpu", ATTR{power/control}="on"' > /etc/udev/rules.d/90-amdgpu-stay-awake.rules`,
+          "udevadm control --reload",
+          `echo on > ${power}`,
+          `cat ${power}`,
+        ].map((command, index) => (
+          <section key={command}>
+            <h3 className="settings-heading">{t("card_awake.step", { number: index + 1 })}</h3>
+            <p className="settings-why">{t(`card_awake.step_${index + 1}`)}</p>
+            <CommandBlock text={command} />
+          </section>
+        ))}
+      </div>
     </Modal>
   );
 }
