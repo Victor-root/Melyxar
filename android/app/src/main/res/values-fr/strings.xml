@@ -158,6 +158,7 @@
     <string name="tv_search_in">Rechercher dans %1$s</string>
     <string name="tv_search_placeholder">Rechercher un titre</string>
     <string name="tv_search_none">Aucun titre ne correspond.</string>
+    <string name="tv_search_episodes">Épisodes</string>
     <string name="tv_search_voice">Rechercher à la voix</string>
     <string name="tv_search_listening">À l’écoute… appuyez de nouveau pour arrêter</string>
     <string name="tv_search_lead">Tapez ou dites le titre d’un film, d’une série ou d’une vidéo.</string>

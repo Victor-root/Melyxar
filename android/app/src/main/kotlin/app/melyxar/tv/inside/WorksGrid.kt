@@ -185,7 +185,9 @@ fun rememberWorks(browse: Browse, comebacks: Int, asking: Boolean = true): Works
 fun WorksGrid(
     works: Works,
     lying: Boolean,
-    empty: String,
+    /** Said when there are none; nothing when what stands [besides] the
+     *  cards already answers. */
+    empty: String?,
     memory: FocusMemory,
     grid: LazyGridState,
     onOpen: (Card) -> Unit,
@@ -236,13 +238,16 @@ fun WorksGrid(
 /**
  * [cards] in a grid, as the web lays them: [top] above them, which stays
  * shown whole with the first line of cards while the remote is in them, and
- * the page scrolling below that; [empty] said when there are none.
+ * the page scrolling below that; [empty] said when there are none, if it
+ * is to be.
  */
 @Composable
 fun CardGrid(
     cards: List<Card>?,
     lying: Boolean,
-    empty: String,
+    /** Said when there are none; nothing when what stands [besides] the
+     *  cards already answers. */
+    empty: String?,
     memory: FocusMemory,
     grid: LazyGridState,
     onOpen: (Card) -> Unit,
@@ -278,7 +283,7 @@ fun CardGrid(
                     Box(Modifier.head(head, "top")) { top(head) }
                 }
                 besides(head)
-                if (cards != null && cards.isEmpty()) {
+                if (cards != null && cards.isEmpty() && empty != null) {
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                         Text(empty, fontSize = 16.sp, color = palette.textSoft, modifier = Modifier.padding(top = 8.dp))
                     }

@@ -34,10 +34,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -59,6 +57,7 @@ import app.melyxar.server.playlists
 import app.melyxar.server.songs
 import app.melyxar.tv.inside.BarTitle
 import app.melyxar.tv.inside.CardRow
+import app.melyxar.tv.inside.toTheEdges
 import app.melyxar.tv.inside.FocusMemory
 import app.melyxar.tv.inside.LocalChrome
 import app.melyxar.tv.inside.OrderButtons
@@ -578,14 +577,6 @@ private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) =
 @Composable
 private fun Empty(said: String) {
     Text(said, fontSize = 16.sp, color = LocalPalette.current.textSoft, modifier = Modifier.padding(top = 8.dp))
-}
-
-/** A row reaching out over the grid's margin to the edges of the screen,
- *  where a row of the page stands, its own margin then lining it up. */
-private fun Modifier.toTheEdges(margin: Dp): Modifier = layout { measurable, constraints ->
-    val out = margin.roundToPx()
-    val placed = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + 2 * out, maxWidth = constraints.maxWidth + 2 * out))
-    layout(constraints.maxWidth, placed.height) { placed.place(-out, 0) }
 }
 
 @Composable

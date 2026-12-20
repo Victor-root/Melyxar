@@ -266,6 +266,17 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
     suspend fun newEpisodes(): List<WithCard<EpisodeMore>> =
         get("/api/v1/home/new-episodes", ListSerializer(WithCardSerializer(EpisodeMore.serializer())))
 
+    /** The episodes whose own title holds [words], which the grid of a search
+     *  leaves inside their seasons, in [library] alone when it is named. */
+    suspend fun episodesTitled(words: String, library: String?): List<WithCard<EpisodeMore>> =
+        get(
+            asking("/api/v1/episodes") {
+                addQueryParameter("search", words)
+                library?.let { addQueryParameter("library", it) }
+            },
+            ListSerializer(WithCardSerializer(EpisodeMore.serializer())),
+        )
+
     /** The libraries this account browses: the ones it hid are left out, as
      *  everything this application shows is browsing. */
     suspend fun libraries(): List<Library> =

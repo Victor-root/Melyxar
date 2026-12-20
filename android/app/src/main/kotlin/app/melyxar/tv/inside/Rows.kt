@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
@@ -132,4 +133,12 @@ fun Modifier.hairlineBefore(accent: Color): Modifier = drawWithCache {
         1f to Color.Transparent,
     )
     onDrawBehind { drawRect(line, size = Size(1.dp.toPx(), size.height)) }
+}
+
+/** A row reaching out over the grid's margin to the edges of the screen,
+ *  where a row of the page stands, its own margin then lining it up. */
+fun Modifier.toTheEdges(margin: Dp): Modifier = layout { measurable, constraints ->
+    val out = margin.roundToPx()
+    val placed = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + 2 * out, maxWidth = constraints.maxWidth + 2 * out))
+    layout(constraints.maxWidth, placed.height) { placed.place(-out, 0) }
 }
