@@ -12,6 +12,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::Request;
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
+use melyxar_app::catalogue::UpNext;
 use melyxar_app::browse::{BrowseRequest, Initial, WorkCard, WorkOrder, DEFAULT_PAGE};
 use melyxar_app::detail::{CarryOn, ChildWork, Credit, Version, WorkDetail};
 use melyxar_app::folder_watch::WatchState;
@@ -35,6 +36,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/works", axum::routing::get(works))
         .route("/api/v1/works/{id}", axum::routing::get(work))
+        .route("/api/v1/episodes", axum::routing::get(episodes))
         .route(
             "/api/v1/works/{id}/favourite",
             axum::routing::put(set_favourite),
@@ -315,6 +317,29 @@ async fn filters(
 // ---------------------------------------------------------------------------
 // Grids
 // ---------------------------------------------------------------------------
+
+/// What the row of episodes beside a search's grid is asked for: the words,
+/// and the grid's own scope.
+#[derive(Debug, Deserialize)]
+struct EpisodesParams {
+    search: String,
+    library: Option<String>,
+    kind: Option<LibraryKind>,
+}
+
+/// The episodes whose own title holds the words, which the grid of a search
+/// leaves inside their seasons.
+async fn episodes(
+    State(state): State<AppState>,
+    Viewer(who): Viewer,
+    Query(params): Query<EpisodesParams>,
+) -> Result<Json<Vec<UpNextView>>> {
+    let library = params.library.as_deref().map(parse_library).transpose()?;
+    let found =
+        melyxar_app::catalogue::episodes_titled(&state, &who, &params.search, library, params.kind)
+            .await?;
+    Ok(Json(found.iter().map(up_next_view).collect()))
+}
 
 #[derive(Debug, Default, Deserialize)]
 struct BrowseParams {
@@ -684,22 +709,21 @@ struct CarryOnView {
     episode_number: Option<i32>,
 }
 
+fn up_next_view(entry: &UpNext) -> UpNextView {
+    UpNextView {
+        card: card_view(&entry.card),
+        series: entry.series_id.to_string(),
+        series_title: entry.series_title.clone(),
+        season_number: entry.season_number,
+        episode_number: entry.episode_number,
+    }
+}
+
 /// The episodes that arrived lately, one for each series, for the rows the
 /// television publishes beside its home page.
 async fn new_episodes(State(state): State<AppState>, Viewer(who): Viewer) -> Result<Json<Vec<UpNextView>>> {
     let arrived = melyxar_app::catalogue::new_episodes(&state, &who).await?;
-    Ok(Json(
-        arrived
-            .iter()
-            .map(|entry| UpNextView {
-                card: card_view(&entry.card),
-                series: entry.series_id.to_string(),
-                series_title: entry.series_title.clone(),
-                season_number: entry.season_number,
-                episode_number: entry.episode_number,
-            })
-            .collect(),
-    ))
+    Ok(Json(arrived.iter().map(up_next_view).collect()))
 }
 
 async fn home(
@@ -762,13 +786,7 @@ async fn home(
         up_next: page
             .up_next
             .iter()
-            .map(|entry| UpNextView {
-                card: card_view(&entry.card),
-                series: entry.series_id.to_string(),
-                series_title: entry.series_title.clone(),
-                season_number: entry.season_number,
-                episode_number: entry.episode_number,
-            })
+            .map(up_next_view)
             .collect(),
         recently_added: page.recently_added.cards.iter().map(card_view).collect(),
         shelves: page

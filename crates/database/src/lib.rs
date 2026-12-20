@@ -21,6 +21,7 @@ pub mod cameras;
 pub mod catalogue;
 pub mod collections;
 pub mod deletion;
+pub mod episode_search;
 pub mod hand_edits;
 pub mod held_back;
 pub mod import;

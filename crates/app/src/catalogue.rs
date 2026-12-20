@@ -14,9 +14,11 @@ use melyxar_core::library::{LibraryKind, LibraryOptions, RootAccess};
 
 use crate::browse::{BrowseRequest, WorkCard, WorkOrder, WorkPage};
 use crate::{AppState, Result};
+use melyxar_database::episode_search::EpisodeSearch;
 use melyxar_database::held_back::HeldBack;
 use melyxar_database::home::Dressed;
-use melyxar_database::playback::{UpNext, WorkToCarryOn};
+use melyxar_database::playback::WorkToCarryOn;
+pub use melyxar_database::playback::UpNext;
 
 /// A library as a menu shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +199,10 @@ const UP_NEXT: i64 = 20;
 /// others of its shape.
 const NEW_EPISODES: i64 = 20;
 
+/// How many episodes a search shows in its row beside the grid: a row, not a
+/// second grid, and enough for a title shared by a few series.
+const EPISODES_FOUND: i64 = 30;
+
 /// How many works the page opens on, which the maintainer set.
 const IN_THE_HERO: i64 = 5;
 
@@ -366,6 +372,41 @@ pub async fn new_episodes(state: &AppState, who: &User) -> Result<Vec<UpNext>> {
     Ok(state
         .database()
         .new_episodes(who.id, within.as_deref(), &held, NEW_EPISODES)
+        .await?)
+}
+
+/// The episodes whose own title holds these words, for the row a search
+/// shows beside its grid, read as that grid is: in one library, in the
+/// libraries of one kind, or in all those this account browses.
+pub async fn episodes_titled(
+    state: &AppState,
+    who: &User,
+    words: &str,
+    library_id: Option<LibraryId>,
+    library_kind: Option<LibraryKind>,
+) -> Result<Vec<UpNext>> {
+    if let Some(library_id) = library_id {
+        crate::reach::may_read(who, library_id)?;
+    }
+    if words.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let within = match library_id {
+        Some(_) => crate::reach::within(who),
+        None => crate::reach::browsing(state, who).await?,
+    };
+    let held = crate::held_back::now(state).await?;
+    Ok(state
+        .database()
+        .episodes_titled(&EpisodeSearch {
+            words,
+            library_id,
+            library_kind,
+            within: within.as_deref(),
+            held: &held,
+            viewer: who.id,
+            limit: EPISODES_FOUND,
+        })
         .await?)
 }
 
