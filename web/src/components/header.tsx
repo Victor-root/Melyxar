@@ -81,6 +81,7 @@ import { useBackClosesIt } from "./back-closes";
 import { music } from "../music/api";
 import { useNowPlayingPage } from "../music/player/opening";
 import { musicScopeOf, quickLinesOf } from "../music/search";
+import { quickLinesOfEpisodes } from "./episodes-found";
 import type { QuickLine } from "../music/search";
 import { PlayingElsewhere } from "../remote/elsewhere";
 import { RemoteButton } from "../remote/remote";
@@ -467,13 +468,18 @@ export function Header({
           : api
               .works({ search: words, limit: QUICK_RESULTS, ...scopeToBrowse(scope) }, controller.signal)
               .then((page) => page.cards.map(quickLineOf)),
+        inMusic.only
+          ? []
+          : api
+              .episodes(words, scopeToBrowse(scope), controller.signal)
+              .then((found) => quickLinesOfEpisodes(found, QUICK_RESULTS, t)),
         inMusic.looks
           ? music
               .search(words, inMusic.library, controller.signal)
               .then((found) => quickLinesOf(found, QUICK_RESULTS))
           : [],
       ])
-        .then(([films, songs]) => setQuickResults([...films, ...songs]))
+        .then(([films, episodes, songs]) => setQuickResults([...films, ...episodes, ...songs]))
         .catch((error) => {
           if (!wasAbandoned(error)) {
             setQuickResults([]);
@@ -484,7 +490,7 @@ export function Header({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [words, scope, looking, area, libraries]);
+  }, [words, scope, looking, area, libraries, t]);
 
   /* The settings are found here and at once: a few hundred names in memory
      need no server and no pause. */

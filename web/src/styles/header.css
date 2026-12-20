@@ -379,8 +379,15 @@
   font-size: 14px;
 }
 
+/* Never more than half the line, so a long note, the series and place of
+   an episode or the artists of a song, leaves the title its room: the title
+   is what was typed. A year is never cut. */
 .quick-search-year {
   flex: 0 0 auto;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-faint);
   font-size: 13px;
 }

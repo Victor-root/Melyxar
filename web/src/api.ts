@@ -818,12 +818,7 @@ export interface Home {
   })[];
   /** The episode each started series is waiting on, with the series it
       belongs to: an episode's own title is not what anybody remembers. */
-  up_next: (Card & {
-    series: string;
-    series_title: string;
-    season_number: number | null;
-    episode_number: number | null;
-  })[];
+  up_next: EpisodeCard[];
   recently_added: Card[];
   /** One row per library this viewer sees, music aside, in the order of
       their tiles: its newest works for its row, and the newest of them
@@ -960,6 +955,15 @@ export interface Child {
   /** It as every row draws it, with what this viewer made of it. */
   card: Card;
 }
+
+/** An episode as a row shows it, with the series it belongs to and where it
+ *  sits in it. */
+export type EpisodeCard = Card & {
+  series: string;
+  series_title: string;
+  season_number: number | null;
+  episode_number: number | null;
+};
 
 /** The episode a page offers to play next. */
 export interface NextEpisode {
@@ -2416,6 +2420,18 @@ export const api = {
   works: (options: BrowseOptions, signal?: AbortSignal) =>
     get<Page>(`/api/v1/works?${browseQuery(options)}`, signal),
   work: (id: string, signal?: AbortSignal) => get<Work>(`/api/v1/works/${id}`, signal),
+  /* The episodes whose own title holds the words, which the grid of a search
+     leaves inside their seasons, in the grid's own scope. */
+  episodes: (
+    words: string,
+    scope: { library?: string; kind?: LibraryKind },
+    signal?: AbortSignal,
+  ) => {
+    const parameters = new URLSearchParams({ search: words });
+    if (scope.library) parameters.set("library", scope.library);
+    if (scope.kind) parameters.set("kind", scope.kind);
+    return get<EpisodeCard[]>(`/api/v1/episodes?${parameters}`, signal);
+  },
   person: (id: string, signal?: AbortSignal) => get<Person>(`/api/v1/people/${id}`, signal),
   jobs: (signal?: AbortSignal) => get<Jobs>("/api/v1/jobs", signal),
   /* The mode says how much to go over. Left out, the server does what it has
