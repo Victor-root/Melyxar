@@ -78,6 +78,7 @@ import { appServers } from "../app-servers";
 import { ServerMark } from "./server-mark";
 import { sayTheBarIsOut, sayWherePiecesEnd } from "../bar-room";
 import { useBackClosesIt } from "./back-closes";
+import { useRedrawnOnReturn } from "./bar-redrawn";
 import { music } from "../music/api";
 import { useNowPlayingPage } from "../music/player/opening";
 import { musicScopeOf, quickLinesOf } from "../music/search";
@@ -333,7 +334,9 @@ export function Header({
   const nowPlaying = useNowPlayingPage().marked;
   /* How much of the top of the page the bar covers right now: all of its
      band while it is out, none once it has stepped aside. */
-  const shown = out || looking || nowPlaying;
+  const wanted = out || looking || nowPlaying;
+  const { redrawing, heldAway } = useRedrawnOnReturn(!wanted);
+  const shown = wanted && !heldAway;
   useLayoutEffect(() => {
     sayTheBarIsOut(shown);
     return () => sayTheBarIsOut(null);
@@ -600,7 +603,7 @@ export function Header({
   };
 
   return (
-    <header className={`header${shown ? "" : " header-away"}`}>
+    <header className={`header${shown ? "" : " header-away"}`} data-redrawn={redrawing ?? undefined}>
       <div className="header-inner">
         <div
           className={`header-piece header-start${location.pathname !== "/" || nowPlaying ? " header-start-back" : ""}`}

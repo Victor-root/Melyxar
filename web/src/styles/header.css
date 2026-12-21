@@ -41,6 +41,30 @@
   transform: translateY(calc(-100% - 24px));
 }
 
+/* Drawn again while away, when the window comes back (see
+   components/bar-redrawn.ts): put in its place, then slid away as usual,
+   faint enough not to be seen. */
+.header-away:is([data-redrawn="unseen"], [data-redrawn="leaving"]):not(:has(:focus-visible, [aria-expanded="true"]:not(.header-fold))) {
+  opacity: 0.01;
+}
+
+.header-away[data-redrawn="unseen"]:not(:has(:focus-visible, [aria-expanded="true"]:not(.header-fold))) {
+  transform: none;
+}
+
+/* Out of reach while it stands in its place, and given its reach back as it
+   starts sliding away: given back once above the top, the pieces were drawn
+   again there, where the browser does not draw, and the drawing was lost. */
+.header-away[data-redrawn="unseen"] .header-piece {
+  pointer-events: none;
+}
+
+/* Put in its place, and back above the top when asked out meanwhile,
+   without moving. */
+.header:is([data-redrawn="unseen"], [data-redrawn="settling"]) {
+  transition: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .header {
     transition: none;
