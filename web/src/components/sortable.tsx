@@ -64,8 +64,8 @@ export function Sortable<T>({
   nameOf: (item: T) => string;
   onMove: (reordered: T[]) => void;
   lineClass?: (item: T) => string | undefined;
-  /** What the line holds after its grip. */
-  children: (item: T) => ReactNode;
+  /** What the line holds after its grip, given its place in the list. */
+  children: (item: T, place: number) => ReactNode;
 }) {
   const { t } = useSettings();
   const list = useRef<HTMLOListElement>(null);
@@ -235,7 +235,7 @@ export function Sortable<T>({
             >
               <GripIcon size={18} />
             </button>
-            {children(item)}
+            {children(item, place)}
           </li>
         );
       })}

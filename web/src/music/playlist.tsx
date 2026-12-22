@@ -22,6 +22,7 @@ import { useSettings } from "../settings";
 import { music } from "./api";
 import type { MusicPlaylistPage, Song } from "./api";
 import { minutesOf } from "./discs";
+import { useKeptState } from "./keeping";
 import { useMusicMarks } from "./marks";
 import { ShuffleIcon } from "./player/icons";
 import { useMusicControls } from "./player/player";
@@ -39,20 +40,43 @@ interface Line {
   song: Song;
 }
 
+let named = 0;
+
+/** The lines of these songs, a line whose song did not move staying the line it
+ *  was, so that only what changed is drawn again. */
+function linesOf(tracks: readonly Song[], before: readonly Line[]): Line[] {
+  return tracks.map((song, place) => {
+    const held = before[place];
+    if (held?.song.id === song.id) {
+      return held.song === song ? held : { ...held, song };
+    }
+    named += 1;
+    return { key: String(named), song };
+  });
+}
+
 export function MusicPlaylistPage() {
   const { t } = useSettings();
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const player = useMusicControls();
   const { playlistsAt, playlistsHaveMoved } = useMusicMarks();
-  const [playlist, setPlaylist] = useState<MusicPlaylistPage | null>(null);
+  const [playlist, setPlaylist] = useKeptState<MusicPlaylistPage | null>(`music-playlist|${id}`, null);
   useTabPage(playlist?.name);
-  const [lines, setLines] = useState<Line[]>([]);
+  /* The lines as this page holds them, moved and taken out at once, and what
+     the server said they were made from: made again, from that very drawing,
+     when it says something else. */
+  const tracks = playlist?.tracks;
+  const [held, setHeld] = useState(() => ({ tracks, lines: linesOf(tracks ?? [], []) }));
+  if (tracks && held.tracks !== tracks) {
+    setHeld({ tracks, lines: linesOf(tracks, held.lines) });
+  }
+  const { lines } = held;
+  const setLines = (next: Line[]) => setHeld((was) => ({ ...was, lines: next }));
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const named = useRef(0);
   /* On a phone the lines are those of every other list of songs there, and
      renaming and deleting go into the playlist's menu, as an album's tools
      do into its own. */
@@ -88,22 +112,14 @@ export function MusicPlaylistPage() {
     setFailed(false);
     music
       .playlist(id, stop.signal)
-      .then((read) => {
-        setPlaylist(read);
-        setLines(
-          read.tracks.map((song) => {
-            named.current += 1;
-            return { key: String(named.current), song };
-          }),
-        );
-      })
+      .then(setPlaylist)
       .catch(() => {
         if (!stop.signal.aborted) {
           setFailed(true);
         }
       });
     return () => stop.abort();
-  }, [id, playlistsAt]);
+  }, [id, playlistsAt, setPlaylist]);
 
   if (failed) {
     return (
@@ -250,10 +266,10 @@ export function MusicPlaylistPage() {
             nameOf={(line) => line.song.title}
             onMove={(moved) => void change(moved)}
           >
-            {(line) => (
+            {(line, place) => (
               <SongLine
                 song={line.song}
-                index={lines.indexOf(line)}
+                index={place}
                 first={0}
                 numbered="place"
                 showAlbum

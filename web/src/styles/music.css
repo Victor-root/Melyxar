@@ -723,6 +723,11 @@
    rule between songs, and the song only its own columns. */
 .music-playlist-lines .order-line {
   border-top: 0;
+  /* Skipped while it is off the screen, as a line of any other list of songs
+     is: a playlist of a thousand songs was laid out whole as it opened. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 56px;
+  overflow-clip-margin: var(--shadow-room);
 }
 
 .music-song-in-a-playlist {
