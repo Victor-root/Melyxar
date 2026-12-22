@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useDragToScroll } from "../dragging";
 import { InARow, useFetchingAhead } from "./card";
+import { useRowTurn } from "./row-turn";
 import { useSettings } from "../settings";
 import { ChevronLeftIcon, ChevronRightIcon } from "../icons";
 
@@ -76,6 +77,9 @@ export function Row({
     .map((child) => (isValidElement(child) ? child.key : ""))
     .join("|");
 
+  /* A row opening on one of its cards needs them to be there. */
+  const { room, remember } = useRowTurn(track, whoIsIn, opensOn !== undefined);
+
   const measure = useCallback(() => {
     const element = track.current;
     if (!element) {
@@ -94,13 +98,16 @@ export function Row({
     // Both matter: the width changes when the window does, and what is in the
     // row changes when a page finishes loading. Its first reading comes once
     // the page is laid out, not by laying it out.
-    const watcher = new ResizeObserver(measure);
+    const watcher = new ResizeObserver(() => {
+      measure();
+      remember();
+    });
     watcher.observe(element);
     for (const child of Array.from(element.children)) {
       watcher.observe(child);
     }
     return () => watcher.disconnect();
-  }, [measure, whoIsIn]);
+  }, [measure, remember, whoIsIn]);
 
   useEffect(() => {
     const element = track.current;
@@ -222,7 +229,11 @@ export function Row({
           onKeyDown={onKeyDown}
           {...drag}
         >
-          <InARow.Provider value={!single}>{children}</InARow.Provider>
+          {room ? (
+            <div style={{ flex: `0 0 ${room.across}px`, height: room.tall }} />
+          ) : (
+            <InARow.Provider value={!single}>{children}</InARow.Provider>
+          )}
         </div>
       </div>
 
