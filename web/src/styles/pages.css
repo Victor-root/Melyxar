@@ -368,23 +368,35 @@
 /* A spinner says something is happening. This says what is about to be there,
    which is what stops everything jumping into place when it arrives. */
 .skeleton {
+  position: relative;
+  overflow: hidden;
   border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+/* The light sweeping across it, moved rather than painted again further along
+   on every frame, which kept the page busy at the very moment it was being
+   built. Wider than its box, and the plain surface at both of its ends. */
+.skeleton::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 220%;
   background: linear-gradient(
     100deg,
     var(--surface) 30%,
     var(--surface-hover) 50%,
     var(--surface) 70%
   );
-  background-size: 220% 100%;
   animation: skeleton-sweep 1.4s linear infinite;
 }
 
 @keyframes skeleton-sweep {
   from {
-    background-position: 140% 0;
+    transform: translateX(-76.3636%);
   }
   to {
-    background-position: -40% 0;
+    transform: translateX(21.8182%);
   }
 }
 
@@ -475,7 +487,7 @@
    movement: the shape is the point, the sweep is only a hint that it is not
    the page yet. */
 @media (prefers-reduced-motion: reduce) {
-  .skeleton,
+  .skeleton::before,
   .arrival-shown {
     animation: none;
   }
