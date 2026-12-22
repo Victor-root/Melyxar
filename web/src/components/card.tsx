@@ -22,6 +22,7 @@ import { createContext, memo, useContext, useEffect, useRef, useState } from "re
 import type { RefObject } from "react";
 import type { Card as CardData } from "../api";
 import { whenIdle } from "../idle";
+import { isPageMoving, whenStill } from "../still";
 import { useMarkActions, useMarksOf } from "../marks";
 import { QuietLink, useGoTo } from "../navigating";
 import { useSettings } from "../settings";
@@ -121,7 +122,7 @@ export function useFetchingAhead(holder: RefObject<HTMLElement | null>): void {
        on their way, and a library walked back to had its two thousand asked
        for in one go, two tenths of a second of a frozen page. */
     const askMore = () => {
-      if (pageMoving || goingOn) {
+      if (isPageMoving() || goingOn) {
         return;
       }
       waiting ??= Array.from(holder.current?.querySelectorAll<HTMLImageElement>("img[loading=lazy]") ?? []);
@@ -199,43 +200,6 @@ const FETCHED_AHEAD_AT_ONCE = 8;
 
 /** The longest one go at asking for them lasts: a quarter of a frame. */
 const ASKING_AT_MOST_MS = 4;
-
-/** How long a page stays still before fetching ahead goes on. */
-const STILL_AFTER_MS = 250;
-
-/** Whether the page is moving, and who goes on fetching once it stops. One
- *  listener and one timer for all of them: a home page holds a dozen rows,
- *  and each listening for itself set and cleared a timer of its own on every
- *  step of every scroll. */
-let pageMoving = 0;
-const waitingForStill = new Set<() => void>();
-
-function pageMoved() {
-  window.clearTimeout(pageMoving);
-  pageMoving = window.setTimeout(() => {
-    pageMoving = 0;
-    for (const goOn of waitingForStill) {
-      goOn();
-    }
-  }, STILL_AFTER_MS);
-}
-
-/** Has `goOn` called each time the page stands still again, until the
- *  returned function is called. */
-function whenStill(goOn: () => void): () => void {
-  if (waitingForStill.size === 0) {
-    window.addEventListener("scroll", pageMoved, { capture: true, passive: true });
-  }
-  waitingForStill.add(goOn);
-  return () => {
-    waitingForStill.delete(goOn);
-    if (waitingForStill.size === 0) {
-      window.removeEventListener("scroll", pageMoved, { capture: true });
-      window.clearTimeout(pageMoving);
-      pageMoving = 0;
-    }
-  };
-}
 
 export const Card = memo(function Card({
   card,

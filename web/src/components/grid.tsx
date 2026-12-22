@@ -34,6 +34,7 @@ import type { CardShape } from "./card";
 import { useReachEnd } from "./reach-end";
 import { scrollerOf } from "../landing";
 import { firstBlockReaching } from "../letters";
+import { isPageMoving, whenStill } from "../still";
 
 /** How many rows of cards a block holds: about a screen of them. */
 const ROWS_A_BLOCK = 3;
@@ -191,7 +192,8 @@ interface Made {
  * Says which of the grid's blocks have their cards: the first few, the ones
  * near the screen, then more at each step until all of them do. A step is made
  * as a transition, which the browser breaks up so that a finger on the screen
- * is answered meanwhile, and the next waits for a frame to have been drawn.
+ * is answered meanwhile, and the next waits for a frame to have been drawn and
+ * for the page to stand still.
  *
  * A grid given cards of its own, or laid out another way, which `name` says,
  * starts again. Cards fetched as the page nears the end of the grid are made
@@ -265,10 +267,18 @@ function useBlocksMade(
       return;
     }
     const step = Math.ceil(CARDS_A_STEP / (columns * ROWS_A_BLOCK));
-    const frame = requestAnimationFrame(() =>
-      startTransition(() => change((was) => ({ ...was, first: was.first + step }))),
-    );
-    return () => cancelAnimationFrame(frame);
+    const makeMore = () => startTransition(() => change((was) => ({ ...was, first: was.first + step })));
+    // Standing aside while the page moves: what nears the screen is made anyway.
+    const frame = requestAnimationFrame(() => {
+      if (!isPageMoving()) {
+        makeMore();
+      }
+    });
+    const stillAgain = whenStill(makeMore);
+    return () => {
+      cancelAnimationFrame(frame);
+      stillAgain();
+    };
   }, [made.first, complete, columns, change]);
 
   return (at) => at < made.first || made.reached.has(at);
