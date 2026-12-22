@@ -18,7 +18,7 @@ import type { PlaybackPlan, UpNextMoment, Version, Work } from "../api";
 import { useAsked } from "../asking";
 import { useMarks } from "../marks";
 import type { Trailer } from "../components/trailer";
-import { embedOf } from "../trailers";
+import { hostedOf } from "../trailers";
 import { forgetTheQueue, movedTo, theQueue, whatComesNext } from "../queue";
 import { afterTheOverlays, useBackClosesIt } from "../components/back-closes";
 import { tellOfUpNext } from "../player/up-next";
@@ -144,8 +144,8 @@ function trailerToOffer(work: Work | null): TrailerOnOffer {
     return { here: { file }, away: null };
   }
   const links = (work?.trailers ?? []).flatMap((one) => (one.remote_url ? [one.remote_url] : []));
-  const embed = links.map(embedOf).find((address) => address !== null) ?? null;
-  return embed ? { here: { embed }, away: null } : { here: null, away: links[0] ?? null };
+  const hosted = links.map(hostedOf).find((one) => one !== null) ?? null;
+  return hosted ? { here: hosted, away: null } : { here: null, away: links[0] ?? null };
 }
 
 /** What is being watched right now, when something is. */

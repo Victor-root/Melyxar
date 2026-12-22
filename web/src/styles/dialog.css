@@ -119,6 +119,45 @@
   border: 0;
 }
 
+/* YouTube's player under the strip of the film player. The clear layer takes
+   the pointer once the player answers, so YouTube never draws over the
+   picture. */
+.trailer-stage {
+  position: relative;
+  outline: none;
+}
+
+.trailer-cover {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+
+.trailer-stage[data-answered="yes"] .trailer-cover {
+  display: block;
+}
+
+.trailer-stage[data-away="yes"] {
+  cursor: none;
+}
+
+/* The film player's strip, at the size of a panel rather than of a screen. */
+.trailer-stage .trailer-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 64px var(--gap-wide) var(--gap);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--calm) var(--ease);
+}
+
+.trailer-stage[data-answered="yes"][data-away="no"] .trailer-controls {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .trailer-notice {
   margin: 0;
   padding: var(--gap-wide);

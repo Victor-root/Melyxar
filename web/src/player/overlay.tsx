@@ -68,16 +68,12 @@ import type { Mark } from "./logo";
 import { captionOf, writtenMoment } from "../readable";
 import { Panels } from "./panels";
 import { Seek } from "./seek";
-import { ICON, SoundControl, levelOf } from "./sound";
+import { ICON, PLAY_ICON, SoundControl, levelOf } from "./sound";
 import type { Panel, Shape, Turn } from "./panels";
 import { useMarks } from "../marks";
 import { markTheOpening } from "./opening";
 import { FADES_AFTER_MS } from "./settings";
 import type { PlayerSettings } from "./settings";
-
-/* How large an icon is drawn, read from the stylesheet so that the sizes live
-   in one place and a viewer changing them later changes them everywhere. */
-const PLAY_ICON = 34;
 
 /**
  * Whether a key is somebody typing, in a box, rather than driving the film.

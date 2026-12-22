@@ -15,7 +15,8 @@ import { PeopleIcon, FilmIcon, TrailerIcon } from "../icons";
 import { elsewhere, groupCrew } from "../screens/work";
 import { howLong, howMany, outOfTen, readableDay, numberOfOne } from "../readable";
 import { useSettings } from "../settings";
-import { embedOf } from "../trailers";
+import { hostedOf } from "../trailers";
+import type { Hosted } from "../trailers";
 import { requestsApi } from "./api";
 import type { Catalogue, TitlePerson } from "./api";
 import { AskDialog } from "./ask";
@@ -64,7 +65,7 @@ export function RequestTitlePage() {
     `request-title:${language}:${catalogue}:${id}`,
   );
   const [asking, setAsking] = useState(false);
-  const [trailer, setTrailer] = useState<{ embed: string } | null>(null);
+  const [trailer, setTrailer] = useState<Hosted | null>(null);
   /* A picture the provider does not hand over leaves the page as it is for a
      title without one, never a broken picture. */
   const [posterFailed, setPosterFailed] = useState(false);
@@ -102,8 +103,8 @@ export function RequestTitlePage() {
     { provider: "tmdb", address: elsewhere("tmdb", found.tmdb_id, kind) },
     ...(page.imdb_id ? [{ provider: "imdb", address: elsewhere("imdb", page.imdb_id, kind) }] : []),
   ];
-  const embed = page.trailers.map(embedOf).find((address) => address !== null) ?? null;
-  const away = embed ? null : (page.trailers[0] ?? null);
+  const hosted = page.trailers.map(hostedOf).find((one) => one !== null) ?? null;
+  const away = hosted ? null : (page.trailers[0] ?? null);
 
   return (
     <main className="work">
@@ -144,8 +145,8 @@ export function RequestTitlePage() {
 
           <div className="work-actions">
             <StandingBar found={found} onAsk={() => setAsking(true)} />
-            {embed && (
-              <button type="button" className="button button-large" onClick={() => setTrailer({ embed })}>
+            {hosted && (
+              <button type="button" className="button button-large" onClick={() => setTrailer(hosted)}>
                 <TrailerIcon size={22} />
                 {t("work.trailer")}
               </button>

@@ -16,6 +16,9 @@ export function levelOf(loud: number): "off" | "low" | "middling" | "high" {
  *  sizes so that the two players agree on it. */
 export const ICON = 27;
 
+/** And the play button's, larger like the button itself. */
+export const PLAY_ICON = 34;
+
 /** The sound, always out where a hand can reach it rather than behind a button. */
 export function SoundControl({
   loudness,

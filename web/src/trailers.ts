@@ -2,13 +2,18 @@
  * Where a trailer hosted elsewhere is played from, inside this interface.
  *
  * The sites a provider links trailers to offer a player of their own for
- * other pages to hold. It is played whole, with everything it draws: the
- * server fetches nothing, and nothing of it is hidden or driven from here.
+ * other pages to hold. YouTube's is held without its controls, under this
+ * interface's own (you-tube.ts); any other is played whole, with everything
+ * it draws. The server fetches nothing either way.
  */
 
-/** The address of the player a site offers other pages for this link, or
- *  nothing for a link to a site that offers none this interface knows. */
-export function embedOf(link: string): string | null {
+/** A trailer on another site that plays here: a YouTube video, or the
+ *  address of the player another site offers. */
+export type Hosted = { youTube: string } | { embed: string };
+
+/** How a link plays here, or nothing for a link to a site that offers no
+ *  player this interface knows. */
+export function hostedOf(link: string): Hosted | null {
   let address: URL;
   try {
     address = new URL(link);
@@ -24,14 +29,12 @@ export function embedOf(link: string): string | null {
         ? address.pathname.slice(1)
         : null;
   if (youTube) {
-    // The address YouTube offers for embedding that sets no cookie on the
-    // viewer until they play, which is the same player.
-    return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youTube)}?autoplay=1&rel=0`;
+    return { youTube };
   }
 
   const vimeo = host === "vimeo.com" ? address.pathname.slice(1) : null;
   if (vimeo && /^\d+$/.test(vimeo)) {
-    return `https://player.vimeo.com/video/${vimeo}?autoplay=1`;
+    return { embed: `https://player.vimeo.com/video/${vimeo}?autoplay=1` };
   }
   return null;
 }
