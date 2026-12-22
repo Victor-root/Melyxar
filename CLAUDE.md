@@ -58,6 +58,7 @@ A contribution follows `CONTRIBUTING.md`, to be read in full before starting: a 
   - Nothing reads the layout (sizes, positions, scrolling) in a scroll handler or an animation frame when a resize observer can read it afterwards, for free.
   - A list's data and pictures are loaded ahead when the screen opens, never in the middle of a scroll, with a ceiling for very large collections.
   - Long grids keep `content-visibility`; no full-screen layer laid over the page for a small element.
+  - A list that can be long is made in turn (`web/src/components/in-turn.ts`), what is on the screen first, never all at once.
   - A change to smoothness is measured before being kept, with the built-in recorder (`melyxar.measure()` then `melyxar.report()` in the console) or the bench. What does not improve the measurement is removed entirely.
 - **Code organisation:**
   - Each file has a responsibility that can be said in one sentence. New code goes in the file that carries that responsibility, not in the one being edited.
