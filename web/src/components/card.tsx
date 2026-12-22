@@ -455,7 +455,7 @@ export const Card = memo(function Card({
         )}
 
         {/* Only once a choice is being made: it starts from the card's menu. */}
-        {choosing.selecting && <SelectMark id={card.id} />}
+        {choosing.selecting && <SelectMark id={card.id} chosen={choosing.chosen} />}
 
         {/* How far in this film already is, drawn on the picture itself: it is
             the one thing that tells two cards of a row apart at a glance. */}

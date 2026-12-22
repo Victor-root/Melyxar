@@ -8,7 +8,18 @@
  * account may do, and applies to the chosen cards it makes sense for.
  */
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  startTransition,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import { useAccount } from "../account";
 import type { Card } from "../api";
@@ -28,17 +39,30 @@ import { DeleteDialog } from "./deletion";
 import { useBackClosesIt } from "./back-closes";
 import { COLLECTIONS, PLAYLISTS, PutInListsDialog } from "./lists";
 
+/* What the cards read of the choice, the same from the first drawing to the
+   last: each card follows its own place in it, so a press draws the card
+   pressed again and not the thousands beside it. */
 interface Selection {
   isChosen: (id: string) => boolean;
   /** Whether anything is chosen, which is when a press chooses rather than
       opens. */
-  selecting: boolean;
+  isSelecting: () => boolean;
   /** Chooses or lets go of one card, or chooses every card from the one
       pressed last with `range`. */
   press: (id: string, range: boolean) => void;
+  /** Says whether this card is chosen each time that changes, until the
+      returned function is called. */
+  follow: (id: string, heard: (chosen: boolean) => void) => () => void;
 }
 
 const SelectionContext = createContext<Selection | null>(null);
+
+/** Whether anything is chosen, as the cards draw it: a moment after the bar
+ *  does, since every card of the grid is drawn again for it. */
+const SelectingContext = createContext(false);
+
+/** How many cards changing at once are drawn as time allows. */
+const MANY_CARDS = 30;
 
 /** The choice the grid around this card offers, or nothing when it offers
  *  none. */
@@ -100,10 +124,39 @@ export function Selecting({ items, children }: { items: Card[]; children: ReactN
     return () => window.removeEventListener("keydown", away);
   }, [selecting, letGo]);
 
+  /* The choice as the cards know it, told to the ones it changes for. */
+  const known = useRef<ReadonlySet<string>>(new Set());
+  const followers = useRef(new Map<string, (chosen: boolean) => void>());
+  useLayoutEffect(() => {
+    const before = known.current;
+    const now: ReadonlySet<string> = new Set(picked.map((card) => card.id));
+    known.current = now;
+    const changed = [...before].filter((id) => !now.has(id)).concat([...now].filter((id) => !before.has(id)));
+    const tell = () => changed.forEach((id) => followers.current.get(id)?.(now.has(id)));
+    if (changed.length > MANY_CARDS) {
+      startTransition(tell);
+    } else {
+      tell();
+    }
+  }, [picked]);
+
   const value = useMemo<Selection>(
-    () => ({ isChosen: (id) => selecting && chosen.has(id), selecting, press }),
-    [chosen, selecting, press],
+    () => ({
+      isChosen: (id) => known.current.has(id),
+      isSelecting: () => known.current.size > 0,
+      press,
+      follow: (id, heard) => {
+        followers.current.set(id, heard);
+        return () => {
+          if (followers.current.get(id) === heard) {
+            followers.current.delete(id);
+          }
+        };
+      },
+    }),
+    [press],
   );
+  const drawnSelecting = useDeferredValue(selecting);
 
   if (!account) {
     return <>{children}</>;
@@ -140,7 +193,7 @@ export function Selecting({ items, children }: { items: Card[]; children: ReactN
 
   return (
     <SelectionContext.Provider value={value}>
-      {children}
+      <SelectingContext.Provider value={drawnSelecting}>{children}</SelectingContext.Provider>
       {selecting && (
         <div className="selection-bar" role="toolbar" aria-label={t("selection.label")}>
           <span className="selection-count">{howMany(picked.length, "selection.count", t)}</span>
@@ -216,13 +269,12 @@ export function Selecting({ items, children }: { items: Card[]; children: ReactN
 }
 
 /** The round mark at the corner of a card that chooses it. */
-export function SelectMark({ id }: { id: string }) {
+export function SelectMark({ id, chosen }: { id: string; chosen: boolean }) {
   const { t } = useSettings();
   const selection = useSelection();
   if (!selection) {
     return null;
   }
-  const chosen = selection.isChosen(id);
   return (
     <button
       type="button"
@@ -250,11 +302,20 @@ export function useChoosingPress(id: string): {
   onClick: (event: React.MouseEvent) => void;
 } {
   const selection = useSelection();
+  const selecting = useContext(SelectingContext);
+  const [chosen, setChosen] = useState(() => selection?.isChosen(id) ?? false);
+  useEffect(() => {
+    if (!selection) {
+      return;
+    }
+    setChosen(selection.isChosen(id));
+    return selection.follow(id, setChosen);
+  }, [selection, id]);
   return {
-    chosen: selection?.isChosen(id) ?? false,
-    selecting: selection?.selecting ?? false,
+    chosen,
+    selecting: selecting || chosen,
     onClick: (event) => {
-      if (selection?.selecting) {
+      if (selection?.isSelecting()) {
         event.preventDefault();
         selection.press(id, event.shiftKey);
       }
