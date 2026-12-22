@@ -19,10 +19,11 @@
  * than inside a page.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "./api";
 import { refusalKey } from "./i18n";
 import { keep, recall } from "./kept";
+import { keepWhatSaysTheSame } from "./unchanged";
 
 /**
  * Whether this failure is the interface having walked away from its own
@@ -184,20 +185,24 @@ export function useAsked<T>(
     question
       .current(controller.signal)
       .then((came) => {
-        /* An answer that says what the kept one already said is the kept one,
-           so that what was drawn from it is not drawn again: a page walked
-           back to is asked again quietly, and nearly always gets the same
-           answer, which used to rebuild every card for nothing. */
+        /* What the kept answer already said is kept of it, so that what was
+           drawn from it is not drawn again: a page walked back to is asked
+           again quietly, and nearly always gets the same answer but for a
+           card or two, which used to rebuild every card. */
         const before = keptAs !== undefined ? recall<T>(keptAs)?.value : undefined;
-        const value = before !== undefined && JSON.stringify(before) === JSON.stringify(came) ? before : came;
+        const value = keepWhatSaysTheSame(before, came);
         if (keptAs !== undefined) {
           keep(keptAs, value);
         }
-        setAnswer({ value, name: keptAs });
-        // An answer is the end of whatever was wrong before it, which is what
-        // a screen looking again on its own beat is waiting to be told.
-        setFailure(null);
-        setWaiting(false);
+        // Drawn as time allows: a whole page drawn from its answer in one go
+        // holds whatever is moving on the screen meanwhile.
+        startTransition(() => {
+          setAnswer({ value, name: keptAs });
+          // An answer is the end of whatever was wrong before it, which is what
+          // a screen looking again on its own beat is waiting to be told.
+          setFailure(null);
+          setWaiting(false);
+        });
       })
       .catch((error) => {
         const wrong = whatWentWrong(error);

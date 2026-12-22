@@ -21,7 +21,7 @@ import { useAsked, wasAbandoned } from "../asking";
 import { keep, recall } from "../kept";
 import { KINDS } from "../libraries";
 import { useMarks } from "../marks";
-import { keepTheUnchanged } from "../unchanged";
+import { keepTheUnchanged, sameItems } from "../unchanged";
 
 /** How many cards a jump reads at once, the most the server hands out: a
  *  jump is one wait, and the fewer questions it takes the shorter it is. */
@@ -96,13 +96,16 @@ async function gatherAgain(
   signal: AbortSignal,
 ): Promise<Omit<Gathered, "choices">> {
   const cards: Card[] = [];
+  const keepOld = keepTheUnchanged(before);
   let next: string | null = null;
   do {
     const page = await api.works({ ...narrowing, after: next ?? undefined, limit: PAGE_FOR_A_JUMP }, signal);
-    cards.push(...page.cards);
+    // Compared a page at a time, as each arrives: two thousand compared at the
+    // end held the page still for it.
+    cards.push(...page.cards.map(keepOld));
     next = page.next;
   } while (next !== null && cards.length < before.length);
-  return { cards: keepTheUnchanged(before, cards), next };
+  return { cards, next };
 }
 
 /** Everything a grid is handed to draw itself and to be driven by. */
@@ -185,6 +188,22 @@ export function useBrowsing(wide: boolean): Browsing {
     latest.current = next;
     setShown(next);
   }, []);
+  /* What a quiet reading brought back, put in place of what it was read again
+     from unless somebody read further meanwhile. Nothing at all when every
+     card says what it said, and otherwise drawn as time allows: it is there
+     to bring the page up to date, never to hold it. */
+  const bringUpToDate = useCallback(
+    (held: Gathered, fresh: Omit<Gathered, "choices">) => {
+      const now = latest.current;
+      if (now.choices !== held.choices || now.cards.length !== held.cards.length) {
+        return;
+      }
+      if (fresh.next !== now.next || !sameItems(fresh.cards, now.cards)) {
+        startTransition(() => setGathered({ choices: held.choices, ...fresh }));
+      }
+    },
+    [setGathered],
+  );
   /* The next page while it is on its way, which anybody wanting it waits
      for rather than asking again. */
   const onItsWay = useRef<Promise<Gathered> | null>(null);
@@ -210,17 +229,12 @@ export function useBrowsing(wide: boolean): Browsing {
     const controller = new AbortController();
     const held = latest.current;
     gatherAgain(narrowing, held.cards, controller.signal)
-      .then((fresh) => {
-        const now = latest.current;
-        if (now.choices === held.choices && now.cards.length === held.cards.length) {
-          setGathered({ choices: held.choices, ...fresh });
-        }
-      })
+      .then((fresh) => bringUpToDate(held, fresh))
       .catch(() => {
         // What was shown stays until the next change or visit.
       });
     return () => controller.abort();
-  }, [rowsMoved, narrowing, setGathered]);
+  }, [rowsMoved, narrowing, bringUpToDate]);
 
   /* Any change to the choices starts the grid again from the top, since the
      page after the fiftieth card of one ordering means nothing in another.
@@ -236,12 +250,7 @@ export function useBrowsing(wide: boolean): Browsing {
       setGathered(known);
       setLoading(false);
       gatherAgain(narrowing, known.cards, controller.signal)
-        .then((fresh) => {
-          const now = latest.current;
-          if (now.choices === choices && now.cards.length === known.cards.length) {
-            setGathered({ choices, ...fresh });
-          }
-        })
+        .then((fresh) => bringUpToDate(known, fresh))
         .catch(() => {
           // What was shown stays: it was true a moment ago, and the next
           // visit asks again.
@@ -265,7 +274,7 @@ export function useBrowsing(wide: boolean): Browsing {
     return () => controller.abort();
     // The choices are what the narrowing is written as: one changes with the
     // other.
-  }, [choices, narrowing, setGathered]);
+  }, [choices, narrowing, setGathered, bringUpToDate]);
 
   /* Kept under the library, so a grid walked back to has its letters and
      its filters from its first drawing, as it has its cards: arriving a

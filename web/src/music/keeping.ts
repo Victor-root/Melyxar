@@ -4,11 +4,12 @@
  * What it last read is kept under a name, and its state begins from that
  * instead of from nothing: the page has its height from the first drawing,
  * so it can be put back where it was scrolled to, and it is read again quietly
- * to bring it up to date.
+ * to bring it up to date, only what changed being drawn again.
  */
 
-import { useCallback, useState } from "react";
+import { startTransition, useCallback, useState } from "react";
 import { keep, recall } from "../kept";
+import { keepWhatSaysTheSame } from "../unchanged";
 
 /** State that begins from what was kept under this name, and keeps what it is
  *  set to. */
@@ -19,8 +20,10 @@ export function useKeptState<T>(name: string, empty: T): [T, (next: T) => void] 
   }));
   const set = useCallback(
     (next: T) => {
-      keep(name, next);
-      setValue({ name, held: next });
+      const held = keepWhatSaysTheSame(recall<T>(name)?.value, next);
+      keep(name, held);
+      // Drawn as time allows, like any answer (see asking.ts).
+      startTransition(() => setValue((was) => (was.name === name && was.held === held ? was : { name, held })));
     },
     [name],
   );
