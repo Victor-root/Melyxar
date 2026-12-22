@@ -260,12 +260,16 @@ function Tile({
               posters but a pile of prints, standing on the same water. */}
           {kind === "home_media" ? (
             <>
-              <Pile prints={fan.slice(0, IN_A_PILE)} mirror />
+              <Floor>
+                <Pile prints={fan.slice(0, IN_A_PILE)} mirror />
+              </Floor>
               <Pile prints={fan.slice(0, IN_A_PILE)} />
             </>
           ) : (
             <>
-              <Fan fan={fan} mirror />
+              <Floor>
+                <Fan fan={fan} mirror />
+              </Floor>
               <Fan fan={fan} />
             </>
           )}
@@ -286,6 +290,22 @@ function Tile({
         <ChevronRightIcon size={18} />
       </span>
     </Link>
+  );
+}
+
+/**
+ * What holds the reflection, drawn apart from the rest of the tile.
+ *
+ * Rippling it is by far the dearest thing a tile draws, and drawn with the
+ * rest it was rippled again on every frame of the rim or the arrow lighting
+ * up under the pointer: measured on a desktop without a graphics card, a
+ * dozen frames lost running the pointer along the band.
+ */
+export function Floor({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="band-floor" aria-hidden="true">
+      {children}
+    </span>
   );
 }
 

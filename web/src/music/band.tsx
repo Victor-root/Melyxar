@@ -10,7 +10,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { Library } from "../api";
-import { BandCover } from "../components/band";
+import { BandCover, Floor } from "../components/band";
 import { useShownPicture } from "../components/picture";
 import { ChevronRightIcon, KindIcon } from "../icons";
 import type { Album } from "./api";
@@ -49,7 +49,9 @@ export function MusicBandTile({ library, albums }: { library: Library; albums: A
           </span>
           <span className="band-halo" aria-hidden="true" />
           <BandCover pictures={fan[0].cover} />
-          <Fan fan={fan} mirror />
+          <Floor>
+            <Fan fan={fan} mirror />
+          </Floor>
           <Fan fan={fan} records={woken} />
         </>
       ) : (

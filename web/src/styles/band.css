@@ -207,6 +207,15 @@
   pointer-events: none;
 }
 
+/* The reflection, kept on a layer of its own (see components/band.tsx). */
+.band-floor {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  will-change: opacity;
+}
+
 /*
  * The floor the fan stands on.
  *
