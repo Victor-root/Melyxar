@@ -6,8 +6,9 @@
  * near, and a letter jumped to reads on only as far as it needs.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { keep, recall } from "../kept";
+import { keepTheUnchanged, sameItems } from "../unchanged";
 import type { Page } from "./api";
 
 /** How much one request brings: the most the server gives at once. */
@@ -48,7 +49,7 @@ const keptAs = (key: string) => `music-list|${key}`;
  * left, and read again quietly: the page can then be put back where it was
  * scrolled to, which an empty list could not be.
  */
-export function usePaged<T>(
+export function usePaged<T extends { id: string }>(
   key: string,
   read: (offset: number, limit: number, signal: AbortSignal) => Promise<Page<T>>,
   version: number | undefined,
@@ -88,19 +89,24 @@ export function usePaged<T>(
         }
         now.items = [...now.items, ...page.items];
         now.total = page.total;
-        setItems(now.items);
-        setTotal(page.total);
-        setFailed(false);
+        // Drawn as time allows: two hundred lines drawn in one go held the
+        // page still, in the middle of the scroll that asked for them.
+        startTransition(() => {
+          setItems(now.items);
+          setTotal(page.total);
+          setFailed(false);
+          setLoading(false);
+        });
       })
       .catch((error: unknown) => {
         if (held.current === now && !(error instanceof DOMException && error.name === "AbortError")) {
           setFailed(true);
+          setLoading(false);
         }
       })
       .finally(() => {
         if (held.current === now) {
           now.asking = null;
-          setLoading(false);
         }
       });
     now.asking = asking;
@@ -112,22 +118,26 @@ export function usePaged<T>(
   const readAgain = useCallback((signal: AbortSignal) => {
     const now = held.current;
     const wanted = Math.max(now.items.length, PAGE);
+    const keepOld = keepTheUnchanged(now.items);
     void (async () => {
       const again: T[] = [];
       let whole: number | null = null;
       for (let offset = 0; offset < wanted; offset += PAGE) {
         const page = await reading.current(offset, PAGE, signal);
-        again.push(...page.items);
+        again.push(...page.items.map(keepOld));
         whole = page.total;
         if (page.items.length < PAGE) {
           break;
         }
       }
-      if (held.current === now && !now.asking) {
+      const same = whole === now.total && sameItems(again, now.items);
+      if (held.current === now && !now.asking && !same) {
         now.items = again;
         now.total = whole;
-        setItems(again);
-        setTotal(whole);
+        startTransition(() => {
+          setItems(again);
+          setTotal(whole);
+        });
       }
     })().catch(() => {});
   }, []);

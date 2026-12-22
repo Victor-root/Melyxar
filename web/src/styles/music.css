@@ -1179,7 +1179,8 @@
  * ----------------------------------------------------------------------- */
 
 @media (max-width: 600px) {
-  .music-grid {
+  .music-grid,
+  .grid-covers {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   }
 

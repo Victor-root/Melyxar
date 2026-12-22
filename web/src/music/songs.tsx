@@ -46,18 +46,23 @@ const KEPT_FOR_THE_ALBUM = 200;
 /** The width below which the album is left out, as the stylesheet does. */
 const NARROW = 600;
 
+/** What the last list read, with the album on its lines and without: a page
+ *  walked back to is drawn whole from its first drawing. */
+const lastFit = new Map<boolean, number>();
+
 /**
  * How many actions each line of a list carries itself, from the width the
  * list has: as many as fit, the others going into the menu of the line.
  * Read once for the whole list, from its own width, so no line measures
- * anything.
+ * anything. Nothing until it has been read: drawn before, every line was drawn
+ * twice, once without its actions and again with them.
  */
 function useActionsThatFit(
   list: React.RefObject<HTMLOListElement | null>,
   showAlbum: boolean,
   wanted: boolean,
-): number {
-  const [fit, setFit] = useState(0);
+): number | null {
+  const [fit, setFit] = useState<number | null>(() => lastFit.get(showAlbum) ?? null);
   useLayoutEffect(() => {
     const element = list.current;
     if (!element || !wanted) {
@@ -66,7 +71,9 @@ function useActionsThatFit(
     const measure = () => {
       const width = element.clientWidth;
       const album = showAlbum && width > NARROW ? KEPT_FOR_THE_ALBUM : 0;
-      setFit(Math.max(0, Math.floor((width - KEPT_BESIDES - album) / AN_ACTION)));
+      const read = Math.max(0, Math.floor((width - KEPT_BESIDES - album) / AN_ACTION));
+      lastFit.set(showAlbum, read);
+      setFit(read);
     };
     measure();
     const watcher = new ResizeObserver(measure);
@@ -192,7 +199,7 @@ export function SongList({
   return (
     <ol ref={list} className={`music-songs${showAlbum ? "" : " music-songs-no-album"}${compact ? " music-songs-compact" : ""}`}>
       {songs.map((song, index) =>
-        gone.has(song.id) ? null : (
+        inline === null || gone.has(song.id) ? null : (
           <SongLine
             key={song.id}
             song={song}

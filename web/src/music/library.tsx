@@ -8,11 +8,12 @@
  * going back to the library finds it the way it was left.
  */
 
-import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, startTransition, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Library } from "../api";
 import { PageBackdrop } from "../components/backdrop";
+import { Grid } from "../components/grid";
 import { Picker } from "../components/panel";
 import { useReachEnd } from "../components/reach-end";
 import { LetterDrop } from "../components/letter-drop";
@@ -20,7 +21,7 @@ import type { DropHandle } from "../components/letter-drop";
 import { useRailScrub } from "../components/rail-scrub";
 import { useTabPage } from "../tab-page";
 import { ArrowRightIcon, CloseIcon } from "../icons";
-import { landOn, scrollerOf } from "../landing";
+import { landOn, onceMade, scrollerOf } from "../landing";
 import { useLibraryVersion } from "../libraries";
 import { clearOfTheBar } from "../bar-room";
 import { howMany } from "../readable";
@@ -168,14 +169,12 @@ function AlbumsTab({ library, tools }: { library: string; tools: ReactNode }) {
         empty="music.no_album"
       >
         {(starts) => (
-          <div className="music-grid">
-            {albums.items.map((album, index) => (
-              <Fragment key={album.id}>
-                {starts?.offset === index && <LetterStarts offset={index} letter={starts.letter} />}
-                <AlbumTile album={album} index={index} />
-              </Fragment>
-            ))}
-          </div>
+          <Grid shape="covers">
+            {albums.items.flatMap((album, index) => [
+              starts?.offset === index && <LetterStarts key="starts" offset={index} letter={starts.letter} />,
+              <AlbumTile key={album.id} album={album} index={index} />,
+            ])}
+          </Grid>
         )}
       </Lettered>
     </>
@@ -206,14 +205,12 @@ function ArtistsTab({ library, tools, albumArtistsOnly }: { library: string; too
         empty="music.no_artist"
       >
         {(starts) => (
-          <div className="music-grid music-grid-artists">
-            {artists.items.map((artist, index) => (
-              <Fragment key={artist.id}>
-                {starts?.offset === index && <LetterStarts offset={index} letter={starts.letter} round />}
-                <ArtistTile artist={artist} index={index} />
-              </Fragment>
-            ))}
-          </div>
+          <Grid shape="covers">
+            {artists.items.flatMap((artist, index) => [
+              starts?.offset === index && <LetterStarts key="starts" offset={index} letter={starts.letter} round />,
+              <ArtistTile key={artist.id} artist={artist} index={index} />,
+            ])}
+          </Grid>
         )}
       </Lettered>
     </>
@@ -276,7 +273,7 @@ function GenresTab({ library }: { library: string }) {
     const stop = new AbortController();
     music
       .genres(library, stop.signal)
-      .then(setGenres)
+      .then((read) => startTransition(() => setGenres(read)))
       .catch(() => {
         if (!stop.signal.aborted) {
           setFailed(true);
@@ -387,21 +384,23 @@ function Lettered<T>({
   const jumpTo = async (letter: Initial) => {
     if (await paged.reach(letter.offset)) {
       const mark = { offset: letter.offset, letter: letter.letter };
-      setStarts(mark);
-      setLanding(mark);
+      // As time allows: the mark moves every tile after it one place on.
+      startTransition(() => {
+        setStarts(mark);
+        setLanding(mark);
+      });
     }
   };
 
-  const { items } = paged;
   useEffect(() => {
     if (!landing) {
       return;
     }
-    const target = holder.current?.querySelector<HTMLElement>(`[data-starts="${landing.offset}"]`);
-    // Not drawn yet: the entries that hold it are on their way to the screen,
-    // and this runs again when they arrive.
+    const list = holder.current;
+    const mark = `[data-starts="${landing.offset}"]`;
+    const target = list?.querySelector<HTMLElement>(mark);
     if (!target) {
-      return;
+      return list ? onceMade(list, mark, () => setLanding({ ...landing })) : undefined;
     }
     const box = scrollerOf(target);
     if (!box) {
@@ -409,7 +408,7 @@ function Lettered<T>({
       return;
     }
     return landOn(target, box, () => setLanding(null));
-  }, [landing, items]);
+  }, [landing]);
 
   const shownLetters = letters && letters.length > 1 ? letters : null;
   const sayBesideLetters = useContext(BesideLetters);

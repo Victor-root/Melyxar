@@ -9,7 +9,7 @@
  * list the moment its heart goes out.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Row, RowHead } from "../components/row";
 import { ScrollBar } from "../components/scrollbar";
 import { FlameIcon, HistoryIcon, NewAlbumIcon } from "../icons";
@@ -313,7 +313,7 @@ export function PlaylistsTab() {
 
   useEffect(() => {
     const stop = new AbortController();
-    music.playlists(stop.signal).then(setPlaylists).catch(() => {});
+    music.playlists(stop.signal).then((read) => startTransition(() => setPlaylists(read))).catch(() => {});
     return () => stop.abort();
   }, [playlistsAt]);
 
@@ -352,7 +352,7 @@ export function FavouritesTab({ library }: { library: string }) {
 
   useEffect(() => {
     const stop = new AbortController();
-    music.favourites(library, stop.signal).then(setFound).catch(() => {});
+    music.favourites(library, stop.signal).then((read) => startTransition(() => setFound(read))).catch(() => {});
     return () => stop.abort();
   }, [library, version]);
 
