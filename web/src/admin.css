@@ -664,6 +664,10 @@
   grid-template-columns: auto 5ch 12ch minmax(0, 1fr);
   gap: 12px;
   padding: 3px 12px;
+  /* Skipped while it is off the screen: the journal is read again every two
+     seconds, and each new line had all the others laid out again. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 26px;
 }
 
 .log-line:nth-child(odd) {
