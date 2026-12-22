@@ -7,6 +7,7 @@
 
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { asClock } from "../clock";
+import { useMadeInTurn, waitingAt } from "../components/in-turn";
 import { useShownPicture } from "../components/picture";
 import { HeartIcon, PlayIcon } from "../icons";
 import { PHONE, useMediaQuery } from "../media-query";
@@ -152,6 +153,11 @@ function Actions({
   );
 }
 
+/** How many lines a list is first made with, a screen of them, and how many
+ *  more each turn makes below it. */
+export const LINES_FIRST = 20;
+export const LINES_A_STEP = 60;
+
 export function SongList({
   songs,
   numbered,
@@ -196,10 +202,18 @@ export function SongList({
     playNow.current = onPlay;
   });
   const play = useCallback((index: number) => playNow.current?.(index), []);
+  const isMade = useMadeInTurn(list, {
+    count: songs.length,
+    first: LINES_FIRST,
+    step: LINES_A_STEP,
+    name: songs[0]?.id ?? "",
+  });
   return (
     <ol ref={list} className={`music-songs${showAlbum ? "" : " music-songs-no-album"}${compact ? " music-songs-compact" : ""}`}>
       {songs.map((song, index) =>
-        inline === null || gone.has(song.id) ? null : (
+        inline === null || gone.has(song.id) ? null : !isMade(index) ? (
+          <li key={song.id} className="music-song-waiting" {...waitingAt(index)} />
+        ) : (
           <SongLine
             key={song.id}
             song={song}

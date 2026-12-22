@@ -18,6 +18,7 @@ import { GripIcon } from "../icons";
 import { useSettings } from "../settings";
 import { landingPlace, leftToSettle, movedWithin, stepAside } from "../sorting";
 import type { Line } from "../sorting";
+import { useMadeInTurn, waitingAt } from "./in-turn";
 
 /** How far a hand moves before a press becomes a drag. Any less, and a
  *  click on a line would nudge it. */
@@ -56,6 +57,7 @@ export function Sortable<T>({
   nameOf,
   onMove,
   lineClass,
+  inTurn,
   children,
 }: {
   items: readonly T[];
@@ -64,11 +66,20 @@ export function Sortable<T>({
   nameOf: (item: T) => string;
   onMove: (reordered: T[]) => void;
   lineClass?: (item: T) => string | undefined;
+  /** For a list that can be long, how its lines are made in turn: how many at
+   *  once, and how tall one stands before it is made. */
+  inTurn?: { first: number; step: number; tall: number };
   /** What the line holds after its grip, given its place in the list. */
   children: (item: T, place: number) => ReactNode;
 }) {
   const { t } = useSettings();
   const list = useRef<HTMLOListElement>(null);
+  const isMade = useMadeInTurn(list, {
+    count: items.length,
+    first: inTurn?.first ?? Infinity,
+    step: inTurn?.step ?? 0,
+    name: "",
+  });
   const press = useRef<Press | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [landing, setLanding] = useState<Landing | null>(null);
@@ -198,6 +209,9 @@ export function Sortable<T>({
     <ol ref={list} className={`order sortable${drag ? " sortable-moving" : ""}`}>
       {items.map((item, place) => {
         const key = keyOf(item);
+        if (!isMade(place)) {
+          return <li key={key} className="order-line sortable-line" style={{ height: inTurn?.tall }} {...waitingAt(place)} />;
+        }
         const lands = landing?.key === key;
         const shift = drag
           ? stepAside(place, drag.from, drag.to, drag.moved, drag.height)

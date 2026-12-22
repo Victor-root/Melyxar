@@ -28,7 +28,7 @@ import { ShuffleIcon } from "./player/icons";
 import { useMusicControls } from "./player/player";
 import { SongMenuButton } from "./song-menu";
 import type { MenuLine } from "./song-menu";
-import { SongLine } from "./songs";
+import { LINES_A_STEP, LINES_FIRST, SongLine } from "./songs";
 import { PlaylistCover } from "./tiles";
 import { afterTheOverlays } from "../components/back-closes";
 import { useTabPage } from "../tab-page";
@@ -39,6 +39,10 @@ interface Line {
   key: string;
   song: Song;
 }
+
+/** How the lines are made: a playlist may hold a thousand of them, all as tall
+ *  as one another. */
+const LINES_IN_TURN = { first: LINES_FIRST, step: LINES_A_STEP, tall: 56 };
 
 let named = 0;
 
@@ -265,6 +269,7 @@ export function MusicPlaylistPage() {
             keyOf={(line) => line.key}
             nameOf={(line) => line.song.title}
             onMove={(moved) => void change(moved)}
+            inTurn={LINES_IN_TURN}
           >
             {(line, place) => (
               <SongLine

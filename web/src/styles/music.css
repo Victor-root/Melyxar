@@ -681,6 +681,11 @@
   transition: background var(--quick) var(--ease);
 }
 
+/* A line not made yet, as tall as one that is. */
+.music-song-waiting {
+  height: 56px;
+}
+
 .music-songs-no-album .music-song {
   grid-template-columns: 3ch minmax(0, 1fr) 32px 32px 6ch;
 }

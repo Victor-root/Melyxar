@@ -26,15 +26,13 @@
  * the screen.
  */
 
-import { Children, isValidElement, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Children, isValidElement, memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useFetchingAhead } from "./card";
 import type { CardShape } from "./card";
+import { useMadeInTurn, waitingAt } from "./in-turn";
 import { useReachEnd } from "./reach-end";
-import { scrollerOf } from "../landing";
-import { firstBlockReaching } from "../letters";
-import { isPageMoving, whenStill } from "../still";
 
 /** How many rows of cards a block holds: about a screen of them. */
 const ROWS_A_BLOCK = 3;
@@ -45,10 +43,6 @@ const BLOCKS_FIRST = 2;
 /** How many cards are made at a time below the screen: few enough that putting
  *  them in the page never holds a frame. */
 const CARDS_A_STEP = 120;
-
-/** How far from the screen a block is given its cards without waiting for its
- *  turn, in heights of the window. */
-const NEAR = 1;
 
 /** How a grid is laid out: by the shape of the cards it holds, smaller
  *  posters than a card has, the covers of music, or one work to a line. */
@@ -83,7 +77,12 @@ export function Grid({ children, onReachEnd, hasMore, shape = "standing" }: Grid
     }
     return cut;
   }, [items, columns]);
-  const isMade = useBlocksMade(grid, blocks.length, columns, `${shape} ${keyOf(items[0])}`);
+  const isMade = useMadeInTurn(grid, {
+    count: blocks.length,
+    first: BLOCKS_FIRST,
+    step: Math.ceil(CARDS_A_STEP / ((columns ?? 1) * ROWS_A_BLOCK)),
+    name: `${shape} ${keyOf(items[0])}`,
+  });
 
   useFetchingAhead(grid);
 
@@ -146,7 +145,14 @@ export function Grid({ children, onReachEnd, hasMore, shape = "standing" }: Grid
     <div>
       <div className={`grid grid-${shape}`} ref={grid} onKeyDown={onKeyDown}>
         {blocks.map((held, at) => (
-          <Block key={at} held={held} rows={Math.ceil(held.length / (columns ?? 1))} shape={shape} made={isMade(at)} />
+          <Block
+            key={at}
+            at={at}
+            held={held}
+            rows={Math.ceil(held.length / (columns ?? 1))}
+            shape={shape}
+            made={isMade(at)}
+          />
         ))}
       </div>
       <div ref={sentinel} aria-hidden="true" />
@@ -156,11 +162,13 @@ export function Grid({ children, onReachEnd, hasMore, shape = "standing" }: Grid
 
 /** One block: a few whole rows, or the room they will take. */
 const Block = memo(function Block({
+  at,
   held,
   rows,
   shape,
   made,
 }: {
+  at: number;
   held: ReactNode[];
   rows: number;
   shape: GridShape;
@@ -170,6 +178,7 @@ const Block = memo(function Block({
     <div
       className={`grid grid-${shape} grid-block${made ? "" : " grid-block-waiting"}`}
       style={{ ["--rows" as string]: rows }}
+      {...(made ? undefined : waitingAt(at))}
     >
       {made && held}
     </div>
@@ -178,133 +187,6 @@ const Block = memo(function Block({
 
 function keyOf(item: ReactNode): string | null {
   return isValidElement(item) ? item.key : null;
-}
-
-/** Which blocks have their cards: the first so many, and the ones the screen
- *  reached before their turn. */
-interface Made {
-  grid: string;
-  first: number;
-  reached: ReadonlySet<number>;
-}
-
-/**
- * Says which of the grid's blocks have their cards: the first few, the ones
- * near the screen, then more at each step until all of them do. A step is made
- * as a transition, which the browser breaks up so that a finger on the screen
- * is answered meanwhile, and the next waits for a frame to have been drawn and
- * for the page to stand still.
- *
- * A grid given cards of its own, or laid out another way, which `name` says,
- * starts again. Cards fetched as the page nears the end of the grid are made
- * as they come.
- */
-function useBlocksMade(
-  grid: RefObject<HTMLDivElement | null>,
-  count: number,
-  columns: number | null,
-  name: string,
-): (at: number) => boolean {
-  const [state, setState] = useState<Made>(() => madeFirst(name));
-  const made = state.grid === name ? state : madeFirst(name);
-  const change = useCallback(
-    (to: (was: Made) => Made) => setState((was) => to(was.grid === name ? was : madeFirst(name))),
-    [name],
-  );
-  const complete = made.first >= count;
-
-  /* The blocks on the screen, before it is drawn: a page walked back to opens
-     far down its grid. Read once everything about this drawing is in place,
-     the page having been put back where it was left included. */
-  useLayoutEffect(() => {
-    if (count === 0) {
-      return;
-    }
-    let gone = false;
-    queueMicrotask(() => {
-      const element = grid.current;
-      if (gone || !element) {
-        return;
-      }
-      const near = blocksOnScreen(element);
-      if (near.length > 0) {
-        flushSync(() => change((was) => reaching(was, near)));
-      }
-    });
-    return () => {
-      gone = true;
-    };
-  }, [grid, change, count === 0]);
-
-  const scroller = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    const element = grid.current;
-    if (complete || !element) {
-      return;
-    }
-    // Looked for once: finding it has the page styled there and then.
-    scroller.current ??= scrollerOf(element);
-    const watcher = new IntersectionObserver(
-      (entries) => {
-        const blocks = Array.from(element.children);
-        const near = entries.filter((entry) => entry.isIntersecting).map((entry) => blocks.indexOf(entry.target));
-        if (near.length > 0) {
-          change((was) => reaching(was, near));
-        }
-      },
-      // Measured in the box the page scrolls in: a margin does not reach past
-      // a box that scrolls on its own.
-      { root: scroller.current, rootMargin: `${NEAR * 100}% 0px` },
-    );
-    for (const waiting of element.querySelectorAll(":scope > .grid-block-waiting")) {
-      watcher.observe(waiting);
-    }
-    return () => watcher.disconnect();
-  }, [grid, change, count, complete]);
-
-  useEffect(() => {
-    if (complete || columns === null) {
-      return;
-    }
-    const step = Math.ceil(CARDS_A_STEP / (columns * ROWS_A_BLOCK));
-    const makeMore = () => startTransition(() => change((was) => ({ ...was, first: was.first + step })));
-    // Standing aside while the page moves: what nears the screen is made anyway.
-    const frame = requestAnimationFrame(() => {
-      if (!isPageMoving()) {
-        makeMore();
-      }
-    });
-    const stillAgain = whenStill(makeMore);
-    return () => {
-      cancelAnimationFrame(frame);
-      stillAgain();
-    };
-  }, [made.first, complete, columns, change]);
-
-  return (at) => at < made.first || made.reached.has(at);
-}
-
-function madeFirst(name: string): Made {
-  return { grid: name, first: BLOCKS_FIRST, reached: new Set() };
-}
-
-function reaching(was: Made, near: readonly number[]): Made {
-  const fresh = near.filter((at) => at >= was.first && !was.reached.has(at));
-  return fresh.length === 0 ? was : { ...was, reached: new Set([...was.reached, ...fresh]) };
-}
-
-/** The blocks still waiting for their cards that stand on the screen. */
-function blocksOnScreen(grid: HTMLElement): number[] {
-  const blocks = grid.children;
-  const bottomOf = (at: number) => blocks[at].getBoundingClientRect().bottom;
-  const on: number[] = [];
-  for (let at = firstBlockReaching(blocks.length, bottomOf, 0); at < blocks.length; at += 1) {
-    if (blocks[at].getBoundingClientRect().top > window.innerHeight) {
-      break;
-    }
-    on.push(at);
-  }
-  return on;
 }
 
 /** The columns last read for each shape of card, so a grid opened again is
