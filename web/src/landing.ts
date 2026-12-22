@@ -67,3 +67,19 @@ export function landOn(target: HTMLElement, box: HTMLElement, done: (scrollTop: 
   land();
   return () => cancelAnimationFrame(next);
 }
+
+/**
+ * Calls `then` once something matching `selector` stands in `box`: a card on
+ * its way to the screen, fetched, or made by the grid a few blocks at a time.
+ * Returns what stops the waiting.
+ */
+export function onceMade(box: HTMLElement, selector: string, then: () => void): () => void {
+  const arriving = new MutationObserver(() => {
+    if (box.querySelector(selector)) {
+      arriving.disconnect();
+      then();
+    }
+  });
+  arriving.observe(box, { childList: true, subtree: true });
+  return () => arriving.disconnect();
+}

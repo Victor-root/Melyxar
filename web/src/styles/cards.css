@@ -40,6 +40,11 @@
   }
 }
 
+/* The covers of albums and the pictures of artists. */
+.grid-covers {
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-width-wide), 1fr));
+}
+
 /* One work to a line, for a library laid out as a list. */
 .grid-list {
   grid-template-columns: minmax(0, 1fr);
@@ -61,7 +66,15 @@
   padding: 8px;
   content-visibility: auto;
   overflow-clip-margin: var(--shadow-room);
-  contain-intrinsic-block-size: auto calc(var(--rows) * var(--card-guess) + (var(--rows) - 1) * var(--gap-wide) + 16px);
+  --block-guess: calc(var(--rows) * var(--card-guess) + (var(--rows) - 1) * var(--gap-wide) + 16px);
+  contain-intrinsic-block-size: auto var(--block-guess);
+}
+
+/* A block still waiting for its cards keeps their room when it is on the
+   screen too, where nothing is skipped. */
+.grid-block-waiting {
+  box-sizing: content-box;
+  min-block-size: var(--block-guess);
 }
 
 .grid-lying.grid-block {
@@ -70,6 +83,10 @@
 
 .grid-compact.grid-block {
   --card-guess: 240px;
+}
+
+.grid-covers.grid-block {
+  --card-guess: 235px;
 }
 
 .grid-list.grid-block {

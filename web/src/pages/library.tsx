@@ -22,7 +22,7 @@ import { WorkLine } from "../components/work-line";
 import { ArrowRightIcon, ChevronRightIcon, CloseIcon, IdentifyIcon } from "../icons";
 import { useMarks } from "../marks";
 import { barRoom, clearOfTheBar } from "../bar-room";
-import { landOn, scrollerOf } from "../landing";
+import { landOn, onceMade, scrollerOf } from "../landing";
 import { firstBlockReaching, letterOfTheTopRow } from "../letters";
 import { cardShapeOf, nameOfKind } from "../libraries";
 import { LIBRARY_VIEWS, layoutOf } from "../library-views";
@@ -131,8 +131,11 @@ export function LibraryPage({
       .then(async (page) => {
         const first = page.cards[0]?.id;
         if (first && (await reach(first))) {
-          setStarts({ work: first, letter });
-          setLanding({ work: first, letter });
+          // As time allows: the mark moves every card after it one place on.
+          startTransition(() => {
+            setStarts({ work: first, letter });
+            setLanding({ work: first, letter });
+          });
         }
       })
       .catch(() => {
@@ -148,24 +151,10 @@ export function LibraryPage({
     }
     const { work, letter } = landing;
     const grid = holder.current;
-    const find = () =>
-      grid?.querySelector<HTMLElement>(`[data-starts="${CSS.escape(work)}"], [data-card="${CSS.escape(work)}"]`);
-    const target = find();
-    /* Not made yet: the cards that hold it are on their way to the screen,
-       fetched, or made by the grid a few blocks at a time. Looked for again
-       as they arrive. */
+    const card = `[data-starts="${CSS.escape(work)}"], [data-card="${CSS.escape(work)}"]`;
+    const target = grid?.querySelector<HTMLElement>(card);
     if (!target) {
-      if (!grid) {
-        return;
-      }
-      const arriving = new MutationObserver(() => {
-        if (find()) {
-          arriving.disconnect();
-          setLanding({ work, letter });
-        }
-      });
-      arriving.observe(grid, { childList: true, subtree: true });
-      return () => arriving.disconnect();
+      return grid ? onceMade(grid, card, () => setLanding({ work, letter })) : undefined;
     }
     const box = scrollerOf(target);
     if (!box) {
