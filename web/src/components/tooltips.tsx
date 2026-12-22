@@ -53,7 +53,9 @@ export function Tooltips() {
       if (event.pointerType !== "mouse") {
         return;
       }
-      const target = (event.target as Element | null)?.closest?.<HTMLElement>("[title]") ?? null;
+      // A frame's title names it for a screen reader; over a playing video it
+      // is no hint.
+      const target = (event.target as Element | null)?.closest?.<HTMLElement>("[title]:not(iframe)") ?? null;
       if (target === element) {
         return;
       }
