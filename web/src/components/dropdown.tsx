@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDownIcon } from "../icons";
+import { whenIdle } from "../idle";
 import { useBackClosesIt } from "./back-closes";
 
 /** How long a sheet takes to go back up, as the style sheet draws it. */
@@ -32,15 +33,9 @@ function rehearse(begin: () => void, end: () => void): () => void {
       ended = window.setTimeout(end, REHEARSAL_MS);
     }, wait);
   };
-  // Safari has no idle moments to offer, so it is given a second instead.
-  const idle = typeof window.requestIdleCallback === "function";
-  const waited = idle ? window.requestIdleCallback(book, { timeout: 3000 }) : window.setTimeout(book, 1000);
+  const notYet = whenIdle(book, 3000);
   return () => {
-    if (idle) {
-      window.cancelIdleCallback(waited);
-    } else {
-      window.clearTimeout(waited);
-    }
+    notYet();
     window.clearTimeout(later);
     window.clearTimeout(ended);
   };

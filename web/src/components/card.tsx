@@ -21,6 +21,7 @@
 import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { Card as CardData } from "../api";
+import { whenIdle } from "../idle";
 import { useMarkActions, useMarksOf } from "../marks";
 import { QuietLink, useGoTo } from "../navigating";
 import { useSettings } from "../settings";
@@ -112,14 +113,27 @@ export function useFetchingAhead(holder: RefObject<HTMLElement | null>): void {
        picture with it, which then never says it arrived. */
     const asking = new Set<HTMLImageElement>();
     let started = false;
+    /* The rest of them, taken up again at the next idle moment. */
+    let goingOn: (() => void) | null = null;
     /* Standing aside while the page moves: every picture arriving then costs
-       a frame of the scroll it was fetched to spare. */
+       a frame of the scroll it was fetched to spare. And never for long at
+       once: pictures the browser already holds take no place among the ones
+       on their way, and a library walked back to had its two thousand asked
+       for in one go, two tenths of a second of a frozen page. */
     const askMore = () => {
-      if (pageMoving) {
+      if (pageMoving || goingOn) {
         return;
       }
       waiting ??= Array.from(holder.current?.querySelectorAll<HTMLImageElement>("img[loading=lazy]") ?? []);
+      const until = performance.now() + ASKING_AT_MOST_MS;
       while (asking.size < FETCHED_AHEAD_AT_ONCE && at < waiting.length) {
+        if (performance.now() > until) {
+          goingOn = whenIdle(() => {
+            goingOn = null;
+            askMore();
+          }, 100);
+          return;
+        }
         const picture = waiting[at];
         at += 1;
         if (picture.loading !== "lazy" || !picture.isConnected) {
@@ -169,22 +183,12 @@ export function useFetchingAhead(holder: RefObject<HTMLElement | null>): void {
         askMore();
       }
     });
-    const stop = () => {
+    const notYet = whenIdle(start, 2000);
+    return () => {
+      notYet();
+      goingOn?.();
       stillAgain();
       changed.disconnect();
-    };
-    // Safari has no idle moments to offer, so it is given a second instead.
-    if (typeof window.requestIdleCallback === "function") {
-      const asked = window.requestIdleCallback(start, { timeout: 2000 });
-      return () => {
-        window.cancelIdleCallback(asked);
-        stop();
-      };
-    }
-    const asked = setTimeout(start, 1000);
-    return () => {
-      clearTimeout(asked);
-      stop();
     };
   }, [holder]);
 }
@@ -192,6 +196,9 @@ export function useFetchingAhead(holder: RefObject<HTMLElement | null>): void {
 /** How many pictures are fetched ahead at once: a little more than a browser
  *  fetches at the same time from one server. */
 const FETCHED_AHEAD_AT_ONCE = 8;
+
+/** The longest one go at asking for them lasts: a quarter of a frame. */
+const ASKING_AT_MOST_MS = 4;
 
 /** How long a page stays still before fetching ahead goes on. */
 const STILL_AFTER_MS = 250;
