@@ -91,7 +91,8 @@ interface Watched {
 export function Player(props: Omit<Watched, "work"> & { work: Work | null }) {
   const { work, sourceId } = props;
   const stage = useRef<HTMLDivElement>(null);
-  const fullscreen = useFullscreen(stage);
+  // Only what somebody filmed themselves is ever upright.
+  const fullscreen = useFullscreen(stage, work?.kind !== "video");
   /* Said aloud, for whatever else plays sound in this interface to fall
      silent while a film is on. */
   useFilmOnScreen();

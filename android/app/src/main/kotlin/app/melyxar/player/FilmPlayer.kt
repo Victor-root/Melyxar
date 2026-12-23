@@ -109,6 +109,11 @@ class FilmPlayer(
     private var brightness = 1f
     private var contrast = 1f
     private var filled = false
+
+    /** Whether the page wants a filled screen on its side, from a page that
+     *  says so and gives the screen back itself. Nothing from an older one:
+     *  the picture's own shape decides, and closing it gives the screen back. */
+    private var sideways: Boolean? = null
     private var metadataSaid = false
     private var seeking = false
     private var error: String? = null
@@ -321,6 +326,14 @@ class FilmPlayer(
     @JavascriptInterface
     fun fillScreen(filled: Boolean) = activity.runOnUiThread { fill(filled) }
 
+    @JavascriptInterface
+    fun turnScreen(sideways: Boolean) = activity.runOnUiThread {
+        this.sideways = sideways
+        if (filled) {
+            turnTheScreen()
+        }
+    }
+
     private fun shape(fit: String, turn: Int) {
         picture.resizeMode = when (fit) {
             "cover" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -400,7 +413,9 @@ class FilmPlayer(
         picture.visibility = View.GONE
         page.setBackgroundColor(ground)
         onShown(false)
-        fill(false)
+        if (sideways == null) {
+            fill(false)
+        }
         shapeTheWindow()
     }
 
@@ -415,15 +430,22 @@ class FilmPlayer(
         if (filled) {
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             bars.hide(WindowInsetsCompat.Type.systemBars())
-            val size = player.videoSize
-            if (size.width * size.pixelWidthHeightRatio > size.height) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            }
+            turnTheScreen()
         } else {
             bars.show(WindowInsetsCompat.Type.systemBars())
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
+
+    private fun turnTheScreen() {
+        activity.requestedOrientation = if (sideways ?: isWide(player.videoSize)) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private fun isWide(size: VideoSize) = size.width * size.pixelWidthHeightRatio > size.height
 
     /** The shape of the window a film goes to, and from Android 12 whether
      *  leaving the screen sends it there by itself: while it plays. */
@@ -470,6 +492,8 @@ class FilmPlayer(
         if (current != null) {
             closeFilm()
         }
+        sideways = null
+        fill(false)
     }
 
     /** In a window of its own, the film is shown alone, as a browser shows

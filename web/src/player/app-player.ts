@@ -38,6 +38,10 @@ export interface AppPlayer {
   profile(): string;
   pictureInPicture(): void;
   fillScreen(filled: boolean): void;
+  /** Whether a filled screen is turned on its side. Told it, the application
+   *  keeps the screen filled from one picture to the next, until this page
+   *  gives it back. Absent from an application older than this page. */
+  turnScreen?(sideways: boolean): void;
 }
 
 export interface OpenSettings {
