@@ -444,7 +444,7 @@ pub struct Command {
     /// does not model yet.
     pub extra_arguments: Vec<String>,
     /// Where the sound of a reading begun part way through may begin, which
-    /// is where its first copied picture does.
+    /// is beside its first copied picture.
     ///
     /// The reading rewinds to the key frame before the position asked for,
     /// and the sound comes with whatever was stored beside that frame. A film
@@ -508,7 +508,7 @@ impl Command {
         self.sound_shift().is_some()
     }
 
-    /// Where the sound of this run has to begin: with its first picture.
+    /// Where the sound of this run has to begin: beside its first picture.
     fn sound_begins_at(&self) -> Millis {
         self.sound_from.or(self.input.start_at).unwrap_or(Millis::ZERO)
     }

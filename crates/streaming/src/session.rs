@@ -31,6 +31,17 @@ use crate::{Result, StreamingError};
 /// request for what is nearly ready waits. Beyond this, the viewer has jumped.
 const WORTH_WAITING_FOR: u32 = 6;
 
+/// How long before its first picture the sound of a run begun part way
+/// through starts.
+///
+/// A segment of a run that goes on holds the sound from where its first
+/// picture is decoded, two or three pictures before it is shown, and stops
+/// short of the next one's by as much. A run whose sound began with its
+/// picture left a hole after the segment before it, made by another run:
+/// measured, 75 ms, on which a browser stood still for two seconds and then
+/// jumped over them.
+const SOUND_BEFORE_THE_PICTURE: Millis = Millis::new(120);
+
 /// How many steps of exactly one segment backwards, one after another, are a
 /// player walking rather than a viewer jumping.
 ///
@@ -665,9 +676,18 @@ impl Session {
     /// the truth. That way round on purpose: the wait it decides is then a
     /// little longer than it needed to be, never shorter, and the tool is on
     /// its way there either way.
-    fn written_to(&self, at_work: &AtWork) -> u32 {
-        let written = self.playlist.start_of(at_work.from).get() + at_work.reached().get().max(0);
-        self.playlist.segment_holding(Millis::new(written))
+    ///
+    /// Then from the folder, since the tool speaks ten times a second: going
+    /// forty five times faster than the film, it had written five segments
+    /// more than it had said, and was stopped and started again for the next
+    /// one, with a seam left in the film for nothing.
+    async fn written_to(&self, at_work: &AtWork) -> u32 {
+        let said = self.playlist.start_of(at_work.from).get() + at_work.reached().get().max(0);
+        let mut written = self.playlist.segment_holding(Millis::new(said));
+        while self.who_wrote(written + 1, at_work.began_at).await == WhoWrote::ThisRun {
+            written += 1;
+        }
+        written
     }
 
     /// Which segment the viewer is about to watch.
@@ -879,7 +899,7 @@ impl Session {
                 return false;
             };
             if at_work.process.has_exited()
-                || !already_on_its_way(at_work.from, self.written_to(at_work), index)
+                || !already_on_its_way(at_work.from, self.written_to(at_work).await, index)
             {
                 return false;
             }
@@ -1073,7 +1093,7 @@ impl Session {
 
         if let Some(at_work) = running.as_mut() {
             let from = at_work.from;
-            let written_to = self.written_to(at_work);
+            let written_to = self.written_to(at_work).await;
             let gone = at_work.process.has_exited();
             let waiting = already_on_its_way(from, written_to, index) && !gone;
             // Every decision to wait or to begin again, with the three numbers
@@ -1238,13 +1258,16 @@ impl Session {
         }
         let video = self.video_now();
         // A copied picture in a film cut at its key frames begins on the
-        // segment's own, and the sound is made to begin there with it. Cut on
+        // segment's own, and the sound is made to begin there too. Cut on
         // a grid, the picture begins at whatever key frame comes before, and
         // the sound stays with it.
         let sound_from = (index > 0
             && matches!(video, VideoOutput::Copy)
             && self.playlist.cut_where_the_film_allows())
-        .then(|| self.playlist.start_of(index));
+        .then(|| {
+            let picture = self.playlist.start_of(index).get();
+            Millis::new((picture - SOUND_BEFORE_THE_PICTURE.get()).max(0))
+        });
 
         let command = Command::new(
             input,
@@ -1793,7 +1816,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_reading_begun_part_way_hands_out_no_sound_from_before_its_picture() {
+    async fn a_reading_begun_part_way_begins_its_sound_beside_its_picture() {
         // Measured on a television: a film taken up again in the middle was
         // handed a first segment whose sound began a second before its
         // picture, and played the rest out of step. A film held in MP4 shows
@@ -1828,9 +1851,9 @@ mod tests {
 
         assert!((picture - 20.0).abs() < 0.01, "the picture begins on its key frame: {picture}s");
         assert!(
-            sound >= picture && sound - picture < 0.1,
-            "the sound begins with the picture, never before it: \
-             picture at {picture}s, sound at {sound}s"
+            (picture - 0.13..picture).contains(&sound),
+            "the sound begins just before the picture, as in a run that goes on, \
+             and no further: picture at {picture}s, sound at {sound}s"
         );
         session.close().await;
     }
@@ -2680,13 +2703,13 @@ mod tests {
             .map(|at_work| at_work.from)
     }
 
-    /// Which segment the tool at work says it has written as far as.
+    /// Which segment the tool at work has written as far as.
     async fn written_to(session: &Session) -> u32 {
         let running = session.running.lock().await;
-        running
-            .as_ref()
-            .map(|at_work| session.written_to(at_work))
-            .unwrap_or(0)
+        match running.as_ref() {
+            Some(at_work) => session.written_to(at_work).await,
+            None => 0,
+        }
     }
 
     /// A session the tool is still working on when a test asks it anything.
@@ -2779,6 +2802,35 @@ mod tests {
             Some(0),
             "and the tool is the one that was set going at the beginning"
         );
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_tool_faster_than_its_own_word_is_not_started_again() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let session = a_session_still_at_work(directory.path()).await;
+
+        session.segment(0).await.expect("the first segment");
+        let on_the_disk = WORTH_WAITING_FOR;
+        for _ in 0..600 {
+            if session.path_of(on_the_disk).exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(session.path_of(on_the_disk).exists(), "the tool has to get this far");
+        // Its last word is from the very beginning, whatever is in the folder.
+        if let Some(at_work) = session.running.lock().await.as_mut() {
+            assert!(!at_work.process.has_exited(), "and it has to still be at work");
+            at_work.reached = Arc::new(AtomicI64::new(0));
+        }
+
+        let started_again = session
+            .make_sure_someone_is_producing(on_the_disk + 1)
+            .await
+            .expect("the request is answered");
+
+        assert!(started_again.is_none(), "what it has written says it is nearly there");
         session.close().await;
     }
 
