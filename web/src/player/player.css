@@ -529,11 +529,18 @@ melyxar-picture.player-video {
   outline-offset: 2px;
 }
 
+/* Only for whoever moves with Tab: the keys that drive the film would
+   otherwise ring whatever was last clicked (keyboard-rings.ts). A field
+   keeps its own, which says where the words go. */
+:where(:root:not([data-by-tab])) :is(.player-button, .player :not(input, textarea, select)):focus-visible {
+  outline: none;
+}
+
 /* A mouse leaves a hand hovering to say which button is about to be
    pressed. A keyboard or a remote has no such hand, so the frame a hover no
    longer draws is what a focused button draws instead: the only sign, short
    of the outline further out, of where the next press would land. */
-.player-button:focus-visible:not(:disabled)::after {
+:where(:root[data-by-tab]) .player-button:focus-visible:not(:disabled)::after {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
@@ -2431,7 +2438,7 @@ melyxar-picture.player-video {
 }
 
 .player-button[aria-label]:hover::before,
-.player-button[aria-label]:focus-visible::before {
+:where(:root[data-by-tab]) .player-button[aria-label]:focus-visible::before {
   opacity: 1;
   transform: translateX(-50%) scale(1);
 }
@@ -2443,7 +2450,7 @@ melyxar-picture.player-video {
   transition-delay: 1s;
 }
 
-.player-button[aria-label]:focus-visible::before {
+:where(:root[data-by-tab]) .player-button[aria-label]:focus-visible::before {
   transition-delay: 0s;
 }
 
@@ -2470,7 +2477,7 @@ melyxar-picture.player-video {
 }
 
 .player-window-head .player-button[aria-label]:hover::before,
-.player-window-head .player-button[aria-label]:focus-visible::before {
+:where(:root[data-by-tab]) .player-window-head .player-button[aria-label]:focus-visible::before {
   transform: translateX(0) scale(1);
 }
 
@@ -2489,9 +2496,9 @@ melyxar-picture.player-video {
 }
 
 .player-zone-bottom-left .player-button[aria-label]:nth-child(-n + 3):hover::before,
-.player-zone-bottom-left .player-button[aria-label]:nth-child(-n + 3):focus-visible::before,
+:where(:root[data-by-tab]) .player-zone-bottom-left .player-button[aria-label]:nth-child(-n + 3):focus-visible::before,
 .player-zone-top-left .player-button[aria-label]:first-child:hover::before,
-.player-zone-top-left .player-button[aria-label]:first-child:focus-visible::before {
+:where(:root[data-by-tab]) .player-zone-top-left .player-button[aria-label]:first-child:focus-visible::before {
   transform: translateX(0) scale(1);
 }
 
@@ -2507,7 +2514,7 @@ melyxar-picture.player-video {
 }
 
 .player-zone-bottom-right .player-button[aria-label]:nth-last-child(-n + 3):hover::before,
-.player-zone-bottom-right .player-button[aria-label]:nth-last-child(-n + 3):focus-visible::before {
+:where(:root[data-by-tab]) .player-zone-bottom-right .player-button[aria-label]:nth-last-child(-n + 3):focus-visible::before {
   transform: translateX(0) scale(1);
 }
 

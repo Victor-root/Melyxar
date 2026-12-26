@@ -8,10 +8,21 @@
  * as the window is left, so nothing is ringed on the return. Something the
  * keyboard reached keeps the focus, and its ring; so does a field being typed
  * in, which keeps its caret.
+ *
+ * The browser rings what a hand pressed at the next key too, whatever the key
+ * is for: in the player, where the space bar and the arrows drive the film, a
+ * button clicked a minute earlier got its ring at the first pause. The page
+ * is marked while the focus is being moved with Tab, and the player draws its
+ * rings under that mark alone.
  */
 
 /** Whether the focus was last moved by a hand rather than by the keyboard. */
 let byHand = false;
+
+function moved(hand: boolean) {
+  byHand = hand;
+  document.documentElement.toggleAttribute("data-by-tab", !hand);
+}
 
 function typedIn(element: Element): boolean {
   return (
@@ -23,12 +34,12 @@ function typedIn(element: Element): boolean {
 }
 
 export function keepRingsForTheKeyboard(): void {
-  document.addEventListener("pointerdown", () => (byHand = true), true);
+  document.addEventListener("pointerdown", () => moved(true), true);
   document.addEventListener(
     "keydown",
     (event) => {
       if (event.key === "Tab" && !event.altKey && !event.metaKey && !event.ctrlKey) {
-        byHand = false;
+        moved(false);
       }
     },
     true,
