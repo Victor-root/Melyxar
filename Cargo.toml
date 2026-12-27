@@ -11,6 +11,7 @@ members = [
     "crates/sound",
     "crates/sight",
     "crates/tags",
+    "crates/subtitling",
     "crates/translate",
     "crates/system",
     "crates/playback",
@@ -42,6 +43,7 @@ melyxar-media-probe = { path = "crates/media_probe" }
 melyxar-sound = { path = "crates/sound" }
 melyxar-sight = { path = "crates/sight" }
 melyxar-tags = { path = "crates/tags" }
+melyxar-subtitling = { path = "crates/subtitling" }
 melyxar-translate = { path = "crates/translate" }
 melyxar-system = { path = "crates/system" }
 melyxar-playback = { path = "crates/playback" }

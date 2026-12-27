@@ -1,0 +1,10 @@
+[package]
+name = "melyxar-subtitling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Making lines of subtitle a viewer can read out of words and sentences, and nothing else."
+
+[dependencies]
