@@ -8,7 +8,7 @@ use melyxar_core::work::{SeasonLength, WorkKind};
 use melyxar_metadata::provider::Result;
 use melyxar_metadata::{
     Candidate, Catalogue, Details, Genre, MetadataProvider, OfferedPicture, PersonDetails, ProviderError,
-    SeasonDetails,
+    SeasonDetails, Whose,
 };
 
 use crate::AppState;
@@ -173,7 +173,22 @@ impl MetadataProvider for StandIn {
     }
 
     async fn person(&self, _external_id: &str, _language: &str) -> Result<PersonDetails> {
-        Ok(PersonDetails::default())
+        Ok(PersonDetails {
+            name: "Ada Moss".to_string(),
+            photo_path: Some("/ada.jpg".to_string()),
+            ..Default::default()
+        })
+    }
+
+    /// Everything it knows, on one page, whoever is asked about.
+    async fn works_of(&self, _whose: Whose<'_>, page: u32, _language: &str) -> Result<Vec<Candidate>> {
+        let every = [Catalogue::Films, Catalogue::Series]
+            .into_iter()
+            .flat_map(|catalogue| self.of(catalogue).iter().map(move |details| details.as_candidate(catalogue)));
+        Ok(match page {
+            1 => every.collect(),
+            _ => Vec::new(),
+        })
     }
 
     async fn season(&self, _series_id: &str, _season_number: i32, _language: &str) -> Result<SeasonDetails> {

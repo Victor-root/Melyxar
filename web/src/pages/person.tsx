@@ -9,15 +9,12 @@
 
 import { useParams } from "react-router-dom";
 import { api } from "../api";
-import type { Person } from "../api";
 import { useAsked } from "../asking";
+import { AboutSomebody } from "../components/about-somebody";
 import { Card } from "../components/card";
 import { InOrder } from "../components/in-order";
-import { useShownPicture } from "../components/picture";
 import { Row, RowHead } from "../components/row";
-import { useFittedText } from "../fitting";
 import { FilmIcon, SeriesIcon } from "../icons";
-import { lifeOf } from "../readable";
 import { useSettings } from "../settings";
 import { PageBackdrop } from "../components/backdrop";
 import { useTabPage } from "../tab-page";
@@ -55,7 +52,7 @@ export function PersonPage() {
     <>
       <PageBackdrop />
       <main className="work person">
-        <AboutThem person={person} />
+        <AboutSomebody id={person.id} person={person} />
 
         {films.length > 0 && (
           <section className="section">
@@ -84,85 +81,5 @@ export function PersonPage() {
         )}
       </main>
     </>
-  );
-}
-
-/** Who they are: the top of the page, which fits the screen. */
-function AboutThem({ person }: { person: Person }) {
-  const { t, language } = useSettings();
-  const { picture: photo, itDidNotLoad } = useShownPicture(person.photo);
-  const fitted = useFittedText([person.id, person.biography]);
-
-  const { born, died } = lifeOf(person, language, t, new Date());
-
-  return (
-    <section className="work-top">
-      <div className="work-poster">
-        {photo ? (
-          <img
-            src={photo.src}
-            srcSet={photo.srcSet}
-            sizes="(max-width: 800px) 40vw, 300px"
-            alt=""
-            onError={itDidNotLoad}
-          />
-        ) : (
-          <div className="work-poster-empty" aria-hidden="true">
-            {person.name.slice(0, 1)}
-          </div>
-        )}
-      </div>
-
-      <div
-        className={`work-body${fitted.fit.wide ? " work-body-wide" : ""}`}
-        ref={fitted.column}
-      >
-        <div className="work-room" ref={fitted.ruler} aria-hidden="true" />
-        <h1 className="work-title">{person.name}</h1>
-
-        {(born || died || person.birthplace) && (
-          <dl className="work-credits">
-            {born && (
-              <div className="work-credit">
-                <dt>{t("person.born")}</dt>
-                <dd>{born}</dd>
-              </div>
-            )}
-            {died && (
-              <div className="work-credit">
-                <dt>{t("person.died")}</dt>
-                <dd>{died}</dd>
-              </div>
-            )}
-            {person.birthplace && (
-              <div className="work-credit">
-                <dt>{t("person.birthplace")}</dt>
-                <dd>{person.birthplace}</dd>
-              </div>
-            )}
-          </dl>
-        )}
-
-        {person.biography ? (
-          <div className="work-synopsis">
-            <p
-              ref={fitted.text}
-              className="work-overview"
-              style={fitted.style}
-              data-cut={fitted.cut ? "" : undefined}
-            >
-              {person.biography}
-            </p>
-            {fitted.fit.lines !== null && (
-              <button className="link-button" onClick={fitted.toggle}>
-                {t(fitted.open ? "work.less" : "work.more")}
-              </button>
-            )}
-          </div>
-        ) : (
-          <p className="work-overview work-overview-empty">{t("person.no_biography")}</p>
-        )}
-      </div>
-    </section>
   );
 }

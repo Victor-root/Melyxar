@@ -11,13 +11,15 @@ import { PageBackdrop } from "../components/backdrop";
 import { TabsBar } from "../components/tabs-bar";
 import { useGoTo } from "../navigating";
 import { useSettings } from "../settings";
+import { GatheredTitles } from "./gathered";
+import type { Gathering } from "./gathered";
 import { MyRequests } from "./mine";
 import { MoreTitles } from "./more";
 import { AskSearch } from "./search";
 import { useRequests } from "./store";
 import { useTabPage } from "../tab-page";
 
-export function RequestsPage({ view }: { view: "ask" | "mine" | "more" }) {
+export function RequestsPage({ view }: { view: "ask" | "mine" | "more" | Gathering }) {
   const { t } = useSettings();
   const { access } = useRequests();
   const goTo = useGoTo();
@@ -64,6 +66,7 @@ export function RequestsPage({ view }: { view: "ask" | "mine" | "more" }) {
         {view === "ask" && <AskSearch />}
         {view === "mine" && <MyRequests />}
         {view === "more" && <MoreTitles />}
+        {(view === "studio" || view === "saga") && <GatheredTitles by={view} />}
       </main>
     </>
   );

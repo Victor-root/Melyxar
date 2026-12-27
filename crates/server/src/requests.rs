@@ -8,7 +8,7 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use melyxar_app::metadata::MetadataProvider;
+use melyxar_app::metadata::{MetadataProvider, Whose};
 use melyxar_app::requests::access::Asker;
 use melyxar_app::requests::asking::Asking;
 use melyxar_app::requests::deciding::Waiting;
@@ -32,6 +32,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/requests/popular", get(popular))
         .route("/api/v1/requests/series/{id}/seasons", get(seasons))
         .route("/api/v1/requests/title/{catalogue}/{id}", get(title))
+        .route("/api/v1/requests/person/{id}", get(person))
+        .route("/api/v1/requests/studio/{id}", get(studio))
+        .route("/api/v1/requests/saga/{id}", get(saga))
         .route("/api/v1/system/requests", get(for_the_administrator))
         .route("/api/v1/system/requests/enabled", put(switch))
         .route("/api/v1/system/requests/askers/{id}", put(allow))
@@ -158,8 +161,17 @@ fn found_view(found: Found) -> FoundView {
 const BIG_POSTER_WIDTH: u32 = 780;
 const BACKDROP_WIDTH: u32 = 1280;
 
+/// Somebody, a studio or a saga, and what the provider calls them, which their
+/// own page is asked by.
 #[derive(Debug, Serialize)]
-struct PersonView {
+struct NamedView {
+    id: String,
+    name: String,
+}
+
+#[derive(Debug, Serialize)]
+struct CastView {
+    id: String,
     name: String,
     /// Who they played, for an actor.
     character: Option<String>,
@@ -168,6 +180,7 @@ struct PersonView {
 
 #[derive(Debug, Serialize)]
 struct CrewView {
+    id: String,
     name: String,
     role: String,
 }
@@ -184,13 +197,13 @@ struct TitleView {
     rating: Option<f64>,
     age_rating: Option<String>,
     genres: Vec<String>,
-    studios: Vec<String>,
-    collection: Option<String>,
+    studios: Vec<NamedView>,
+    collection: Option<NamedView>,
     big_poster: Option<String>,
     backdrop: Option<String>,
     /// Where each trailer can be watched, the one to offer first.
     trailers: Vec<String>,
-    cast: Vec<PersonView>,
+    cast: Vec<CastView>,
     crew: Vec<CrewView>,
     /// For a series, every season the provider knows.
     seasons: Vec<SeasonView>,
@@ -230,14 +243,25 @@ async fn title(
         rating: details.community_rating,
         age_rating: details.age_rating_label.clone(),
         genres: details.genres.clone(),
-        studios: details.studios.clone(),
-        collection: details.collection.as_ref().map(|collection| collection.name.clone()),
+        studios: details
+            .studios
+            .iter()
+            .map(|studio| NamedView {
+                id: studio.external_id.clone(),
+                name: studio.name.clone(),
+            })
+            .collect(),
+        collection: details.collection.as_ref().map(|collection| NamedView {
+            id: collection.external_id.clone(),
+            name: collection.name.clone(),
+        }),
         big_poster: picture(&details.poster_path, BIG_POSTER_WIDTH),
         backdrop: picture(&details.backdrop_path, BACKDROP_WIDTH),
         trailers: details.trailers.iter().filter_map(|trailer| trailer.watch_url()).collect(),
         cast: actors
             .iter()
-            .map(|credit| PersonView {
+            .map(|credit| CastView {
+                id: credit.external_id.clone(),
                 name: credit.name.clone(),
                 character: credit.character.clone(),
                 photo: picture(&credit.photo_path, POSTER_WIDTH),
@@ -246,6 +270,7 @@ async fn title(
         crew: crew
             .iter()
             .map(|credit| CrewView {
+                id: credit.external_id.clone(),
                 name: credit.name.clone(),
                 role: credit.role.clone(),
             })
@@ -260,6 +285,84 @@ async fn title(
             })
             .collect(),
     }))
+}
+
+#[derive(Debug, Serialize)]
+struct PersonView {
+    name: String,
+    biography: Option<String>,
+    born_on: Option<String>,
+    died_on: Option<String>,
+    birthplace: Option<String>,
+    photo: Option<String>,
+    /// Everything they made, newest first.
+    works: Vec<FoundView>,
+}
+
+async fn person(
+    Viewer(who): Viewer,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(asked): Query<Language>,
+) -> Result<Json<PersonView>> {
+    let provider = provider_of(&state)?;
+    let somebody =
+        melyxar_app::requests::works::somebody(&state, &provider, &who, &id, &asked.language).await?;
+    let person = somebody.person;
+    Ok(Json(PersonView {
+        name: person.name,
+        biography: person.biography,
+        born_on: person.born_on,
+        died_on: person.died_on,
+        birthplace: person.birthplace,
+        photo: person
+            .photo_path
+            .map(|path| provider.image_url_at(&path, BIG_POSTER_WIDTH)),
+        works: somebody.works.into_iter().map(found_view).collect(),
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct Paged {
+    page: u32,
+    language: String,
+}
+
+async fn studio(
+    viewer: Viewer,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(asked): Query<Paged>,
+) -> Result<Json<Vec<FoundView>>> {
+    works_of(&state, viewer, Whose::Studio(&id), asked).await
+}
+
+async fn saga(
+    viewer: Viewer,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(asked): Query<Paged>,
+) -> Result<Json<Vec<FoundView>>> {
+    works_of(&state, viewer, Whose::Saga(&id), asked).await
+}
+
+async fn works_of(
+    state: &AppState,
+    Viewer(who): Viewer,
+    whose: Whose<'_>,
+    asked: Paged,
+) -> Result<Json<Vec<FoundView>>> {
+    let provider = provider_of(state)?;
+    let found = melyxar_app::requests::works::works_of(
+        state,
+        &provider,
+        &who,
+        whose,
+        asked.page,
+        &asked.language,
+    )
+    .await?;
+    Ok(Json(found.into_iter().map(found_view).collect()))
 }
 
 async fn search(

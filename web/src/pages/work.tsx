@@ -10,13 +10,14 @@
  * like it, and at the very end what the files hold.
  */
 
-import { Fragment, memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import type { Card as CardData, Child, Named, PlaybackPlan, RemoteOrder, Version, Work } from "../api";
+import type { Card as CardData, Child, PlaybackPlan, RemoteOrder, Version, Work } from "../api";
 import { useAccount } from "../account";
 import { useTold } from "../asking";
 import { WayBackUp } from "../components/ancestry";
+import { CreditNames } from "../components/credit-names";
 import { Card } from "../components/card";
 import { SeenButton } from "../components/seen";
 import { InOrder } from "../components/in-order";
@@ -734,19 +735,19 @@ function Credits({ work }: { work: Work }) {
       {groupCrew(work.crew).map(([role, people]) => (
         <div key={role} className="work-credit">
           <dt>{t(`credit.${role}`)}</dt>
-          <CreditNames of="person" named={people.map((one) => ({ id: one.person_id, name: one.name }))} />
+          <CreditNames names={people.map((one) => ({ name: one.name, to: `/person/${one.person_id}` }))} />
         </div>
       ))}
       {work.studios.length > 0 && (
         <div className="work-credit">
           <dt>{t("media.studios")}</dt>
-          <CreditNames of="studio" named={work.studios} />
+          <CreditNames names={work.studios.map((one) => ({ name: one.name, to: `/studio/${one.id}` }))} />
         </div>
       )}
       {work.collection && (
         <div className="work-credit">
           <dt>{t("work.saga")}</dt>
-          <CreditNames of="collection" named={[work.collection]} />
+          <CreditNames names={[{ name: work.collection.name, to: `/collection/${work.collection.id}` }]} />
         </div>
       )}
       {/* Only the ones that really lead somewhere: a season and an episode
@@ -771,22 +772,6 @@ function Credits({ work }: { work: Work }) {
         </div>
       )}
     </dl>
-  );
-}
-
-/** Names in a row, each opening the page of whoever or whatever it names. */
-function CreditNames({ of, named }: { of: "person" | "studio" | "collection"; named: Named[] }) {
-  return (
-    <dd>
-      {named.map((one, index) => (
-        <Fragment key={one.id}>
-          {index > 0 && ", "}
-          <Link className="work-credit-name" to={`/${of}/${one.id}`}>
-            {one.name}
-          </Link>
-        </Fragment>
-      ))}
-    </dd>
   );
 }
 

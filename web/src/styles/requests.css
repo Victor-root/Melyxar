@@ -50,6 +50,11 @@
   contain-intrinsic-size: auto 190px;
 }
 
+/* A place kept for a title not made yet, about as tall as one. */
+.request-card-waiting {
+  min-height: 190px;
+}
+
 .request-poster {
   display: flex;
   flex: none;

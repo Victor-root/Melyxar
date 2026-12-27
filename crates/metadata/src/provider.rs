@@ -63,6 +63,22 @@ impl Catalogue {
     }
 }
 
+/// Whose works are asked for: somebody's, a studio's, or a saga's, each by
+/// what the provider calls them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose<'a> {
+    Person(&'a str),
+    Studio(&'a str),
+    Saga(&'a str),
+}
+
+/// One studio, and what the provider calls it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Studio {
+    pub external_id: String,
+    pub name: String,
+}
+
 /// One genre the provider sorts works into.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Genre {
@@ -183,7 +199,7 @@ pub struct Details {
     /// Age rating as the country writes it, and the country it came from.
     pub age_rating_label: Option<String>,
     pub genres: Vec<String>,
-    pub studios: Vec<String>,
+    pub studios: Vec<Studio>,
     pub credits: Vec<Credit>,
     pub collection: Option<Collection>,
     pub poster_path: Option<String>,
@@ -271,6 +287,7 @@ pub struct Credit {
 /// What the provider says of one person's life, for the page about them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PersonDetails {
+    pub name: String,
     pub biography: Option<String>,
     /// Year, month and day, as the provider writes them.
     pub born_on: Option<String>,
@@ -355,6 +372,17 @@ pub trait MetadataProvider: Send + Sync {
         external_id: &str,
         language: &str,
     ) -> impl Future<Output = Result<PersonDetails>> + Send;
+
+    /// The works somebody or something has at the provider, films and series
+    /// together: newest first for a person, most popular first for a studio,
+    /// in the order they came out for a saga. Only a studio takes more than
+    /// one page, the first being page one; past the last there is nothing.
+    fn works_of(
+        &self,
+        whose: Whose<'_>,
+        page: u32,
+        language: &str,
+    ) -> impl Future<Output = Result<Vec<Candidate>>> + Send;
 
     /// One season of a series, with its episodes.
     fn season(

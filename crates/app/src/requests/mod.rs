@@ -15,6 +15,7 @@ mod rules;
 pub mod search;
 pub mod suggesting;
 pub mod title;
+pub mod works;
 #[cfg(test)]
 mod testing;
 mod telling;

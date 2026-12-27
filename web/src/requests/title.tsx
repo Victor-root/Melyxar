@@ -9,9 +9,11 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useAsked } from "../asking";
+import { CreditNames } from "../components/credit-names";
 import { Row, RowHead } from "../components/row";
 import { TrailerDialog } from "../components/trailer";
 import { PeopleIcon, FilmIcon, TrailerIcon } from "../icons";
+import { QuietLink } from "../navigating";
 import { elsewhere, groupCrew } from "../screens/work";
 import { howLong, howMany, outOfTen, readableDay, numberOfOne } from "../readable";
 import { useSettings } from "../settings";
@@ -20,6 +22,8 @@ import type { Hosted } from "../trailers";
 import { requestsApi } from "./api";
 import type { Catalogue, TitlePerson } from "./api";
 import { AskDialog } from "./ask";
+import { gatheredAddress } from "./gathered";
+import { somebodyAddress } from "./person";
 import { StandingBar } from "./standing-bar";
 import { useRequests } from "./store";
 import { useTabPage } from "../tab-page";
@@ -46,6 +50,9 @@ function Face({ person }: { person: TitlePerson }) {
             {person.name.slice(0, 1)}
           </span>
         )}
+        <QuietLink className="card-open" to={somebodyAddress(person.id)} title={person.name} draggable={false}>
+          <span className="visually-hidden">{person.name}</span>
+        </QuietLink>
       </div>
       <span className="card-line">
         <span className="card-title">{person.name}</span>
@@ -171,19 +178,31 @@ export function RequestTitlePage() {
             {groupCrew(page.crew).map(([role, people]) => (
               <div key={role} className="work-credit">
                 <dt>{t(`credit.${role}`)}</dt>
-                <dd>{people.map((one) => one.name).join(", ")}</dd>
+                <CreditNames names={people.map((one) => ({ name: one.name, to: somebodyAddress(one.id) }))} />
               </div>
             ))}
             {page.studios.length > 0 && (
               <div className="work-credit">
                 <dt>{t("media.studios")}</dt>
-                <dd>{page.studios.join(", ")}</dd>
+                <CreditNames
+                  names={page.studios.map((one) => ({
+                    name: one.name,
+                    to: gatheredAddress("studio", one.id, one.name),
+                  }))}
+                />
               </div>
             )}
             {page.collection && (
               <div className="work-credit">
                 <dt>{t("work.saga")}</dt>
-                <dd>{page.collection}</dd>
+                <CreditNames
+                  names={[
+                    {
+                      name: page.collection.name,
+                      to: gatheredAddress("saga", page.collection.id, page.collection.name),
+                    },
+                  ]}
+                />
               </div>
             )}
             <div className="work-credit">

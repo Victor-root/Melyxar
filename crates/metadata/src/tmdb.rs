@@ -5,6 +5,7 @@
 //! deadline: a provider that stops answering must slow a scan down, never stop
 //! it.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use melyxar_core::time::Millis;
@@ -13,7 +14,8 @@ use serde::Deserialize;
 
 use crate::provider::{
     Candidate, Catalogue, Collection, Credit, Details, EpisodeDetails, Genre, MetadataProvider,
-    OfferedPicture, PersonDetails, PictureKind, ProviderError, Result, SeasonDetails, Trailer,
+    OfferedPicture, PersonDetails, PictureKind, ProviderError, Result, SeasonDetails, Studio, Trailer,
+    Whose,
 };
 
 const BASE_URL: &str = "https://api.themoviedb.org/3";
@@ -251,6 +253,47 @@ impl MetadataProvider for TmdbProvider {
         Ok(person_from(raw))
     }
 
+    async fn works_of(
+        &self,
+        whose: Whose<'_>,
+        page: u32,
+        language: &str,
+    ) -> Result<Vec<Candidate>> {
+        let language_asked = [("language", language.to_string())];
+        match whose {
+            Whose::Studio(id) => {
+                let (films, series) = tokio::join!(
+                    self.works_of_studio(Catalogue::Films, id, page, language),
+                    self.works_of_studio(Catalogue::Series, id, page, language),
+                );
+                let mut works = films?;
+                works.extend(series?);
+                works.sort_by(|one, other| other.popularity.total_cmp(&one.popularity));
+                Ok(works)
+            }
+            Whose::Person(_) | Whose::Saga(_) if page > 1 => Ok(Vec::new()),
+            Whose::Person(id) => {
+                let raw: RawWorksOfSomebody = self
+                    .get(&format!("/person/{}/combined_credits", a_number(id)?), &language_asked)
+                    .await?;
+                Ok(works_of_somebody(raw))
+            }
+            Whose::Saga(id) => {
+                let raw: RawSaga = self
+                    .get(&format!("/collection/{}", a_number(id)?), &language_asked)
+                    .await?;
+                let mut films: Vec<Candidate> = raw
+                    .parts
+                    .into_iter()
+                    .map(|part| candidate_from(part, Catalogue::Films))
+                    .collect();
+                // One not out yet carries no year, and comes last.
+                films.sort_by_key(|film| (film.release_year.is_none(), film.release_year));
+                Ok(films)
+            }
+        }
+    }
+
     async fn season(
         &self,
         series_id: &str,
@@ -454,6 +497,37 @@ impl MetadataProvider for TmdbProvider {
     }
 }
 
+impl TmdbProvider {
+    async fn works_of_studio(
+        &self,
+        catalogue: Catalogue,
+        studio: &str,
+        page: u32,
+        language: &str,
+    ) -> Result<Vec<Candidate>> {
+        let found: SearchResponse = self
+            .get(
+                &format!("/discover/{}", road_of(catalogue)),
+                &[
+                    ("with_companies", a_number(studio)?.to_string()),
+                    ("language", language.to_string()),
+                    ("page", page.to_string()),
+                    ("sort_by", "popularity.desc".to_string()),
+                    ("include_adult", "false".to_string()),
+                ],
+            )
+            .await?;
+        Ok(found
+            .results
+            .into_iter()
+            .map(|raw| candidate_from(raw, catalogue))
+            .collect())
+    }
+}
+
+/// The provider's genres of talk shows and of the news.
+const GUESTS_ONLY: [i64; 2] = [10767, 10763];
+
 /// The fewest votes a work needs to be suggested.
 const MOST_OBSCURE_VOTES: u32 = 200;
 
@@ -597,7 +671,7 @@ struct DetailsResponse {
     #[serde(default)]
     genres: Vec<Named>,
     #[serde(default)]
-    production_companies: Vec<Named>,
+    production_companies: Vec<RawStudio>,
     #[serde(default)]
     belongs_to_collection: Option<RawCollection>,
     #[serde(default)]
@@ -612,6 +686,12 @@ struct DetailsResponse {
 
 #[derive(Debug, Deserialize)]
 struct Named {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawStudio {
+    id: i64,
     name: String,
 }
 
@@ -823,6 +903,8 @@ fn candidate_from(raw: RawMovie, catalogue: Catalogue) -> Candidate {
 #[derive(Debug, Deserialize)]
 struct RawPerson {
     #[serde(default)]
+    name: String,
+    #[serde(default)]
     biography: Option<String>,
     #[serde(default)]
     birthday: Option<String>,
@@ -834,6 +916,36 @@ struct RawPerson {
     profile_path: Option<String>,
     #[serde(default)]
     translations: Option<RawPersonTranslations>,
+}
+
+/// Everything somebody is credited on.
+#[derive(Debug, Deserialize)]
+struct RawWorksOfSomebody {
+    #[serde(default)]
+    cast: Vec<RawWorkOfSomebody>,
+    #[serde(default)]
+    crew: Vec<RawWorkOfSomebody>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawWorkOfSomebody {
+    #[serde(flatten)]
+    work: RawMovie,
+    #[serde(default)]
+    media_type: Option<String>,
+    #[serde(default)]
+    job: Option<String>,
+    #[serde(default)]
+    adult: bool,
+    #[serde(default)]
+    genre_ids: Vec<i64>,
+}
+
+/// The films of a saga.
+#[derive(Debug, Deserialize)]
+struct RawSaga {
+    #[serde(default)]
+    parts: Vec<RawMovie>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -868,12 +980,60 @@ fn person_from(raw: RawPerson) -> PersonDetails {
             .and_then(|translation| written(translation.data.biography))
     });
     PersonDetails {
+        name: raw.name,
         biography: biography.map(|text| text.trim().to_string()),
         born_on: written(raw.birthday),
         died_on: written(raw.deathday),
         birthplace: written(raw.place_of_birth),
         photo_path: written(raw.profile_path),
     }
+}
+
+/// The part of the crew a job is, among those a page shows.
+fn part_of(job: &str) -> Option<&'static str> {
+    Some(match job {
+        "Director" => "director",
+        "Screenplay" | "Writer" | "Story" => "writer",
+        "Producer" => "producer",
+        "Original Music Composer" => "composer",
+        _ => return None,
+    })
+}
+
+/// The works somebody played in or had one of the shown parts in, each once,
+/// newest first and the best known first within a year.
+///
+/// Left out: talk shows and the news, where an actor of any fame was a guest
+/// a hundred times and made nothing, and adult works, which no search here
+/// answers either.
+fn works_of_somebody(raw: RawWorksOfSomebody) -> Vec<Candidate> {
+    let made = raw
+        .crew
+        .into_iter()
+        .filter(|work| work.job.as_deref().and_then(part_of).is_some());
+    let mut seen = HashSet::new();
+    let mut works: Vec<Candidate> = raw
+        .cast
+        .into_iter()
+        .chain(made)
+        .filter(|work| !work.adult && !work.genre_ids.iter().any(|genre| GUESTS_ONLY.contains(genre)))
+        .filter_map(|work| {
+            let catalogue = match work.media_type.as_deref()? {
+                "movie" => Catalogue::Films,
+                "tv" => Catalogue::Series,
+                _ => return None,
+            };
+            Some(candidate_from(work.work, catalogue))
+        })
+        .filter(|work| seen.insert((work.catalogue, work.external_id.clone())))
+        .collect();
+    works.sort_by(|one, other| {
+        other
+            .release_year
+            .cmp(&one.release_year)
+            .then_with(|| other.popularity.total_cmp(&one.popularity))
+    });
+    works
 }
 
 /// The cast as they are billed, then the parts of the crew a page shows.
@@ -893,13 +1053,7 @@ fn credits_from(cast: Vec<RawCast>, crew: Vec<RawCrew>) -> Vec<Credit> {
     // Only the parts a page actually shows are kept: a full crew runs to
     // hundreds of people and none of them are ever displayed.
     people.extend(crew.into_iter().filter_map(|person| {
-        let role = match person.job.as_deref()? {
-            "Director" => "director",
-            "Screenplay" | "Writer" | "Story" => "writer",
-            "Producer" => "producer",
-            "Original Music Composer" => "composer",
-            _ => return None,
-        };
+        let role = part_of(person.job.as_deref()?)?;
         Some(Credit {
             external_id: person.id.to_string(),
             name: person.name,
@@ -973,7 +1127,10 @@ fn details_from(raw: DetailsResponse, language: &str) -> Details {
         studios: raw
             .production_companies
             .into_iter()
-            .map(|value| value.name)
+            .map(|value| Studio {
+                external_id: value.id.to_string(),
+                name: value.name,
+            })
             .collect(),
         credits: people,
         collection: raw.belongs_to_collection.map(|value| Collection {
@@ -1287,7 +1444,7 @@ mod tests {
     #[test]
     fn a_life_not_written_in_the_language_asked_for_is_read_in_english() {
         let raw: RawPerson = serde_json::from_str(
-            r#"{"biography": "", "birthday": "1970-04-02", "deathday": null,
+            r#"{"name": "Ada Moss", "biography": "", "birthday": "1970-04-02", "deathday": null,
                 "place_of_birth": "Harbourtown", "profile_path": "/face.jpg",
                 "translations": {"translations": [
                     {"iso_639_1": "de", "data": {"biography": "Am Meer geboren."}},
@@ -1298,6 +1455,7 @@ mod tests {
         assert_eq!(
             person_from(raw),
             PersonDetails {
+                name: "Ada Moss".to_string(),
                 biography: Some("Born by the sea.".to_string()),
                 born_on: Some("1970-04-02".to_string()),
                 died_on: None,
@@ -1313,6 +1471,42 @@ mod tests {
         let own = person_from(own);
         assert_eq!(own.biography.as_deref(), Some("Née au bord de la mer."));
         assert_eq!(own.born_on, None, "an empty date is no date");
+    }
+
+    #[test]
+    fn the_works_of_somebody_are_each_there_once_newest_first_without_the_talk_shows() {
+        let raw: RawWorksOfSomebody = serde_json::from_str(
+            r#"{"cast": [
+                    {"id": 1, "media_type": "movie", "title": "Salt Road", "release_date": "2011-03-01",
+                     "popularity": 3.0, "genre_ids": [18]},
+                    {"id": 2, "media_type": "tv", "name": "Late Tonight", "first_air_date": "2020-01-01",
+                     "genre_ids": [10767]},
+                    {"id": 1, "media_type": "tv", "name": "Distant Signal", "first_air_date": "2023-01-01"},
+                    {"id": 9, "media_type": "movie", "title": "Behind Doors", "release_date": "2022-01-01",
+                     "adult": true},
+                    {"id": 5, "media_type": "movie", "title": "Announced", "release_date": ""}
+                ], "crew": [
+                    {"id": 1, "media_type": "movie", "title": "Salt Road", "release_date": "2011-03-01",
+                     "job": "Director"},
+                    {"id": 3, "media_type": "movie", "title": "Night Ferry", "release_date": "2011-09-01",
+                     "job": "Producer", "popularity": 8.0},
+                    {"id": 4, "media_type": "movie", "title": "Glass Orchard", "release_date": "2021-01-01",
+                     "job": "Thanks"}
+                ]}"#,
+        )
+        .expect("read");
+        assert_eq!(
+            works_of_somebody(raw)
+                .iter()
+                .map(|work| (work.title.as_str(), work.catalogue))
+                .collect::<Vec<_>>(),
+            vec![
+                ("Distant Signal", Catalogue::Series),
+                ("Night Ferry", Catalogue::Films),
+                ("Salt Road", Catalogue::Films),
+                ("Announced", Catalogue::Films),
+            ]
+        );
     }
 
     /// Shaped like a real answer, with invented content.
@@ -1525,7 +1719,10 @@ mod tests {
         assert_eq!(film.runtime, Some(Millis::new(118 * 60_000)));
         assert_eq!(film.community_rating, Some(7.4));
         assert_eq!(film.genres, vec!["Drame", "Thriller"]);
-        assert_eq!(film.studios, vec!["Invented Pictures"]);
+        assert_eq!(
+            film.studios,
+            vec![Studio { external_id: "9".to_string(), name: "Invented Pictures".to_string() }]
+        );
         assert_eq!(
             film.collection.expect("a collection").name,
             "Harbour Trilogy"

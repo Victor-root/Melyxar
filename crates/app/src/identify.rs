@@ -1395,7 +1395,7 @@ fn to_record(details: &Details, provider: &str, language: &str) -> IdentifiedWor
         community_rating: details.community_rating,
         age_rating_label: details.age_rating_label.clone(),
         genres: details.genres.clone(),
-        studios: details.studios.clone(),
+        studios: details.studios.iter().map(|studio| studio.name.clone()).collect(),
         credits: details
             .credits
             .iter()
@@ -2138,6 +2138,15 @@ mod tests {
             Ok(Vec::new())
         }
 
+        async fn works_of(
+            &self,
+            _whose: melyxar_metadata::Whose<'_>,
+            _page: u32,
+            _language: &str,
+        ) -> melyxar_metadata::provider::Result<Vec<Candidate>> {
+            Ok(Vec::new())
+        }
+
         async fn popular(
             &self,
             _catalogue: Catalogue,
@@ -2427,7 +2436,10 @@ mod tests {
             community_rating: Some(7.4),
             age_rating_label: Some("12".to_string()),
             genres: vec!["Drame".to_string()],
-            studios: vec!["Invented Pictures".to_string()],
+            studios: vec![melyxar_metadata::Studio {
+                external_id: "9".to_string(),
+                name: "Invented Pictures".to_string(),
+            }],
             credits: vec![
                 Credit {
                     external_id: "1".to_string(),

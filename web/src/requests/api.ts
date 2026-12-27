@@ -7,6 +7,7 @@
  */
 
 import { get, post, put, remove } from "../api";
+import type { Named } from "../api";
 import type { FacePicture } from "../faces";
 
 export type Catalogue = "films" | "series";
@@ -58,6 +59,7 @@ export interface SeasonChoice {
 
 /** One person of the cast, as the provider names them. */
 export interface TitlePerson {
+  id: string;
   name: string;
   character: string | null;
   photo: string | null;
@@ -75,15 +77,27 @@ export interface TitlePage {
   rating: number | null;
   age_rating: string | null;
   genres: string[];
-  studios: string[];
-  collection: string | null;
+  studios: Named[];
+  collection: Named | null;
   big_poster: string | null;
   backdrop: string | null;
   /** Where each trailer can be watched, the official ones first. */
   trailers: string[];
   cast: TitlePerson[];
-  crew: { name: string; role: string }[];
+  crew: { id: string; name: string; role: string }[];
   seasons: SeasonChoice[];
+}
+
+/** Somebody as the provider describes them, and everything they made, newest
+    first. */
+export interface Somebody {
+  name: string;
+  biography: string | null;
+  born_on: string | null;
+  died_on: string | null;
+  birthplace: string | null;
+  photo: string | null;
+  works: Found[];
 }
 
 /** One account's request, as kept. */
@@ -165,6 +179,14 @@ export const requestsApi = {
   title: (catalogue: Catalogue, tmdbId: string, language: string, signal?: AbortSignal) =>
     get<TitlePage>(
       `/api/v1/requests/title/${catalogue}/${encodeURIComponent(tmdbId)}?language=${language}`,
+      signal,
+    ),
+  person: (tmdbId: string, language: string, signal?: AbortSignal) =>
+    get<Somebody>(`/api/v1/requests/person/${encodeURIComponent(tmdbId)}?language=${language}`, signal),
+  /** What a studio or a saga gathers, a page at a time. */
+  gathered: (by: "studio" | "saga", tmdbId: string, page: number, language: string, signal?: AbortSignal) =>
+    get<Found[]>(
+      `/api/v1/requests/${by}/${encodeURIComponent(tmdbId)}?page=${page}&language=${language}`,
       signal,
     ),
   mine: (signal?: AbortSignal) => get<TitleRequest[]>("/api/v1/requests", signal),

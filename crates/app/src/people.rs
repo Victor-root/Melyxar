@@ -124,7 +124,7 @@ mod tests {
     use melyxar_database::metadata::{CreditRecord, IdentifiedWork};
     use melyxar_metadata::provider::{
         Candidate, Catalogue, Details, Genre, OfferedPicture, PersonDetails, ProviderError,
-        Result as Answer, SeasonDetails,
+        Result as Answer, SeasonDetails, Whose,
     };
     use std::path::PathBuf;
     use std::sync::Mutex;
@@ -154,6 +154,7 @@ mod tests {
                 return Err(ProviderError::Unreachable("timed out".to_string()));
             }
             Ok(PersonDetails {
+                name: "Ada Moss".to_string(),
                 biography: Some("Born by the sea.".to_string()),
                 born_on: Some("1970-04-02".to_string()),
                 died_on: None,
@@ -201,6 +202,10 @@ mod tests {
         }
 
         async fn genres(&self, _: Catalogue, _: &str) -> Answer<Vec<Genre>> {
+            Err(nothing_else())
+        }
+
+        async fn works_of(&self, _: Whose<'_>, _: u32, _: &str) -> Answer<Vec<Candidate>> {
             Err(nothing_else())
         }
 

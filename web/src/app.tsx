@@ -22,6 +22,7 @@ import { AdminRequests } from "./requests/admin";
 import { RequestsPage } from "./requests/page";
 import { WhenLibrariesMove, WhenMarksMove } from "./library-news";
 import { RequestsProvider } from "./requests/store";
+import { RequestPersonPage } from "./requests/person";
 import { RequestTitlePage } from "./requests/title";
 import { NotesProvider } from "./notifications/store";
 import { SteeredHere } from "./remote/here";
@@ -294,6 +295,9 @@ function BehindTheDoor() {
                 <Route path="/requests/mine" element={<RequestsPage view="mine" />} />
                 <Route path="/requests/more/:catalogue" element={<RequestsPage view="more" />} />
                 <Route path="/requests/title/:catalogue/:id" element={<RequestTitlePage />} />
+                <Route path="/requests/person/:id" element={<RequestPersonPage />} />
+                <Route path="/requests/studio/:id" element={<RequestsPage view="studio" />} />
+                <Route path="/requests/saga/:id" element={<RequestsPage view="saga" />} />
                 <Route path="/admin" element={<AdminLayout />}>
                   <Route index element={<AdminOverview />} />
                   <Route path="overview" element={<AdminOverview />} />
