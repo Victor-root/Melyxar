@@ -5,10 +5,18 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Turns the subtitles of a video from English into French, on this machine."
+description = "Turns the subtitles of a video into another language, on this machine."
 
 [dependencies]
-# Kept in here and nowhere else: the rest of the server hands over lines of
-# text and gets lines back, and never learns which engine did the translating.
-ct2rs = { workspace = true }
+melyxar-subtitling = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true, features = ["client"] }
+hyper-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

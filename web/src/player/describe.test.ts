@@ -5,13 +5,18 @@ import { asRate, asSize, reasonsListed, trackName } from "./describe";
 const said = (key: string) => key;
 
 function track(more: Partial<PlaybackTrack>): PlaybackTrack {
-  return { id: "1", language: "fre", title: null, codec: "eac3", is_default: false, channels: null, burns_in: null, url: null, ...more };
+  return { id: "1", language: "fre", title: null, codec: "eac3", is_default: false, channels: null, burns_in: null, generated: null, url: null, ...more };
 }
 
 describe("trackName", () => {
   it("names a soundtrack by its language, its sound and its title", () => {
     expect(trackName(track({ channels: 6 }), said, "fr")).toBe("Français · Dolby Digital+ 5.1");
     expect(trackName(track({ channels: 2, codec: "aac", title: "Commentaire" }), said, "fr")).toBe("Français · AAC · Commentaire");
+  });
+
+  it("says which subtitles the server wrote, and how", () => {
+    expect(trackName(track({ codec: "subrip", language: "eng", generated: "heard" }), said, "fr")).toBe("Anglais · player.subtitle_heard");
+    expect(trackName(track({ codec: "subrip", generated: "translated" }), said, "fr")).toBe("Français · player.subtitle_translated");
   });
 
   it("says nothing of the sound of a subtitle", () => {

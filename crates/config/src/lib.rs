@@ -150,11 +150,10 @@ impl Directories {
         self.data.join("speech-models")
     }
 
-    /// The model that translates English into French, downloaded by the
-    /// administrator: a hundred and fifty megabytes the server does not make
-    /// again.
-    pub fn translation_model(&self) -> PathBuf {
-        self.data.join("translation-models").join("en-fr")
+    /// The models that translate, downloaded by the administrator, for the
+    /// same reason.
+    pub fn translation_models(&self) -> PathBuf {
+        self.data.join("translation-models")
     }
 
     /// Where a video is listened to: the recording of its sound is made here
@@ -171,6 +170,10 @@ pub struct MediaToolsConfig {
     /// locations, which include where the installation script puts it.
     #[serde(default)]
     pub whisper_path: Option<PathBuf>,
+    /// Path of the program that translates. Left empty to look where the
+    /// installation script puts it.
+    #[serde(default)]
+    pub llama_path: Option<PathBuf>,
 }
 
 /// Bounds on background work, so that a scan never makes browsing sluggish.

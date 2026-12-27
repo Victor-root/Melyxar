@@ -182,11 +182,11 @@ impl From<melyxar_app::server::Trouble> for ServerError {
     }
 }
 
-impl From<melyxar_app::speech::Trouble> for ServerError {
-    fn from(trouble: melyxar_app::speech::Trouble) -> Self {
+impl From<melyxar_app::models::Trouble> for ServerError {
+    fn from(trouble: melyxar_app::models::Trouble) -> Self {
         match trouble {
-            melyxar_app::speech::Trouble::Refused(refused) => Self::refused(refused.as_str()),
-            melyxar_app::speech::Trouble::Failed(error) => Self::from(error),
+            melyxar_app::models::Trouble::Refused(refused) => Self::refused(refused.as_str()),
+            melyxar_app::models::Trouble::Failed(error) => Self::from(error),
         }
     }
 }

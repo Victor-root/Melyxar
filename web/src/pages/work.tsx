@@ -989,6 +989,7 @@ const Versions = memo(function Versions({
                 value={t(track.is_hearing_impaired ? "yes" : "no")}
               />
               <Fact label={t("track.external")} value={t(track.is_external ? "yes" : "no")} />
+              {track.generated && <Fact label={t("track.generated")} value={t(`track.generated.${track.generated}`)} />}
               {/* Not a property of the file but of what playing it would
                   cost, and the one thing here worth knowing before pressing
                   play. */}

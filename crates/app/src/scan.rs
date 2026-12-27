@@ -1479,7 +1479,7 @@ async fn attach_subtitles(
                     codec: found.codec.to_string(),
                     layout: found.layout,
                     is_hearing_impaired: found.is_hearing_impaired,
-                    is_generated: false,
+                    generated: None,
                     is_external: true,
                     external_relative_path: Some(path.clone()),
                     downloaded_file: None,

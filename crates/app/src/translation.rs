@@ -1,211 +1,314 @@
-//! Subtitles written by listening, translated into French.
+//! Subtitles written by listening, translated.
 //!
-//! The administrator has the model that translates downloaded, as a job like
-//! any other so the page shows how far it has got. A task of its own then
-//! translates, of a night or when somebody asks, the English subtitles that
-//! listening wrote: never during the listening, and never while somebody
-//! watches. The translation is kept as one more subtitle of the video, marked
-//! as generated like the one it comes from, so the player offers both and the
-//! person watching picks.
+//! The administrator chooses a language and has a model downloaded. A task of
+//! its own then translates, of a night or when somebody asks, the subtitles
+//! that listening wrote in another language. The translation is kept as one
+//! more subtitle of the video, said to be one, so the player offers both and
+//! the person watching picks.
+//!
+//! The model runs in a program apart, opened once for all the videos of a
+//! pass, on a graphics card when there is one with the room for it. It stands
+//! aside while a film is being converted, and gives back what memory it holds.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
 
 use melyxar_core::id::{MediaSourceId, TrackId};
-use melyxar_core::job::{JobKind, JobPriority, JobStep};
+use melyxar_core::job::JobStep;
 use melyxar_core::library::Library;
-use melyxar_core::media::normalise_language;
+use melyxar_core::media::{Generated, normalise_language};
+use melyxar_database::upkeep::WantedTranslation;
 use melyxar_jobs::JobHandle;
-use melyxar_metadata::speech_models::DownloadError;
+use melyxar_metadata::model_files::Model;
 use melyxar_metadata::translation_models;
-use melyxar_translate::{parse, render, translate_cues, Engine};
+use melyxar_subtitling::{parse, render};
+use melyxar_translate::{Answers, Card, Engine, Language, Message, Options, Tool, language, translate};
 
-use crate::speech::generated_track;
-use crate::{AppError, AppState, Result};
-
-/// The word the job and the page know the one model by.
-const MODEL: &str = "en-fr";
+use crate::models::{ModelStatus, Purpose, Refused, Shelf, Trouble};
+use crate::speech::{file_of, generated_track};
+use crate::{AppError, AppState, Result, giving_way};
 
 /// How many videos are asked for at a time. They are translated one after the
 /// other.
 const IN_ONE_BATCH: i64 = 50;
 
-/// A mebibyte, the unit the download is counted in so its numbers stay small.
-const MEBIBYTE: u64 = 1024 * 1024;
+/// What a model needs on a card beside its own weight, in mebibytes: what it
+/// has been told so far, and room to work.
+const BESIDE_THE_MODEL: u64 = 700;
+/// The least of a model worth putting on a card, in per cent of what it needs.
+/// Below it, going back and forth costs more than the card saves.
+const WORTH_A_CARD: u64 = 60;
 
-/// How often the progress of a download is passed on.
-const EVERY: Duration = Duration::from_secs(1);
+/// How many questions in a row the program may fall over before it is taken
+/// for broken: a sentence is asked for twice, so two sentences.
+const LOST_AT_MOST: usize = 4;
 
 /// What the page of the translation shows.
 #[derive(Debug, Clone)]
 pub struct Status {
-    /// What the model weighs.
-    pub bytes: u64,
-    /// Whether every file of it is on the disk.
-    pub downloaded: bool,
-    /// Whether a download of it is under way.
-    pub downloading: bool,
+    /// Whether the program that translates is on this machine.
+    pub tool_found: bool,
+    /// The language subtitles are translated into, in two letters, once one
+    /// has been chosen.
+    pub language: Option<&'static str>,
+    /// The model in use, once one has been chosen and is on the disk.
+    pub chosen: Option<&'static str>,
+    pub models: Vec<ModelStatus>,
+}
+
+/// Everything a translation needs, all of it there: the program, a model whole
+/// on the disk, and a language to translate into.
+pub struct Ready {
+    tool: Tool,
+    model: &'static Model,
+    path: PathBuf,
+    into: Language,
+}
+
+impl Ready {
+    /// The translation each subtitle is to have.
+    pub(crate) fn wanted(&self) -> WantedTranslation {
+        WantedTranslation {
+            language: normalise_language(self.into.code),
+            good_enough: translation_models::as_good_as(self.model).collect(),
+        }
+    }
+}
+
+fn tool(state: &AppState) -> Option<Tool> {
+    Tool::discover(state.config().media_tools.llama_path.as_deref())
 }
 
 pub async fn status(state: &AppState) -> Result<Status> {
+    let shelf = Shelf::of(state, Purpose::Translating);
     Ok(Status {
-        bytes: translation_models::total_bytes(),
-        downloaded: translation_models::is_whole(&state.config().directories.translation_model()),
-        downloading: state
-            .database()
-            .has_unfinished_job(JobKind::DownloadTranslationModel, Some(MODEL))
-            .await?,
+        tool_found: tool(state).is_some(),
+        language: chosen_language(state).await?.map(|language| language.code),
+        chosen: shelf.in_use().await?.map(|model| model.id),
+        models: shelf.status().await?,
     })
 }
 
-/// The folder of the model, when all of it is there. Nothing waits for a model
-/// that is not: the task counts nought rather than a queue nothing will empty.
-pub fn ready(state: &AppState) -> Option<PathBuf> {
-    let folder = state.config().directories.translation_model();
-    translation_models::is_whole(&folder).then_some(folder)
+async fn chosen_language(state: &AppState) -> Result<Option<Language>> {
+    Ok(state.database().translation().await?.language.as_deref().and_then(language))
 }
 
-/// Takes the model off the disk. Subtitles already translated stay.
-pub async fn forget(state: &AppState) -> Result<()> {
-    match tokio::fs::remove_dir_all(state.config().directories.translation_model()).await {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(AppError::Directory(error)),
+/// What translating needs, or nothing when any of it is missing. Nothing waits
+/// for what is not there: the task counts nought rather than a queue nothing
+/// will empty.
+pub async fn ready(state: &AppState) -> Result<Option<Ready>> {
+    let shelf = Shelf::of(state, Purpose::Translating);
+    let (Some(tool), Some(model), Some(into)) =
+        (tool(state), shelf.in_use().await?, chosen_language(state).await?)
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Ready { tool, model, path: shelf.path_of(model), into }))
+}
+
+/// Chooses the language subtitles are translated into, or none.
+pub async fn set_language(state: &AppState, code: Option<&str>) -> std::result::Result<(), Trouble> {
+    let chosen = match code {
+        None => None,
+        Some(code) => Some(language(code).ok_or(Trouble::Refused(Refused::UnknownLanguage))?),
+    };
+    state.database().set_translation_language(chosen.map(|language| language.code)).await?;
+    Ok(())
+}
+
+/// Why a translation went no further.
+#[derive(Debug, thiserror::Error)]
+enum Halted {
+    /// The job was stopped, which is no fault.
+    #[error("stopped")]
+    Stopped,
+    /// The program does not work here, for this video or for any other.
+    #[error(transparent)]
+    Broken(#[from] melyxar_translate::Error),
+    /// This one subtitle could not be read or kept.
+    #[error(transparent)]
+    Failed(#[from] AppError),
+}
+
+impl From<std::io::Error> for Halted {
+    fn from(error: std::io::Error) -> Self {
+        Self::Failed(error.into())
     }
 }
 
-/// Starts downloading the model, as a job the page can follow and stop.
-pub async fn download(state: &AppState) -> Result<melyxar_jobs::StartedJob> {
-    let owned = state.clone();
-    Ok(state
-        .jobs()
-        .clone()
-        .start(
-            JobKind::DownloadTranslationModel,
-            JobPriority::REQUESTED,
-            Some(MODEL.to_string()),
-            move |handle| async move { download_it(&owned, &handle).await.map_err(|error| error.to_string()) },
-        )
-        .await?)
+impl From<melyxar_database::DatabaseError> for Halted {
+    fn from(error: melyxar_database::DatabaseError) -> Self {
+        Self::Failed(error.into())
+    }
 }
 
-async fn download_it(state: &AppState, handle: &JobHandle) -> Result<()> {
-    let folder = state.config().directories.translation_model();
-    if translation_models::is_whole(&folder) {
-        return Ok(());
+/// The model as a pass over a library uses it: opened when the first sentence
+/// needs it, let go of whenever a film is being converted, and moved to the
+/// processor for good if the card fails it.
+struct Translator<'a> {
+    state: &'a AppState,
+    handle: &'a JobHandle,
+    ready: &'a Ready,
+    threads: usize,
+    card: Option<Card>,
+    open: Option<Engine>,
+    /// How many questions in a row the program fell over.
+    lost_in_a_row: usize,
+}
+
+impl<'a> Translator<'a> {
+    async fn new(state: &'a AppState, handle: &'a JobHandle, ready: &'a Ready) -> Result<Self> {
+        let needed = ready.model.bytes / (1024 * 1024) + BESIDE_THE_MODEL;
+        let card = ready
+            .tool
+            .cards()
+            .await
+            .into_iter()
+            .filter(|card| card.free_mebibytes * 100 >= needed * WORTH_A_CARD)
+            .max_by_key(|card| card.free_mebibytes);
+        Ok(Self {
+            state,
+            handle,
+            ready,
+            threads: crate::speech::threads(state).await?,
+            card,
+            open: None,
+            lost_in_a_row: 0,
+        })
     }
 
-    handle.at_step(JobStep::DownloadingTranslationModel).await;
-    handle.now_working_on(Some(MODEL)).await;
-    handle.set_total((translation_models::total_bytes() / MEBIBYTE) as i64 + 1).await;
+    async fn answer_now(&mut self, conversation: &[Message]) -> std::result::Result<String, melyxar_translate::Error> {
+        let engine = match &mut self.open {
+            Some(engine) => engine,
+            None => {
+                let options = Options { model: &self.ready.path, threads: self.threads, card: self.card.as_ref() };
+                tracing::info!(
+                    model = self.ready.model.id,
+                    on = self.card.as_ref().map_or("the processor", |card| card.name.as_str()),
+                    "translation: the model is being opened"
+                );
+                self.open.insert(Engine::open(&self.ready.tool, options).await?)
+            }
+        };
+        engine.answer(conversation).await
+    }
+}
 
-    // The download reports into a number the job reads once a second: its
-    // callback is not async, and a write to the database for every chunk would
-    // be a write for every few kilobytes.
-    let seen = Arc::new(AtomicU64::new(0));
-    let reporting = seen.clone();
-    let stopped = handle.clone();
-    let mut downloading = std::pin::pin!(translation_models::download(
-        &folder,
-        move |done| reporting.store(done, Ordering::Relaxed),
-        move || stopped.is_cancelled(),
-    ));
-    let mut reported = 0u64;
-    let mut tick = tokio::time::interval(EVERY);
-    let outcome = loop {
-        tokio::select! {
-            outcome = &mut downloading => break outcome,
-            _ = tick.tick() => {
-                let now = seen.load(Ordering::Relaxed) / MEBIBYTE;
-                if now > reported {
-                    handle.advance((now - reported) as i64).await;
-                    reported = now;
+impl Answers for Translator<'_> {
+    type Error = Halted;
+
+    async fn answer(&mut self, conversation: &[Message]) -> std::result::Result<String, Halted> {
+        loop {
+            if self.handle.is_cancelled() {
+                return Err(Halted::Stopped);
+            }
+            if giving_way::is_a_film_being_converted(self.state).await {
+                self.open = None;
+                giving_way::until_the_film_is_over(self.state, self.handle, JobStep::TranslatingSubtitles).await;
+                continue;
+            }
+            let mut stopped = self.handle.cancelled_when();
+            let answered = tokio::select! {
+                answered = self.answer_now(conversation) => answered,
+                _ = stopped.wait_for(|stopped| *stopped) => return Err(Halted::Stopped),
+            };
+            match answered {
+                Ok(answer) => {
+                    self.lost_in_a_row = 0;
+                    return Ok(answer);
+                }
+                // It is the question it will not have, not the program that is
+                // broken: this one gets no answer.
+                Err(melyxar_translate::Error::Refused(why)) => {
+                    tracing::debug!(why, "translation: a question was refused");
+                    return Ok(String::new());
+                }
+                Err(error) => {
+                    let was_open = self.open.take().is_some();
+                    if let Some(card) = self.card.take() {
+                        tracing::warn!(
+                            card = card.name, %error,
+                            "translation: the graphics card failed, so it goes on on the processor"
+                        );
+                        continue;
+                    }
+                    // One that will not even open works for nobody. One that
+                    // falls over a sentence is started again for the next, or
+                    // that sentence would stop every pass at the same place;
+                    // unless it falls over all of them.
+                    self.lost_in_a_row += 1;
+                    if !was_open || self.lost_in_a_row > LOST_AT_MOST {
+                        return Err(error.into());
+                    }
+                    tracing::warn!(%error, "translation: the program fell over a sentence and is started again");
+                    return Ok(String::new());
                 }
             }
         }
-    };
-    match outcome {
-        Ok(()) => {
-            tracing::info!("the model that translates was downloaded");
-            Ok(())
-        }
-        // A stop somebody asked for is not a fault, and the job says so on its
-        // own when it ends.
-        Err(DownloadError::Stopped) => Ok(()),
-        Err(error) => {
-            tracing::warn!(%error, "the model that translates could not be downloaded");
-            Err(AppError::Domain(melyxar_core::Error::new(
-                melyxar_core::error::ErrorCode::Internal,
-                error.to_string(),
-            )))
-        }
     }
 }
 
-/// Translates the subtitles of a library that listening wrote in English and
-/// nobody has translated, as a job of its own. Translating is one of the
-/// upkeep's readings, so it is started the way the others are; this is what
-/// they call.
+/// Translates the subtitles of a library that listening wrote and that wait
+/// for it, as a job of its own. Translating is one of the upkeep's readings,
+/// so it is started the way the others are; this is what they call.
 pub(crate) async fn translate_the_subtitles_of(
     state: &AppState,
     library: &Library,
     handle: &JobHandle,
 ) -> Result<usize> {
-    let Some(model) = ready(state) else {
-        tracing::debug!(library = library.name, "no model that translates here, so nothing is translated");
+    let Some(ready) = ready(state).await? else {
+        tracing::debug!(library = library.name, "no model or no language to translate with here, so nothing is translated");
         return Ok(0);
     };
     let database = state.database();
-    let waiting = database.count_awaiting_translation(library.id).await?;
+    let wanted = ready.wanted();
+    let waiting = database.count_awaiting_translation(library.id, &wanted).await?;
     if waiting == 0 {
         return Ok(0);
     }
 
     handle.at_step(JobStep::TranslatingSubtitles).await;
-    // Counted as itself in per cent when it is the only one, which is a few
-    // minutes of listening to a model with nothing to show.
+    // Counted as itself in per cent when it is the only one, which is a long
+    // time on one video with nothing to show.
     handle.size_up(0, waiting).await;
-    let threads = crate::speech::effort(state)
-        .await?
-        .threads(std::thread::available_parallelism().map_or(2, usize::from));
 
+    let mut translator = Translator::new(state, handle, &ready).await?;
     let mut translated = 0;
     let mut still_waiting = waiting;
-    loop {
-        if handle.is_cancelled() {
-            break;
-        }
-        let batch = database.subtitles_awaiting_translation(library.id, IN_ONE_BATCH).await?;
+    'pass: loop {
+        let batch = database.subtitles_awaiting_translation(library.id, &wanted, IN_ONE_BATCH).await?;
         if batch.is_empty() {
             break;
         }
         for (source_id, file) in batch {
             if handle.is_cancelled() {
-                break;
+                break 'pass;
             }
             if let Ok(source) = crate::playable_file(database, source_id).await {
                 let name = source.path.file_name().map(|name| name.to_string_lossy().into_owned());
                 handle.now_working_on(name.as_deref()).await;
             }
-            match translate_one(state, &model, source_id, &file, threads, handle).await {
+            match translate_one(&mut translator, source_id, &file).await {
                 Ok(lines) => {
                     translated += 1;
                     tracing::debug!(library = library.name, lines, "a subtitle was translated");
                 }
+                Err(Halted::Stopped) => break 'pass,
+                // A program that does not work will not work for the next one
+                // either: the rest waits for the next pass.
+                Err(error @ Halted::Broken(_)) => {
+                    tracing::warn!(library = library.name, %error, "nothing can be translated here, so this pass stops");
+                    break 'pass;
+                }
                 // Left waiting, said once, and the pass says it is stuck if
-                // nothing moves: a translation that could not happen is not
-                // an answer about the file.
-                Err(error) => tracing::warn!(
-                    library = library.name,
-                    %error,
-                    "a subtitle could not be translated"
-                ),
+                // nothing moves: a translation that could not happen is not an
+                // answer about the file.
+                Err(Halted::Failed(error)) => {
+                    tracing::warn!(library = library.name, %error, "a subtitle could not be translated");
+                }
             }
             handle.advance(1).await;
         }
-        let left = database.count_awaiting_translation(library.id).await?;
+        let left = database.count_awaiting_translation(library.id, &wanted).await?;
         if left >= still_waiting {
             tracing::warn!(
                 library = library.name,
@@ -222,117 +325,101 @@ pub(crate) async fn translate_the_subtitles_of(
     Ok(translated)
 }
 
-/// Translates the English subtitle kept in `file` and keeps the result as one
-/// more subtitle of the video. Answers how many lines there are.
+/// Translates the subtitle kept in `file` and keeps the result as one more
+/// subtitle of the video, in place of the translation it had. Answers how many
+/// lines there are, nought when there was nothing to translate.
 async fn translate_one(
-    state: &AppState,
-    model: &std::path::Path,
+    translator: &mut Translator<'_>,
     source_id: MediaSourceId,
     file: &str,
-    threads: usize,
-    handle: &JobHandle,
-) -> Result<usize> {
-    let database = state.database();
+) -> std::result::Result<usize, Halted> {
+    let (state, handle, ready) = (translator.state, translator.handle, translator.ready);
     let folder = state.config().directories.downloaded_subtitles();
-    let cues = parse(&tokio::fs::read_to_string(folder.join(file)).await?);
-    if cues.is_empty() {
-        database.store_translation(source_id).await?;
-        return Ok(0);
-    }
+    let heard = tokio::fs::read(folder.join(file)).await?;
+    let cues = parse(&String::from_utf8_lossy(&heard));
 
-    // The model is opened for the video and let go of with it: it takes less
-    // than a second to load, and nothing holds its memory between two videos.
-    let model = model.to_path_buf();
-    let telling = handle.clone();
-    let translated = tokio::task::spawn_blocking(move || -> std::result::Result<_, melyxar_translate::Error> {
-        let engine = Engine::open(&model, threads)?;
-        translate_cues(&cues, |lines| engine.translate(lines), |share| telling.element_at(share))
-    })
-    .await
-    .map_err(|error| AppError::Domain(melyxar_core::Error::new(melyxar_core::error::ErrorCode::Internal, error.to_string())))?
-    .map_err(|error| AppError::Domain(melyxar_core::Error::new(melyxar_core::error::ErrorCode::Internal, error.to_string())))?;
-    if translated.is_empty() {
-        database.store_translation(source_id).await?;
-        return Ok(0);
-    }
+    let started = std::time::Instant::now();
+    let done = translate(&cues, ready.into, translator, |share| handle.element_at(share)).await?;
+    tracing::debug!(
+        file,
+        sentences = done.sentences,
+        unchanged = done.unchanged,
+        given_up = done.given_up,
+        took_seconds = started.elapsed().as_secs(),
+        "translation: a subtitle went through the model"
+    );
 
-    let track_id = TrackId::new();
-    let written = format!("{track_id}.srt");
-    tokio::fs::write(folder.join(&written), render(&translated).as_bytes()).await?;
-    let track = generated_track(track_id, source_id, Some(normalise_language("fr")), &written);
-    let kept = async {
-        database.add_downloaded_subtitle(source_id, &track).await?;
-        if let Err(error) = database.store_translation(source_id).await {
-            // Nothing says this translation is done, so it must not stay
-            // beside the one that will be made next time.
-            let _ = database.remove_downloaded_subtitle(source_id, track_id).await;
-            return Err(error);
+    let into = normalise_language(ready.into.code);
+    // Nothing said, or said in that very language already: a second track with
+    // the same words in it is one too many. And one left mostly in the language
+    // it was heard in is no translation.
+    let mostly_given_up = 2 * done.given_up > done.sentences;
+    if mostly_given_up {
+        tracing::warn!(file, "most of a subtitle could not be translated, so no translation of it is kept");
+    }
+    let track = (done.sentences > 0 && !done.was_already_there() && !mostly_given_up).then(|| {
+        let id = TrackId::new();
+        generated_track(id, source_id, Generated::Translated, Some(into.clone()), &file_of(id))
+    });
+    if let Some(track) = &track {
+        tokio::fs::write(folder.join(file_of(track.id)), render(&done.cues).as_bytes()).await?;
+    }
+    match state.database().store_translation(source_id, &into, ready.model.id, track.as_ref()).await {
+        Ok(taken) => {
+            for (old, file) in taken {
+                crate::online_subtitles::delete_the_files(state, old, &file).await;
+            }
         }
-        Ok(())
+        Err(error) => {
+            // The file is nobody's if its track was not written.
+            if let Some(track) = &track {
+                let _ = tokio::fs::remove_file(folder.join(file_of(track.id))).await;
+            }
+            return Err(error.into());
+        }
     }
-    .await;
-    if let Err(error) = kept {
-        // The file is nobody's if its track was not written.
-        let _ = tokio::fs::remove_file(folder.join(&written)).await;
-        return Err(error.into());
-    }
-    Ok(translated.len())
+    Ok(if track.is_some() { done.cues.len() } else { 0 })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::choose;
+    use crate::models::tests::put_on_the_disk;
     use crate::speech::tests::a_server;
 
-    /// The model on the disk: sparse files of exactly the right sizes.
-    fn put_on_the_disk(state: &AppState) {
-        let folder = state.config().directories.translation_model();
-        std::fs::create_dir_all(&folder).expect("folder");
-        for file in translation_models::FILES {
-            let made = std::fs::File::create(folder.join(file.name)).expect("created");
-            made.set_len(file.bytes).expect("a sparse file");
-        }
+    #[tokio::test]
+    async fn a_language_is_chosen_among_those_offered_and_can_be_none() {
+        let (_directory, state) = a_server().await;
+        assert_eq!(status(&state).await.expect("read").language, None);
+        assert!(matches!(set_language(&state, Some("xx")).await, Err(Trouble::Refused(Refused::UnknownLanguage))));
+        set_language(&state, Some("fr")).await.expect("chosen");
+        assert_eq!(status(&state).await.expect("read").language, Some("fr"));
+        set_language(&state, None).await.expect("none");
+        assert_eq!(status(&state).await.expect("read").language, None);
     }
 
     #[tokio::test]
-    async fn the_model_is_absent_until_every_file_of_it_is_there() {
-        let (_directory, state) = a_server().await;
-        let shown = status(&state).await.expect("status");
-        assert!(!shown.downloaded && !shown.downloading);
-        assert_eq!(shown.bytes, translation_models::total_bytes());
-        assert!(ready(&state).is_none());
+    async fn nothing_waits_for_a_translation_that_lacks_anything_it_needs() {
+        let (directory, state) = a_server().await;
+        assert!(ready(&state).await.expect("read").is_none());
+        put_on_the_disk(&Shelf::of(&state, Purpose::Translating), "hy_mt3_1_8b");
+        choose(&state, Purpose::Translating, Some("hy_mt3_1_8b")).await.expect("chosen");
+        set_language(&state, Some("de")).await.expect("chosen");
+        assert!(ready(&state).await.expect("read").is_none(), "the program is not on this machine");
 
-        put_on_the_disk(&state);
-        assert!(status(&state).await.expect("status").downloaded);
-        assert!(ready(&state).is_some());
-    }
-
-    #[tokio::test]
-    async fn forgetting_the_model_takes_it_off_the_disk_and_is_no_trouble_when_it_is_not_there() {
-        let (_directory, state) = a_server().await;
-        forget(&state).await.expect("nothing to forget is not a fault");
-        put_on_the_disk(&state);
-        forget(&state).await.expect("forgotten");
-        assert!(ready(&state).is_none());
-        assert!(!status(&state).await.expect("status").downloaded);
-    }
-
-    #[tokio::test]
-    async fn nothing_waits_for_a_translation_that_has_no_model() {
-        let (_directory, state) = a_server().await;
-        let library = melyxar_core::library::Library {
-            id: melyxar_core::id::LibraryId::new(),
-            name: "Home".to_string(),
-            kind: melyxar_core::library::LibraryKind::HomeMedia,
-            metadata_language: "en".to_string(),
-            options: melyxar_core::library::LibraryOptions::default(),
-            roots: Vec::new(),
+        let program = directory.path().join("llama-server");
+        std::fs::write(&program, "").expect("written");
+        let config = melyxar_config::Config {
+            media_tools: melyxar_config::MediaToolsConfig { llama_path: Some(program), ..Default::default() },
+            directories: state.config().directories.clone(),
+            ..melyxar_config::Config::default()
         };
+        let state = AppState::new(config, state.database().clone(), None, None);
+        let ready = ready(&state).await.expect("read").expect("everything is there");
         assert_eq!(
-            crate::upkeep::what_is_waiting_for(&state, crate::upkeep::UpkeepTask::Translation, library.id)
-                .await
-                .expect("counted"),
-            0
+            ready.wanted(),
+            WantedTranslation { language: "ger".into(), good_enough: vec!["hy_mt3_1_8b", "hy_mt3_7b"] }
         );
     }
 }

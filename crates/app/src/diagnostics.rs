@@ -1614,7 +1614,7 @@ mod tests {
                         codec: "hdmv_pgs_subtitle".into(),
                         layout: SubtitleLayout::Bitmap,
                         is_hearing_impaired: false,
-                        is_generated: false,
+                        generated: None,
                         is_external: false,
                         external_relative_path: None,
                         downloaded_file: None,

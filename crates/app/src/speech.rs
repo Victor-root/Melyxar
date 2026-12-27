@@ -11,30 +11,21 @@
 //! it with nothing new to learn and says it was not written by a person.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
 
 use melyxar_core::id::{MediaSourceId, TrackId};
-use melyxar_core::job::{JobKind, JobPriority, JobStep};
+use melyxar_core::job::JobStep;
 use melyxar_core::library::Library;
-use melyxar_core::media::{normalise_language, SubtitleDetails, SubtitleLayout, Track, TrackKind};
-use melyxar_ffmpeg::speech::{listen, Listener, SpeechTool};
+use melyxar_core::media::{Generated, SubtitleDetails, SubtitleLayout, Track, TrackKind, normalise_language};
+use melyxar_ffmpeg::speech::{Listener, SpeechTool, listen};
 use melyxar_ffmpeg::{AskedToStop, FfmpegError};
 use melyxar_jobs::JobHandle;
-use melyxar_metadata::speech_models::{self, DownloadError, Model};
 
+use crate::models::{ModelStatus, Purpose, Refused, Shelf, Trouble};
 use crate::{AppError, AppState, Result};
 
 /// How many videos are asked for at a time. They are listened to one after the
 /// other: the largest model holds a few gigabytes in memory while it listens.
 const IN_ONE_BATCH: i64 = 50;
-
-/// A mebibyte, the unit the download is counted in so its numbers stay small.
-const MEBIBYTE: u64 = 1024 * 1024;
-
-/// How often the progress of a download is passed on.
-const EVERY: Duration = Duration::from_secs(1);
 
 /// What the page of the models shows.
 #[derive(Debug, Clone)]
@@ -85,59 +76,6 @@ impl Effort {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct ModelStatus {
-    pub id: &'static str,
-    pub bytes: u64,
-    /// Whether the whole file is on the disk.
-    pub downloaded: bool,
-    /// Whether a download of it is under way.
-    pub downloading: bool,
-}
-
-/// What an administrator can be told to put right.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refused {
-    /// A model the server does not offer.
-    UnknownModel,
-    /// A model chosen before it was downloaded.
-    NotDownloaded,
-    /// An effort the server does not know.
-    UnknownEffort,
-}
-
-impl Refused {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::UnknownModel => "unknown_model",
-            Self::NotDownloaded => "not_downloaded",
-            Self::UnknownEffort => "unknown_effort",
-        }
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum Trouble {
-    #[error("refused")]
-    Refused(Refused),
-    #[error(transparent)]
-    Failed(#[from] AppError),
-}
-
-impl From<melyxar_database::DatabaseError> for Trouble {
-    fn from(error: melyxar_database::DatabaseError) -> Self {
-        Self::Failed(error.into())
-    }
-}
-
-fn path_of(state: &AppState, model: &Model) -> PathBuf {
-    state.config().directories.speech_models().join(model.file)
-}
-
-fn offered(id: &str) -> std::result::Result<&'static Model, Trouble> {
-    speech_models::model(id).ok_or(Trouble::Refused(Refused::UnknownModel))
-}
-
 /// The tool that listens, if it is on this machine.
 pub fn tool(state: &AppState) -> Option<SpeechTool> {
     SpeechTool::discover(state.config().media_tools.whisper_path.as_deref())
@@ -145,30 +83,12 @@ pub fn tool(state: &AppState) -> Option<SpeechTool> {
 
 /// What the page shows: the tool, the model in use and each model's state.
 pub async fn status(state: &AppState) -> Result<Status> {
-    let chosen = state.database().speech_model().await?;
-    let mut models = Vec::with_capacity(speech_models::MODELS.len());
-    for model in &speech_models::MODELS {
-        let downloading = state
-            .database()
-            .has_unfinished_job(JobKind::DownloadSpeechModel, Some(model.id))
-            .await?;
-        models.push(ModelStatus {
-            id: model.id,
-            bytes: model.bytes,
-            downloaded: speech_models::is_whole(model, &path_of(state, model)),
-            downloading,
-        });
-    }
-    let chosen = chosen
-        .as_deref()
-        .and_then(speech_models::model)
-        .filter(|model| models.iter().any(|status| status.id == model.id && status.downloaded))
-        .map(|model| model.id);
+    let shelf = Shelf::of(state, Purpose::Listening);
     Ok(Status {
         tool_found: tool(state).is_some(),
-        chosen,
+        chosen: shelf.in_use().await?.map(|model| model.id),
         effort: effort(state).await?,
-        models,
+        models: shelf.status().await?,
     })
 }
 
@@ -185,111 +105,10 @@ pub async fn set_effort(state: &AppState, word: &str) -> std::result::Result<(),
     Ok(())
 }
 
-/// Chooses the model that listens, or none. One that is not on the disk
-/// cannot be chosen: a library would then ask to be listened to and nothing
-/// would ever be.
-pub async fn choose(state: &AppState, id: Option<&str>) -> std::result::Result<(), Trouble> {
-    match id {
-        None => state.database().set_speech_model(None).await?,
-        Some(id) => {
-            let model = offered(id)?;
-            if !speech_models::is_whole(model, &path_of(state, model)) {
-                return Err(Trouble::Refused(Refused::NotDownloaded));
-            }
-            state.database().set_speech_model(Some(model.id)).await?;
-        }
-    }
-    Ok(())
-}
-
-/// Takes a model off the disk. If it was the one in use, none is.
-pub async fn forget(state: &AppState, id: &str) -> std::result::Result<(), Trouble> {
-    let model = offered(id)?;
-    if state.database().speech_model().await?.as_deref() == Some(model.id) {
-        state.database().set_speech_model(None).await?;
-    }
-    match tokio::fs::remove_file(path_of(state, model)).await {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(Trouble::Failed(AppError::Directory(error))),
-    }
-}
-
-/// Starts downloading a model, as a job the page can follow and stop.
-pub async fn download(state: &AppState, id: &str) -> std::result::Result<melyxar_jobs::StartedJob, Trouble> {
-    let model = offered(id)?;
-    let owned = state.clone();
-    let started = state
-        .jobs()
-        .clone()
-        .start(
-            JobKind::DownloadSpeechModel,
-            JobPriority::REQUESTED,
-            Some(model.id.to_string()),
-            move |handle| async move {
-                download_it(&owned, model, &handle)
-                    .await
-                    .map_err(|error| error.to_string())
-            },
-        )
-        .await
-        .map_err(AppError::from)?;
-    Ok(started)
-}
-
-async fn download_it(state: &AppState, model: &'static Model, handle: &JobHandle) -> Result<()> {
-    let to = path_of(state, model);
-    if speech_models::is_whole(model, &to) {
-        return Ok(());
-    }
-    tokio::fs::create_dir_all(state.config().directories.speech_models()).await?;
-
-    handle.at_step(JobStep::DownloadingSpeechModel).await;
-    handle.now_working_on(Some(model.file)).await;
-    handle.set_total((model.bytes / MEBIBYTE) as i64 + 1).await;
-
-    // The download reports into a number the job reads once a second: its
-    // callback is not async, and a write to the database for every chunk would
-    // be a write for every few kilobytes.
-    let seen = Arc::new(AtomicU64::new(0));
-    let reporting = seen.clone();
-    let stopped = handle.clone();
-    let mut downloading = std::pin::pin!(speech_models::download(
-        model,
-        &to,
-        move |done| reporting.store(done, Ordering::Relaxed),
-        move || stopped.is_cancelled(),
-    ));
-    let mut reported = 0u64;
-    let mut tick = tokio::time::interval(EVERY);
-    let outcome = loop {
-        tokio::select! {
-            outcome = &mut downloading => break outcome,
-            _ = tick.tick() => {
-                let now = seen.load(Ordering::Relaxed) / MEBIBYTE;
-                if now > reported {
-                    handle.advance((now - reported) as i64).await;
-                    reported = now;
-                }
-            }
-        }
-    };
-    match outcome {
-        Ok(()) => {
-            tracing::info!(model = model.id, "a model that listens was downloaded");
-            Ok(())
-        }
-        // A stop somebody asked for is not a fault, and the job says so on its
-        // own when it ends.
-        Err(DownloadError::Stopped) => Ok(()),
-        Err(error) => {
-            tracing::warn!(model = model.id, %error, "a model that listens could not be downloaded");
-            Err(AppError::Domain(melyxar_core::Error::new(
-                melyxar_core::error::ErrorCode::Internal,
-                error.to_string(),
-            )))
-        }
-    }
+/// How many threads of this processor heavy work takes, by the effort chosen.
+pub(crate) async fn threads(state: &AppState) -> Result<usize> {
+    let available = std::thread::available_parallelism().map_or(2, usize::from);
+    Ok(effort(state).await?.threads(available))
 }
 
 /// What listening needs, all of it there: the tool, and the model chosen,
@@ -300,20 +119,11 @@ pub struct Ready {
 }
 
 pub async fn ready(state: &AppState) -> Result<Option<Ready>> {
-    let Some(tool) = tool(state) else {
+    let shelf = Shelf::of(state, Purpose::Listening);
+    let (Some(tool), Some(model)) = (tool(state), shelf.in_use().await?) else {
         return Ok(None);
     };
-    let Some(model) = state
-        .database()
-        .speech_model()
-        .await?
-        .as_deref()
-        .and_then(speech_models::model)
-    else {
-        return Ok(None);
-    };
-    let path = path_of(state, model);
-    Ok(speech_models::is_whole(model, &path).then_some(Ready { tool, model: path }))
+    Ok(Some(Ready { tool, model: shelf.path_of(model) }))
 }
 
 /// Starts listening to the videos of a library that nobody has listened to,
@@ -343,9 +153,7 @@ pub(crate) async fn listen_to_the_videos_of(
     handle.at_step(JobStep::ListeningToSpeech).await;
     let already_done = database.count_with_speech(library.id).await?;
     handle.size_up(already_done, waiting).await;
-    let threads = effort(state)
-        .await?
-        .threads(std::thread::available_parallelism().map_or(2, usize::from));
+    let threads = threads(state).await?;
 
     let mut listened = 0;
     let mut still_waiting = waiting;
@@ -401,11 +209,17 @@ pub(crate) async fn listen_to_the_videos_of(
     Ok(listened)
 }
 
+/// The file a subtitle the server wrote is kept in.
+pub(crate) fn file_of(id: TrackId) -> String {
+    format!("{id}.srt")
+}
+
 /// The track of a subtitle that nobody wrote, kept in a file of the server's
 /// own, so the player offers it like one downloaded and says where it came from.
 pub(crate) fn generated_track(
     id: TrackId,
     source_id: MediaSourceId,
+    how: Generated,
     language: Option<String>,
     file: &str,
 ) -> Track {
@@ -421,7 +235,7 @@ pub(crate) fn generated_track(
             codec: "subrip".to_string(),
             layout: SubtitleLayout::Text,
             is_hearing_impaired: false,
-            is_generated: true,
+            generated: Some(how),
             is_external: true,
             external_relative_path: None,
             downloaded_file: Some(file.to_string()),
@@ -461,12 +275,13 @@ async fn listen_to_one(
     }
 
     let track_id = TrackId::new();
-    let file = format!("{track_id}.srt");
+    let file = file_of(track_id);
     let folder = directories.downloaded_subtitles();
     tokio::fs::create_dir_all(&folder).await?;
     tokio::fs::write(folder.join(&file), heard.subrip.as_bytes()).await?;
 
-    let track = generated_track(track_id, source_id, heard.language.as_deref().map(normalise_language), &file);
+    let language = heard.language.as_deref().map(normalise_language);
+    let track = generated_track(track_id, source_id, Generated::Heard, language, &file);
     let kept = async {
         database.add_downloaded_subtitle(source_id, &track).await?;
         database.store_speech(source_id, heard.lines).await
@@ -500,60 +315,6 @@ pub(crate) mod tests {
         (directory, AppState::new(config, database, None, None))
     }
 
-    /// A model that is on the disk: a sparse file of exactly the right size.
-    fn put_on_the_disk(state: &AppState, id: &str) {
-        let model = speech_models::model(id).expect("a model that is offered");
-        let file = std::fs::File::create(path_of(state, model)).expect("created");
-        file.set_len(model.bytes).expect("a sparse file");
-    }
-
-    #[tokio::test]
-    async fn a_model_is_chosen_only_once_it_is_on_the_disk() {
-        let (_directory, state) = a_server().await;
-        assert!(matches!(
-            choose(&state, Some("everything")).await,
-            Err(Trouble::Refused(Refused::UnknownModel))
-        ));
-        assert!(matches!(
-            choose(&state, Some("small")).await,
-            Err(Trouble::Refused(Refused::NotDownloaded))
-        ));
-        assert_eq!(status(&state).await.expect("read").chosen, None);
-
-        put_on_the_disk(&state, "small");
-        choose(&state, Some("small")).await.expect("chosen");
-        let shown = status(&state).await.expect("read");
-        assert_eq!(shown.chosen, Some("small"));
-        assert!(shown.models.iter().any(|model| model.id == "small" && model.downloaded));
-        assert!(shown.models.iter().any(|model| model.id == "medium" && !model.downloaded));
-
-        choose(&state, None).await.expect("none");
-        assert_eq!(status(&state).await.expect("read").chosen, None);
-    }
-
-    #[tokio::test]
-    async fn a_file_that_is_cut_is_not_a_model_and_one_forgotten_is_no_longer_chosen() {
-        let (_directory, state) = a_server().await;
-        let model = speech_models::model("small").expect("offered");
-        std::fs::write(path_of(&state, model), b"cut short").expect("written");
-        assert!(matches!(
-            choose(&state, Some("small")).await,
-            Err(Trouble::Refused(Refused::NotDownloaded))
-        ));
-
-        put_on_the_disk(&state, "small");
-        choose(&state, Some("small")).await.expect("chosen");
-        forget(&state, "small").await.expect("forgotten");
-        assert!(!path_of(&state, model).exists());
-        let shown = status(&state).await.expect("read");
-        assert_eq!(shown.chosen, None, "what is gone is not in use");
-        forget(&state, "small").await.expect("forgetting what is not there is no fault");
-        assert!(matches!(
-            forget(&state, "everything").await,
-            Err(Trouble::Refused(Refused::UnknownModel))
-        ));
-    }
-
     #[tokio::test]
     async fn the_tool_is_found_where_the_configuration_says() {
         let (directory, state) = a_server().await;
@@ -562,9 +323,7 @@ pub(crate) mod tests {
         let tool = directory.path().join("whisper-cli");
         std::fs::write(&tool, "#!/bin/sh\n").expect("written");
         let config = melyxar_config::Config {
-            media_tools: melyxar_config::MediaToolsConfig {
-                whisper_path: Some(tool),
-            },
+            media_tools: melyxar_config::MediaToolsConfig { whisper_path: Some(tool), ..Default::default() },
             directories: state.config().directories.clone(),
             ..melyxar_config::Config::default()
         };

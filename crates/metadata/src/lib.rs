@@ -15,6 +15,7 @@ pub mod deezer;
 pub mod defaults;
 pub mod imdb;
 pub mod lrclib;
+pub mod model_files;
 pub mod musicbrainz;
 pub mod omdb;
 pub mod opensubtitles;

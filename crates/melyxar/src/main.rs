@@ -528,6 +528,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
 
     // A subtitle titled forced in a file analysed before that title was read.
     melyxar_app::startup::mark_subtitles_titled_forced(&state).await;
+    melyxar_app::models::forget_what_is_no_longer_offered(&state).await;
 
     // How the server is reached, applied before the first connection.
     melyxar_app::access::apply(&state)

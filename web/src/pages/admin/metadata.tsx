@@ -18,8 +18,8 @@ import { useLibraryEditing } from "../../screens/declaring";
 import { useLibraryWork } from "../../screens/settings";
 import { useSettings } from "../../settings";
 import { OnlineSubtitlesPanel } from "./online-subtitles";
-import { SpeechPanel } from "./speech";
 import { RatingsPanel } from "./ratings";
+import { SpeechPanels } from "./speech";
 
 export function AdminMetadata() {
   const { t, language } = useSettings();
@@ -104,7 +104,7 @@ export function AdminMetadata() {
 
         <OnlineSubtitlesPanel />
 
-        <SpeechPanel />
+        <SpeechPanels />
 
         <Panel
           icon={IdentifyIcon}

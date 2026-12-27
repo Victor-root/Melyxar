@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use melyxar_core::id::{ChapterId, LibraryId, LibraryRootId, MediaSourceId, TrackId};
 use melyxar_core::media::{
-    title_says_forced, AudioDetails, Chapter, ColorInfo, HdrFormat, Loudness, Margins,
+    title_says_forced, AudioDetails, Chapter, ColorInfo, Generated, HdrFormat, Loudness, Margins,
     SubtitleDetails, SubtitleLayout, Track, TrackKind, VideoDetails,
 };
 use melyxar_core::time::{now, Millis};
@@ -351,7 +351,7 @@ pub(crate) async fn write_analysis(
     Ok(())
 }
 
-async fn insert_track(
+pub(crate) async fn insert_track(
     transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     source_id: MediaSourceId,
     track: &Track,
@@ -477,9 +477,11 @@ async fn insert_track(
     )
     .bind(video.and_then(|details| details.margins).map(|it| it.left))
     .bind(video.and_then(|details| details.margins).map(|it| it.right))
-    .bind(bool_to_int(
-        subtitle.is_some_and(|details| details.is_generated),
-    ))
+    .bind(match subtitle.and_then(|details| details.generated) {
+        None => 0,
+        Some(Generated::Heard) => 1,
+        Some(Generated::Translated) => 2,
+    })
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -563,7 +565,11 @@ fn track_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<Track> {
                 .try_get::<Option<i64>, _>("is_hearing_impaired")?
                 .map(int_to_bool)
                 .unwrap_or_default(),
-            is_generated: int_to_bool(row.try_get("is_generated")?),
+            generated: match row.try_get::<i64, _>("is_generated")? {
+                1 => Some(Generated::Heard),
+                2 => Some(Generated::Translated),
+                _ => None,
+            },
             is_external: int_to_bool(row.try_get("is_external")?),
             external_relative_path: row
                 .try_get::<Option<String>, _>("external_relative_path")?
@@ -648,7 +654,7 @@ mod tests {
                 codec: "hdmv_pgs_subtitle".to_string(),
                 layout: SubtitleLayout::Bitmap,
                 is_hearing_impaired: true,
-                is_generated: false,
+                generated: None,
                 is_external: false,
                 external_relative_path: None,
                 downloaded_file: None,
@@ -884,7 +890,7 @@ mod tests {
                 codec: "subrip".to_string(),
                 layout: SubtitleLayout::Text,
                 is_hearing_impaired: false,
-                is_generated: false,
+                generated: None,
                 is_external: true,
                 external_relative_path: Some(PathBuf::from("Quiet.Harbour.2019.fr.forced.srt")),
                 downloaded_file: None,

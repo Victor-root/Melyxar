@@ -1,17 +1,19 @@
 /*
- * The models that listen to personal videos: which one is in use, which are
- * on the disk, and the buttons that fetch and forget them.
+ * Subtitles nobody typed: the models that listen to personal videos and write
+ * down what is said, and those that put it into another language. Which are in
+ * use, which are on the disk, and the buttons that fetch and forget them.
  */
 
 import { useEffect } from "react";
 import { api } from "../../api";
-import type { SpeechEffort, SpeechModel, SpeechStatus, TranslationModel } from "../../api";
+import type { SpeechEffort, SpeechModel, SpeechStatus } from "../../api";
 import { refusalAbout, useAsked, useTold } from "../../asking";
 import { Panel, Picker, Setting } from "../../components/panel";
-import { DeleteIcon, SubtitlesIcon } from "../../icons";
-import { asSize } from "../../player/describe";
-import { useSettings } from "../../settings";
+import { DeleteIcon, LanguagesIcon, SubtitlesIcon } from "../../icons";
+import { languageName, METADATA_LANGUAGES } from "../../languages";
 import { lookWhileSeen } from "../../polling";
+import { amountOfData } from "../../readable";
+import { useSettings } from "../../settings";
 
 /** Every effort listening may take, as it is kept. */
 const EFFORTS: SpeechEffort[] = ["quiet", "balanced", "maximum"];
@@ -19,13 +21,15 @@ const EFFORTS: SpeechEffort[] = ["quiet", "balanced", "maximum"];
 /** How often a download is looked at again while one is under way. */
 const WHILE_DOWNLOADING_MS = 3_000;
 
-export function SpeechPanel() {
+type Tell = (act: () => Promise<unknown>) => Promise<void>;
+
+export function SpeechPanels() {
   const { t } = useSettings();
   const asked = useAsked((signal) => api.speech(signal), []);
   const shown = asked.answer;
-  const downloading =
-    (shown?.models.some((model) => model.downloading) ?? false) ||
-    (shown?.translation.downloading ?? false);
+  const downloading = [...(shown?.models ?? []), ...(shown?.translation.models ?? [])].some(
+    (model) => model.downloading,
+  );
 
   useEffect(() => {
     if (!downloading) return;
@@ -38,75 +42,143 @@ export function SpeechPanel() {
   });
 
   return (
+    <>
+      <Panel
+        icon={SubtitlesIcon}
+        title={t("admin.speech")}
+        lead={t("admin.speech_lead")}
+      >
+        {shown && !shown.tool_found && (
+          <p className="panel-notice panel-notice-trouble">
+            {t("admin.speech_no_tool")}
+          </p>
+        )}
+        {shown && shown.tool_found && (
+          <>
+            {shown.models.map((model) => (
+              <ModelLine
+                key={model.id}
+                model={model}
+                name="admin.speech_model"
+                inUse={shown.chosen === model.id}
+                busy={told.busy}
+                tell={told.tell}
+                use={api.chooseSpeechModel}
+                download={api.downloadSpeechModel}
+                forget={api.forgetSpeechModel}
+              />
+            ))}
+            <Setting
+              label={t("admin.speech_effort")}
+              why={t("admin.speech_effort_why")}
+            >
+              <Picker
+                label={t("admin.speech_effort")}
+                value={shown.effort}
+                options={EFFORTS.map(
+                  (effort) => [effort, t(`admin.speech_effort.${effort}`)] as const,
+                )}
+                disabled={told.busy}
+                onPick={(effort) => told.tell(() => api.setSpeechEffort(effort))}
+              />
+            </Setting>
+            {shown.chosen === null && (
+              <p className="panel-notice">{t("admin.speech_none_chosen_note")}</p>
+            )}
+          </>
+        )}
+        {told.failure && (
+          <p className="panel-notice panel-notice-trouble">
+            {t(refusalAbout(told.failure, "speech"))}
+          </p>
+        )}
+      </Panel>
+      {shown && <TranslationPanel shown={shown} busy={told.busy} tell={told.tell} />}
+    </>
+  );
+}
+
+/** What puts the subtitles written by listening into another language. A
+    language and a model are what switch it on, so what is missing of the two
+    is said. */
+function TranslationPanel({ shown, busy, tell }: { shown: SpeechStatus; busy: boolean; tell: Tell }) {
+  const { t, language } = useSettings();
+  const translation = shown.translation;
+  const languages = METADATA_LANGUAGES.map((code) => [code, languageName(code, language)] as const).sort(
+    ([, one], [, other]) => one.localeCompare(other, language),
+  );
+  return (
     <Panel
-      icon={SubtitlesIcon}
-      title={t("admin.speech")}
-      lead={t("admin.speech_lead")}
+      icon={LanguagesIcon}
+      title={t("admin.translation")}
+      lead={t("admin.translation_lead")}
     >
-      {shown && !shown.tool_found && (
-        <p className="panel-notice panel-notice-trouble">
-          {t("admin.speech_no_tool")}
-        </p>
-      )}
-      {shown && shown.tool_found && (
+      {translation.tool_found ? (
         <>
-          {shown.models.map((model) => (
+          <Setting
+            label={t("admin.translation_language")}
+            why={t("admin.translation_language_why")}
+          >
+            <Picker
+              label={t("admin.translation_language")}
+              value={translation.language ?? ""}
+              options={[["", t("admin.translation_none")] as const, ...languages]}
+              disabled={busy}
+              onPick={(code) => tell(() => api.setTranslationLanguage(code || null))}
+            />
+          </Setting>
+          {translation.models.map((model) => (
             <ModelLine
               key={model.id}
               model={model}
-              status={shown}
-              busy={told.busy}
-              tell={told.tell}
+              name="admin.translation_model"
+              inUse={translation.chosen === model.id}
+              busy={busy}
+              tell={tell}
+              use={api.chooseTranslationModel}
+              download={api.downloadTranslationModel}
+              forget={api.forgetTranslationModel}
             />
           ))}
-          <Setting
-            label={t("admin.speech_effort")}
-            why={t("admin.speech_effort_why")}
-          >
-            <Picker
-              label={t("admin.speech_effort")}
-              value={shown.effort}
-              options={EFFORTS.map(
-                (effort) => [effort, t(`admin.speech_effort.${effort}`)] as const,
-              )}
-              disabled={told.busy}
-              onPick={(effort) => told.tell(() => api.setSpeechEffort(effort))}
-            />
-          </Setting>
-          {shown.chosen === null && (
-            <p className="panel-notice">{t("admin.speech_none_chosen_note")}</p>
+          {translation.language !== null && translation.chosen === null && (
+            <p className="panel-notice">{t("admin.translation_no_model")}</p>
+          )}
+          {translation.language === null && translation.chosen !== null && (
+            <p className="panel-notice">{t("admin.translation_no_language")}</p>
           )}
         </>
-      )}
-      {shown && (
-        <TranslationLine
-          model={shown.translation}
-          busy={told.busy}
-          tell={told.tell}
-        />
-      )}
-      {told.failure && (
+      ) : (
         <p className="panel-notice panel-notice-trouble">
-          {t(refusalAbout(told.failure, "speech"))}
+          {t("admin.translation_no_tool")}
         </p>
       )}
     </Panel>
   );
 }
 
+/** One model on its line: what it is worth, what it is at, and what can be
+    done with it. */
 function ModelLine({
   model,
-  status,
+  name,
+  inUse,
   busy,
   tell,
+  use,
+  download,
+  forget,
 }: {
   model: SpeechModel;
-  status: SpeechStatus;
+  /** What the words naming the models of this kind begin with. */
+  name: string;
+  inUse: boolean;
   busy: boolean;
-  tell: (act: () => Promise<unknown>) => Promise<void>;
+  tell: Tell;
+  use: (id: string | null) => Promise<unknown>;
+  download: (id: string) => Promise<unknown>;
+  forget: (id: string) => Promise<unknown>;
 }) {
-  const { t } = useSettings();
-  const inUse = status.chosen === model.id;
+  const { t, language } = useSettings();
   const state = inUse
     ? "admin.speech_in_use"
     : model.downloading
@@ -116,8 +188,8 @@ function ModelLine({
         : "admin.speech_absent";
   return (
     <Setting
-      label={`${t(`admin.speech_model.${model.id}`)} (${asSize(model.bytes)})`}
-      why={t(`admin.speech_model.${model.id}_why`)}
+      label={`${t(`${name}.${model.id}`)} (${amountOfData(model.bytes, language)})`}
+      why={t(`${name}.${model.id}_why`)}
     >
       <span className="opensubtitles-actions">
         <span
@@ -131,7 +203,7 @@ function ModelLine({
             type="button"
             className="button button-small button-accent"
             disabled={busy}
-            onClick={() => tell(() => api.chooseSpeechModel(model.id))}
+            onClick={() => tell(() => use(model.id))}
           >
             {t("admin.speech_use")}
           </button>
@@ -141,7 +213,7 @@ function ModelLine({
             type="button"
             className="button button-small button-quiet"
             disabled={busy}
-            onClick={() => tell(() => api.chooseSpeechModel(null))}
+            onClick={() => tell(() => use(null))}
           >
             {t("admin.speech_stop")}
           </button>
@@ -151,7 +223,7 @@ function ModelLine({
             type="button"
             className="button button-small button-accent"
             disabled={busy}
-            onClick={() => tell(() => api.downloadSpeechModel(model.id))}
+            onClick={() => tell(() => download(model.id))}
           >
             {t("admin.speech_download")}
           </button>
@@ -161,62 +233,7 @@ function ModelLine({
             type="button"
             className="button button-small button-quiet"
             disabled={busy}
-            onClick={() => tell(() => api.forgetSpeechModel(model.id))}
-          >
-            <DeleteIcon size={15} />
-            {t("admin.speech_forget")}
-          </button>
-        )}
-      </span>
-    </Setting>
-  );
-}
-
-/** The model that translates what listening wrote, which is the choice to
-    have it translated: the task does nothing while the model is not there. */
-function TranslationLine({
-  model,
-  busy,
-  tell,
-}: {
-  model: TranslationModel;
-  busy: boolean;
-  tell: (act: () => Promise<unknown>) => Promise<void>;
-}) {
-  const { t } = useSettings();
-  const state = model.downloaded
-    ? "admin.speech_ready"
-    : model.downloading
-      ? "admin.speech_downloading"
-      : "admin.speech_absent";
-  return (
-    <Setting
-      label={`${t("admin.translation")} (${asSize(model.bytes)})`}
-      why={t("admin.translation_why")}
-    >
-      <span className="opensubtitles-actions">
-        <span
-          className={`state-pill ${model.downloaded ? "state-ok" : "state-attention"}`}
-        >
-          <span className="state-dot" aria-hidden="true" />
-          {t(state)}
-        </span>
-        {!model.downloaded && !model.downloading && (
-          <button
-            type="button"
-            className="button button-small button-accent"
-            disabled={busy}
-            onClick={() => tell(() => api.downloadTranslationModel())}
-          >
-            {t("admin.speech_download")}
-          </button>
-        )}
-        {model.downloaded && (
-          <button
-            type="button"
-            className="button button-small button-quiet"
-            disabled={busy}
-            onClick={() => tell(() => api.forgetTranslationModel())}
+            onClick={() => tell(() => forget(model.id))}
           >
             <DeleteIcon size={15} />
             {t("admin.speech_forget")}

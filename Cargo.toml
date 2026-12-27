@@ -56,9 +56,6 @@ melyxar-app = { path = "crates/app" }
 melyxar-server = { path = "crates/server" }
 
 anyhow = "1"
-# CTranslate2, the engine the translation models run on, built with the plain
-# processor backend: no graphics card is needed or used.
-ct2rs = { version = "0.10.1", default-features = false, features = ["sentencepiece", "ruy"] }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -82,6 +79,9 @@ axum = "0.8"
 # ever to send a request. The same versions axum already builds.
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
+# The bodies of the questions asked of the program that translates, over its
+# socket. Already there under axum.
+http-body-util = "0.1"
 # Encrypted connections served by the server itself, on the same provider of
 # cryptography the metadata client already builds.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }

@@ -27,7 +27,7 @@ use melyxar_sound::{HeardWord, LyricLine, Verdict, align};
 
 use crate::music::lyrics::found_lyrics;
 use crate::reach::may_read_the_work;
-use crate::speech::{Ready, effort, ready};
+use crate::speech::{Ready, ready, threads};
 use crate::{AppError, AppState, Result};
 
 /// The longest song that is listened to: a song, not an audiobook, which
@@ -165,7 +165,7 @@ async fn line_up(
     handle.now_working_on(name.as_deref()).await;
     let directories = &state.config().directories;
     tokio::fs::create_dir_all(directories.speech_scratch()).await?;
-    let threads = effort(state).await?.threads(std::thread::available_parallelism().map_or(2, usize::from));
+    let threads = threads(state).await?;
     tracing::debug!(%song, file = %file.path.display(), lines = lines.len(), "lyrics: the song is listened to for the words in it");
 
     let heard = match listen_for_words(

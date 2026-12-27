@@ -19,6 +19,7 @@ melyxar-container = { workspace = true }
 melyxar-media-probe = { workspace = true }
 melyxar-metadata = { workspace = true }
 melyxar-import = { workspace = true }
+melyxar-subtitling = { workspace = true }
 melyxar-translate = { workspace = true }
 melyxar-playback = { workspace = true }
 melyxar-sound = { workspace = true }
@@ -48,4 +49,4 @@ melyxar-ffmpeg = { workspace = true, features = ["testing"] }
 flate2 = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["net", "test-util"] }

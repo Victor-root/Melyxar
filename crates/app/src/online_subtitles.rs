@@ -252,7 +252,7 @@ pub async fn download(
             codec: "subrip".to_string(),
             layout: SubtitleLayout::Text,
             is_hearing_impaired: offer.hearing_impaired,
-            is_generated: false,
+            generated: None,
             is_external: true,
             external_relative_path: None,
             downloaded_file: Some(file),
@@ -300,7 +300,7 @@ pub async fn remove(state: &AppState, who: &User, source_id: MediaSourceId, trac
     may_manage(who)?;
     let database = state.database();
     let was_heard = database.tracks_of_source(source_id).await?.iter().any(|track| {
-        track.id == track_id && matches!(&track.kind, TrackKind::Subtitle(details) if details.is_generated)
+        track.id == track_id && matches!(&track.kind, TrackKind::Subtitle(details) if details.generated.is_some())
     });
     let file = database
         .remove_downloaded_subtitle(source_id, track_id)
@@ -316,7 +316,7 @@ pub async fn remove(state: &AppState, who: &User, source_id: MediaSourceId, trac
 }
 
 /// The file of a subtitle and the converted copy kept for the browser.
-async fn delete_the_files(state: &AppState, track_id: TrackId, file: &str) {
+pub(crate) async fn delete_the_files(state: &AppState, track_id: TrackId, file: &str) {
     let _ = tokio::fs::remove_file(state.config().directories.downloaded_subtitles().join(file)).await;
     let _ = tokio::fs::remove_file(crate::subtitles::cached_at(state, track_id)).await;
 }

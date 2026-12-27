@@ -50,7 +50,7 @@ pub enum UpkeepTask {
     /// Listening to the sound of a personal video that has no subtitle, to
     /// write one from what is said.
     Speech,
-    /// Translating into French the subtitles that listening wrote in English.
+    /// Translating the subtitles that listening wrote.
     Translation,
 }
 
@@ -252,8 +252,8 @@ pub async fn what_is_waiting_for(
             None => 0,
         },
         // Nothing waits for a model that is not there, as for the listening.
-        UpkeepTask::Translation => match crate::translation::ready(state) {
-            Some(_) => database.count_awaiting_translation(library).await?,
+        UpkeepTask::Translation => match crate::translation::ready(state).await? {
+            Some(ready) => database.count_awaiting_translation(library, &ready.wanted()).await?,
             None => 0,
         },
     })

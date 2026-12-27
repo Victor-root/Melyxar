@@ -658,7 +658,8 @@ export interface SubtitleOffer {
 }
 
 /** Whether a key for OpenSubtitles was given, and an account with it. */
-/** A model that listens to personal videos, among the few the server offers. */
+/** A model that listens to personal videos or that translates what was heard,
+    among the few the server offers. */
 export interface SpeechModel {
   id: string;
   bytes: number;
@@ -670,16 +671,19 @@ export interface SpeechModel {
     model in use, and every model offered. */
 export type SpeechEffort = "quiet" | "balanced" | "maximum";
 
-/** The model that translates what listening wrote into French. */
-export interface TranslationModel {
-  bytes: number;
-  downloaded: boolean;
-  downloading: boolean;
+/** What translates the subtitles written by listening. */
+export interface TranslationStatus {
+  /** Whether the program that translates is on the machine. */
+  tool_found: boolean;
+  /** Two letters, or nothing for no translation. */
+  language: string | null;
+  chosen: string | null;
+  models: SpeechModel[];
 }
 
 export interface SpeechStatus {
   tool_found: boolean;
-  translation: TranslationModel;
+  translation: TranslationStatus;
   chosen: string | null;
   /** How much of the processor listening takes. */
   effort: SpeechEffort;
@@ -898,6 +902,10 @@ export interface AudioTrack {
   is_forced: boolean;
 }
 
+/** How the server wrote a subtitle nobody typed: from what it heard, or from
+ *  the one it heard, in another language. */
+export type Generated = "heard" | "translated";
+
 export interface SubtitleTrack {
   title: string | null;
   codec: string;
@@ -905,6 +913,7 @@ export interface SubtitleTrack {
   is_default: boolean;
   is_forced: boolean;
   is_hearing_impaired: boolean;
+  generated: Generated | null;
   is_external: boolean;
   burns_in: boolean;
 }
@@ -1870,6 +1879,9 @@ export interface PlaybackTrack {
   channels: number | null;
   /** Subtitles only: showing it means rebuilding the picture. */
   burns_in: boolean | null;
+  /** Subtitles only: how the server wrote it, for one nobody typed. It can be
+   *  wrong, and its name says what it is. */
+  generated: Generated | null;
   /** Where to fetch the words. Absent for a soundtrack, and for a subtitle
    *  made of pictures: there is no text in one to hand over. */
   url: string | null;
@@ -2577,9 +2589,14 @@ export const api = {
   speech: (signal?: AbortSignal) => get<SpeechStatus>("/api/v1/system/speech", signal),
   chooseSpeechModel: (model: string | null) =>
     put<SpeechStatus>("/api/v1/system/speech", { model }),
-  downloadTranslationModel: () =>
-    post<{ job_id: string }>("/api/v1/system/speech/translation/download"),
-  forgetTranslationModel: () => remove<SpeechStatus>("/api/v1/system/speech/translation"),
+  chooseTranslationModel: (model: string | null) =>
+    put<SpeechStatus>("/api/v1/system/speech/translation", { model }),
+  setTranslationLanguage: (language: string | null) =>
+    put<SpeechStatus>("/api/v1/system/speech/translation/language", { language }),
+  downloadTranslationModel: (id: string) =>
+    post<{ job_id: string }>(`/api/v1/system/speech/translation/models/${id}/download`),
+  forgetTranslationModel: (id: string) =>
+    remove<SpeechStatus>(`/api/v1/system/speech/translation/models/${id}`),
   setSpeechEffort: (effort: SpeechEffort) =>
     put<SpeechStatus>("/api/v1/system/speech/effort", { effort }),
   downloadSpeechModel: (id: string) =>

@@ -195,12 +195,30 @@ pub fn normalise_language(value: &str) -> String {
         "pt" => "por".to_string(),
         "ru" => "rus".to_string(),
         "zh" => "chi".to_string(),
+        "ar" => "ara".to_string(),
+        "cs" => "cze".to_string(),
+        "da" => "dan".to_string(),
+        "el" => "gre".to_string(),
+        "fi" => "fin".to_string(),
+        "he" => "heb".to_string(),
+        "hi" => "hin".to_string(),
+        "hu" => "hun".to_string(),
+        "ko" => "kor".to_string(),
+        "no" => "nor".to_string(),
+        "pl" => "pol".to_string(),
+        "sv" => "swe".to_string(),
+        "th" => "tha".to_string(),
+        "tr" => "tur".to_string(),
+        "uk" => "ukr".to_string(),
+        "vi" => "vie".to_string(),
         // Both three letter codes exist for several languages; keeping one of
         // each is what stops a picker from showing the same language twice.
         "fra" => "fre".to_string(),
         "deu" => "ger".to_string(),
         "nld" => "dut".to_string(),
         "zho" => "chi".to_string(),
+        "ces" => "cze".to_string(),
+        "ell" => "gre".to_string(),
         other => other.to_string(),
     }
 }
@@ -506,15 +524,33 @@ pub enum SubtitleLayout {
     Bitmap,
 }
 
+/// How a subtitle nobody typed came to be written by the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Generated {
+    /// From what it heard in the video, in the language that is spoken.
+    Heard,
+    /// From the one it heard, in another language.
+    Translated,
+}
+
+impl Generated {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Heard => "heard",
+            Self::Translated => "translated",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubtitleDetails {
     pub codec: String,
     pub layout: SubtitleLayout,
     /// Meant for viewers who are hard of hearing.
     pub is_hearing_impaired: bool,
-    /// Written by the server from what it heard, not by anybody who knew what
-    /// was said. It can be wrong, and is shown as what it is.
-    pub is_generated: bool,
+    /// How the server wrote it, for one nobody typed. It can be wrong, and is
+    /// shown as what it is.
+    pub generated: Option<Generated>,
     /// Stored in a separate file rather than inside the media: next to it,
     /// or downloaded and kept by the server.
     pub is_external: bool,
@@ -727,7 +763,7 @@ mod tests {
             codec: "subrip".into(),
             layout: SubtitleLayout::Text,
             is_hearing_impaired: false,
-            is_generated: false,
+            generated: None,
             is_external: false,
             external_relative_path: None,
             downloaded_file: None,
@@ -771,7 +807,7 @@ mod tests {
             codec: "subrip".into(),
             layout: SubtitleLayout::Text,
             is_hearing_impaired: false,
-            is_generated: false,
+            generated: None,
             is_external: false,
             external_relative_path: None,
             downloaded_file: None,
@@ -860,6 +896,10 @@ mod tests {
         }
         assert_eq!(normalise_language("en"), "eng");
         assert_eq!(normalise_language("zho"), "chi");
+        for (one, other, kept) in [("cs", "ces", "cze"), ("el", "ell", "gre"), ("ko", "kor", "kor"), ("pl", "pol", "pol")] {
+            assert_eq!(normalise_language(one), kept);
+            assert_eq!(normalise_language(other), kept);
+        }
         assert_eq!(
             normalise_language("und"),
             "und",

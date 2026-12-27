@@ -9,6 +9,14 @@ use crate::convert::{
 };
 use crate::{Database, Result};
 
+/// What the administrator chose for the translation of heard subtitles.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TranslationSettings {
+    pub model: Option<String>,
+    /// Two letters, or nothing for no translation at all.
+    pub language: Option<String>,
+}
+
 /// What stands behind the sign in screen: one of the drawn backgrounds, or a
 /// picture the administrator sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -763,6 +771,35 @@ impl Database {
         Ok(())
     }
 
+    /// The model that translates and the language it translates into, by the
+    /// words the layer above knows them by. Nothing until each is chosen.
+    pub async fn translation(&self) -> Result<TranslationSettings> {
+        let row = sqlx::query("SELECT translation_model, translation_language FROM server_settings WHERE id = 1")
+            .fetch_one(self.reader())
+            .await?;
+        Ok(TranslationSettings { model: row.try_get("translation_model")?, language: row.try_get("translation_language")? })
+    }
+
+    /// Chooses the model that translates, or none.
+    pub async fn set_translation_model(&self, model: Option<&str>) -> Result<()> {
+        sqlx::query("UPDATE server_settings SET translation_model = ?, updated_at = ? WHERE id = 1")
+            .bind(model)
+            .bind(timestamp_to_text(now()))
+            .execute(self.writer())
+            .await?;
+        Ok(())
+    }
+
+    /// Chooses the language subtitles are translated into, or none.
+    pub async fn set_translation_language(&self, language: Option<&str>) -> Result<()> {
+        sqlx::query("UPDATE server_settings SET translation_language = ?, updated_at = ? WHERE id = 1")
+            .bind(language)
+            .bind(timestamp_to_text(now()))
+            .execute(self.writer())
+            .await?;
+        Ok(())
+    }
+
     /// How much of the processor listening takes, by the word the layer
     /// above knows it by.
     pub async fn speech_effort(&self) -> Result<String> {
@@ -1448,6 +1485,23 @@ mod tests {
         assert_eq!(database.speech_model().await.expect("read").as_deref(), Some("small"));
         database.set_speech_model(None).await.expect("saved");
         assert_eq!(database.speech_model().await.expect("read"), None);
+    }
+
+    #[tokio::test]
+    async fn nothing_is_translated_until_a_model_and_a_language_are_chosen_each_on_its_own() {
+        let database = Database::open_in_memory().await.expect("database opens");
+        assert_eq!(database.translation().await.expect("read"), TranslationSettings::default());
+        database.set_translation_model(Some("heavy")).await.expect("saved");
+        database.set_translation_language(Some("fr")).await.expect("saved");
+        assert_eq!(
+            database.translation().await.expect("read"),
+            TranslationSettings { model: Some("heavy".into()), language: Some("fr".into()) }
+        );
+        database.set_translation_language(None).await.expect("saved");
+        assert_eq!(
+            database.translation().await.expect("read"),
+            TranslationSettings { model: Some("heavy".into()), language: None }
+        );
     }
 
     #[tokio::test]

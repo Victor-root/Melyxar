@@ -1,47 +1,396 @@
-//! The model that translates, run in this process.
+//! The program the model runs in: llama.cpp's server, started for the time of
+//! a translation and spoken to over a socket nobody else can reach.
+//!
+//! It is a program apart, like the media tools, so what happens to it, a model
+//! too big for the memory, a card that lets go, is an error here and not the
+//! end of the server.
 
-use std::path::Path;
+use std::collections::VecDeque;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use ct2rs::{Config, TranslationOptions, Translator};
+use http_body_util::{BodyExt, Full};
+use hyper::body::Bytes;
+use hyper::header::{CONTENT_TYPE, HOST};
+use hyper::{Method, Request, StatusCode};
+use hyper_util::rt::TokioIo;
+use serde::Deserialize;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::net::UnixStream;
+use tokio::process::{Child, Command};
+
+use crate::Message;
+
+/// Where the installation script puts the program, which is where it is looked
+/// for when the configuration does not say otherwise.
+pub const INSTALLED_AT: &str = "/opt/melyxar/llama/llama-server";
+
+/// How long a model may take to be read from the disk. Several gigabytes from
+/// a slow disk are minutes; past this it is not slow, it is stuck.
+const OPENING_AT_MOST: Duration = Duration::from_secs(600);
+/// How long one sentence may take, on the slowest machine there is.
+const ANSWER_AT_MOST: Duration = Duration::from_secs(300);
+/// How often it is asked whether it is ready.
+const EVERY: Duration = Duration::from_millis(200);
+/// How much of a conversation the model is given room for, in its own units: a
+/// sentence is a few tens of them, and the conversation holds sixteen.
+const ROOM: &str = "4096";
+/// The memory of a card left to everything else, in mebibytes.
+const LEFT_ON_THE_CARD: &str = "256";
+/// The last things the program said, kept for when it stops.
+const LAST_WORDS: usize = 8;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("the translation model could not be opened: {0}")]
-    Opening(String),
-    #[error("a translation failed: {0}")]
-    Translating(String),
-    #[error("the model answered {answered} lines to {asked}")]
-    Mismatch { asked: usize, answered: usize },
+    #[error("the program that translates could not be started: {0}")]
+    Starting(String),
+    #[error("the program that translates stopped: {0}")]
+    Stopped(String),
+    #[error("the program that translates did not answer in time")]
+    Silent,
+    #[error("the program that translates refused: {0}")]
+    Refused(String),
 }
 
-/// A translation model, loaded. Loading takes a moment and the memory of the
-/// model, so it is opened once for a whole video rather than for each line.
+/// The program that translates, found on this machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tool {
+    path: PathBuf,
+}
+
+/// A graphics card a model can run on, as the program sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    /// The name the program knows it by.
+    pub id: String,
+    /// The name its maker gave it.
+    pub name: String,
+    pub free_mebibytes: u64,
+}
+
+impl Tool {
+    /// Finds the program where the configuration says, else where the
+    /// installation script puts it. Nothing when it is not there: the server
+    /// runs the same without it, minus the translations.
+    pub fn discover(configured: Option<&Path>) -> Option<Self> {
+        let path = configured.unwrap_or(Path::new(INSTALLED_AT)).to_path_buf();
+        path.is_file().then_some(Self { path })
+    }
+
+    /// The cards it can run a model on, none when there is none or when it
+    /// cannot say.
+    pub async fn cards(&self) -> Vec<Card> {
+        let asked = Command::new(&self.path)
+            .arg("--list-devices")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .output();
+        match tokio::time::timeout(Duration::from_secs(30), asked).await {
+            Ok(Ok(output)) => cards_in(&String::from_utf8_lossy(&output.stdout)),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// The cards in what the program lists, one to a line:
+/// `  Vulkan0: AMD Radeon RX 6600 (8176 MiB, 7900 MiB free)`.
+fn cards_in(listed: &str) -> Vec<Card> {
+    listed
+        .lines()
+        .filter_map(|line| {
+            let (id, rest) = line.trim().split_once(": ")?;
+            let (name, memory) = rest.rsplit_once(" (")?;
+            let free = memory.strip_suffix(" MiB free)")?.rsplit(", ").next()?;
+            Some(Card { id: id.to_string(), name: name.to_string(), free_mebibytes: free.parse().ok()? })
+        })
+        .collect()
+}
+
+/// What a model is opened with.
+#[derive(Debug, Clone, Copy)]
+pub struct Options<'a> {
+    pub model: &'a Path,
+    /// How many threads of the processor it may take.
+    pub threads: usize,
+    /// The card it runs on, or nothing for the processor alone.
+    pub card: Option<&'a Card>,
+}
+
+/// A model, open. Closing it, which is letting go of it, gives back all the
+/// memory it took.
 pub struct Engine {
-    translator: Translator<ct2rs::tokenizers::auto::Tokenizer>,
+    child: Child,
+    folder: Folder,
+    said: Arc<Mutex<VecDeque<String>>>,
+}
+
+/// A folder of its own for the socket, which only this account may enter,
+/// removed with the engine.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> std::io::Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        // The temporary folder and not the cache: the path of a socket may only
+        // be about a hundred characters long, and a cache can be anywhere.
+        let name = format!("melyxar-translate-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let path = std::env::temp_dir().join(name);
+        std::fs::DirBuilder::new().mode(0o700).create(&path)?;
+        Ok(Self(path))
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.0.join("translate.sock")
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[derive(Deserialize)]
+struct Completion {
+    choices: Vec<Choice>,
+}
+
+#[derive(Deserialize)]
+struct Choice {
+    message: Said,
+    finish_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Said {
+    content: Option<String>,
 }
 
 impl Engine {
-    /// Opens the model in `folder`, working on `threads` processor threads.
-    pub fn open(folder: &Path, threads: usize) -> Result<Self, Error> {
-        let config = Config { num_threads_per_replica: threads.max(1), ..Config::default() };
-        let translator =
-            Translator::new(folder, &config).map_err(|error| Error::Opening(error.to_string()))?;
-        Ok(Self { translator })
+    /// Starts the program on a model and waits until it is ready to answer.
+    pub async fn open(tool: &Tool, options: Options<'_>) -> Result<Self, Error> {
+        let starting = |error: std::io::Error| Error::Starting(error.to_string());
+        let folder = Folder::new().map_err(starting)?;
+        let arguments = arguments(options, &folder.socket());
+        tracing::debug!(tool = %tool.path.display(), ?arguments, "translation: the program is being started");
+        let mut child = started(&tool.path, &arguments).map_err(starting)?;
+
+        // What it says is read as it comes: left unread it would fill the pipe,
+        // and the program would stop on its next word.
+        let said = Arc::new(Mutex::new(VecDeque::with_capacity(LAST_WORDS)));
+        if let Some(stderr) = child.stderr.take() {
+            let said = said.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stderr).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
+                    if said.len() == LAST_WORDS {
+                        said.pop_front();
+                    }
+                    said.push_back(line);
+                }
+            });
+        }
+
+        let mut engine = Self { child, folder, said };
+        let since = Instant::now();
+        loop {
+            if let Some(why) = engine.stopped() {
+                return Err(Error::Starting(why));
+            }
+            if matches!(engine.request(Method::GET, "/health", Bytes::new()).await, Ok((StatusCode::OK, _))) {
+                tracing::debug!(took_ms = since.elapsed().as_millis() as u64, "translation: the model is open");
+                return Ok(engine);
+            }
+            if since.elapsed() > OPENING_AT_MOST {
+                return Err(Error::Silent);
+            }
+            tokio::time::sleep(EVERY).await;
+        }
     }
 
-    /// The translation of each line, in the same order.
-    pub fn translate(&self, lines: &[String]) -> Result<Vec<String>, Error> {
-        if lines.is_empty() {
-            return Ok(Vec::new());
+    /// What the model answers at the end of this conversation. An answer cut
+    /// short, by a model that would have gone on for ever, is no answer.
+    pub async fn answer(&mut self, conversation: &[Message]) -> Result<String, Error> {
+        let last = conversation.last().map_or(0, |message| message.text.chars().count());
+        let body = serde_json::json!({
+            "messages": conversation,
+            // Always the likeliest word: the same subtitle gives the same
+            // translation, and the model invents nothing.
+            "temperature": 0,
+            "max_tokens": 64 + last,
+            "cache_prompt": true,
+        });
+        let asked = self.request(Method::POST, "/v1/chat/completions", Bytes::from(body.to_string()));
+        let answered = tokio::time::timeout(ANSWER_AT_MOST, asked).await.map_err(|_| Error::Silent)?;
+        let (status, body) = match answered {
+            Ok(answered) => answered,
+            // The connection breaks a moment before the program is seen to be
+            // gone, and why it went is what is worth saying.
+            Err(error) => {
+                tokio::time::sleep(EVERY).await;
+                return Err(Error::Stopped(self.stopped().unwrap_or(error)));
+            }
+        };
+        if status != StatusCode::OK {
+            return Err(Error::Refused(format!("{status}: {}", String::from_utf8_lossy(&body[..body.len().min(300)]))));
         }
-        let options = TranslationOptions { beam_size: 4, ..TranslationOptions::default() };
-        let answered = self
-            .translator
-            .translate_batch(lines, &options, None)
-            .map_err(|error| Error::Translating(error.to_string()))?;
-        if answered.len() != lines.len() {
-            return Err(Error::Mismatch { asked: lines.len(), answered: answered.len() });
+        let completion: Completion =
+            serde_json::from_slice(&body).map_err(|error| Error::Refused(format!("an answer that cannot be read: {error}")))?;
+        Ok(completion
+            .choices
+            .into_iter()
+            .next()
+            .filter(|choice| choice.finish_reason.as_deref() != Some("length"))
+            .and_then(|choice| choice.message.content)
+            .unwrap_or_default())
+    }
+
+    /// Why the program is no longer running, or nothing while it is.
+    fn stopped(&mut self) -> Option<String> {
+        let status = self.child.try_wait().ok()??;
+        let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = said.iter().map(|line| line.trim()).collect::<Vec<_>>().join(" / ");
+        Some(if last.is_empty() { status.to_string() } else { format!("{status}: {last}") })
+    }
+
+    /// One question over the socket, on a connection of its own: there is one
+    /// a sentence, and none to look after between two.
+    async fn request(&self, method: Method, path: &str, body: Bytes) -> Result<(StatusCode, Bytes), String> {
+        let stream = UnixStream::connect(self.folder.socket()).await.map_err(|error| error.to_string())?;
+        let said = |error: hyper::Error| error.to_string();
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(said)?;
+        tokio::spawn(connection);
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(HOST, "localhost")
+            .header(CONTENT_TYPE, "application/json")
+            .body(Full::new(body))
+            .map_err(|error| error.to_string())?;
+        let response = sender.send_request(request).await.map_err(said)?;
+        let status = response.status();
+        let body = response.into_body().collect().await.map_err(said)?.to_bytes();
+        Ok((status, body))
+    }
+}
+
+/// What the program is told: the model, a socket only this account can reach,
+/// one conversation at a time, and nothing it offers beside answering.
+fn arguments(options: Options<'_>, socket: &Path) -> Vec<String> {
+    let threads = options.threads.max(1).to_string();
+    let mut arguments: Vec<String> = [
+        "--model", &options.model.to_string_lossy(),
+        "--host", &socket.to_string_lossy(),
+        "--ctx-size", ROOM,
+        "--parallel", "1",
+        "--threads", &threads,
+        "--threads-batch", &threads,
+        // Left to itself it keeps old conversations in memory, gigabytes of
+        // them, for people who would come back to them.
+        "--cache-ram", "0",
+        "--offline",
+        "--no-ui",
+        "--no-slots",
+        "--log-verbosity", "2",
+    ]
+    .map(str::to_string)
+    .to_vec();
+    match options.card {
+        Some(card) => arguments.extend(["--device", &card.id, "--fit-target", LEFT_ON_THE_CARD].map(str::to_string)),
+        None => arguments.extend(["--device", "none"].map(str::to_string)),
+    }
+    arguments
+}
+
+/// The program, started at the lowest priority there is, so that translating
+/// gives way to everything else the machine is asked to do.
+fn started(tool: &Path, arguments: &[String]) -> std::io::Result<Child> {
+    let start = |mut command: Command| {
+        command
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+    };
+    let mut quietly = Command::new("nice");
+    quietly.args(["-n", "19"]).arg(tool);
+    match start(quietly) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => start(Command::new(tool)),
+        started => started,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn the_cards_are_read_from_what_the_program_lists() {
+        let listed = "Available devices:\n  Vulkan0: AMD Radeon RX 6600 XT (RADV NAVI23) (8176 MiB, 2575 MiB free)\n  Vulkan1: Intel(R) Arc(tm) A380 Graphics (DG2) (6088 MiB, 5479 MiB free)\n";
+        assert_eq!(
+            cards_in(listed),
+            [
+                Card { id: "Vulkan0".into(), name: "AMD Radeon RX 6600 XT (RADV NAVI23)".into(), free_mebibytes: 2_575 },
+                Card { id: "Vulkan1".into(), name: "Intel(R) Arc(tm) A380 Graphics (DG2)".into(), free_mebibytes: 5_479 },
+            ]
+        );
+        assert!(cards_in("Available devices:\n").is_empty());
+        assert!(cards_in("error: something (else)\n").is_empty());
+    }
+
+    #[test]
+    fn it_is_reached_by_a_socket_alone_and_runs_where_it_is_told() {
+        let card = Card { id: "Vulkan1".into(), name: "A card".into(), free_mebibytes: 5_000 };
+        let options = Options { model: Path::new("/data/model.gguf"), threads: 0, card: None };
+        let alone = arguments(options, Path::new("/tmp/x/translate.sock")).join(" ");
+        assert!(alone.contains("--model /data/model.gguf") && alone.contains("--host /tmp/x/translate.sock"));
+        assert!(alone.contains("--threads 1 "), "at least one thread, whatever was asked: {alone}");
+        assert!(alone.contains("--cache-ram 0") && alone.contains("--offline"));
+        assert!(alone.ends_with("--device none"));
+        let on_a_card = arguments(Options { card: Some(&card), ..options }, Path::new("/tmp/x/translate.sock")).join(" ");
+        assert!(on_a_card.contains("--device Vulkan1"));
+    }
+
+    #[test]
+    fn a_program_that_is_not_there_is_not_found() {
+        assert_eq!(Tool::discover(Some(Path::new("/nowhere/llama-server"))), None);
+    }
+
+    #[test]
+    fn the_folder_of_the_socket_is_closed_to_everybody_else_and_goes_with_the_engine() {
+        let folder = Folder::new().expect("made");
+        let path = folder.0.clone();
+        assert_eq!(std::fs::metadata(&path).expect("there").permissions().mode() & 0o777, 0o700);
+        assert!(folder.socket().as_os_str().len() < 100, "a longer path is no socket");
+        drop(folder);
+        assert!(!path.exists());
+    }
+
+    /// A program that says something and stops, the way one does when the
+    /// model does not fit.
+    #[tokio::test]
+    async fn a_program_that_stops_says_why() {
+        let folder = tempfile::tempdir().expect("folder");
+        let path = folder.path().join("llama-server");
+        std::fs::write(&path, "#!/bin/sh\necho 'not enough memory' >&2\nexit 3\n").expect("written");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("runnable");
+        let tool = Tool::discover(Some(&path)).expect("found");
+        assert!(tool.cards().await.is_empty(), "a program that cannot say has no card");
+        let options = Options { model: Path::new("/data/model.gguf"), threads: 2, card: None };
+        match Engine::open(&tool, options).await {
+            Err(Error::Starting(why)) => assert!(why.contains("not enough memory"), "{why}"),
+            Err(other) => panic!("{other}"),
+            Ok(_) => panic!("nothing was started"),
         }
-        Ok(answered.into_iter().map(|(text, _)| text).collect())
     }
 }

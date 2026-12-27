@@ -18,7 +18,7 @@ use melyxar_app::detail::{CarryOn, ChildWork, Credit, Named, Version, WorkDetail
 use melyxar_app::folder_watch::WatchState;
 use melyxar_app::picture::StoredImage;
 use melyxar_app::AppState;
-use melyxar_core::media::TrackKind;
+use melyxar_core::media::{Generated, TrackKind};
 use melyxar_core::time::Millis;
 use melyxar_core::library::LibraryKind;
 use melyxar_core::id::LibraryId;
@@ -1129,8 +1129,8 @@ struct SubtitleTrackView {
     is_default: bool,
     is_forced: bool,
     is_hearing_impaired: bool,
-    /// True for a subtitle the server wrote by listening, not a person.
-    is_generated: bool,
+    /// How the server wrote it, heard or translated, for one nobody typed.
+    generated: Option<&'static str>,
     /// True for a file sitting next to the film rather than a stream inside it.
     is_external: bool,
     /// True when showing it means burning it into the picture, which costs a
@@ -1466,7 +1466,7 @@ fn version_view(version: &Version) -> VersionView {
                 is_default: track.is_default,
                 is_forced: track.is_forced,
                 is_hearing_impaired: details.is_hearing_impaired,
-                is_generated: details.is_generated,
+                generated: details.generated.map(Generated::as_str),
                 is_external: details.is_external,
                 burns_in: details.forces_full_transcode(),
             }),
@@ -1576,7 +1576,7 @@ mod tests {
                 codec: "hdmv_pgs_subtitle".to_string(),
                 layout: SubtitleLayout::Bitmap,
                 is_hearing_impaired: false,
-                is_generated: false,
+                generated: None,
                 is_external: false,
                 external_relative_path: None,
                 downloaded_file: None,

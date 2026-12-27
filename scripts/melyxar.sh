@@ -64,19 +64,24 @@ NODE_MAJOR="26"
 # which every shell already looks in before /usr/bin.
 NODE_PREFIX="/opt/node"
 
-# The speech recognition tool (whisper.cpp), built from source.
+# The programs built from source at one commit: the one that listens
+# (whisper.cpp) and the one that translates (llama.cpp).
 #
-# Pinned to a release and to the commit that release must be: a tag can be
-# moved after the fact, a commit cannot, so the build is refused when the tag
+# Each is pinned to a release and to the commit that release must be: a tag can
+# be moved after the fact, a commit cannot, so the build is refused when the tag
 # no longer points where it did. A newer release is a change of these two
-# values and nothing else. The server finds the tool at this fixed place; the
-# speech models are fetched by the server itself.
+# values and nothing else. The server finds each program at its fixed place;
+# the models they run are fetched by the server itself.
 WHISPER_URL="https://github.com/ggml-org/whisper.cpp.git"
 WHISPER_TAG="v1.9.5"
 WHISPER_COMMIT="d1be6fde11ac6e0407606b4e42fe72d34add8037"
 WHISPER_DIR="/opt/melyxar/whisper"
-# The deadline given to the download and, separately, to the build.
-WHISPER_MINUTES="30"
+LLAMA_URL="https://github.com/ggml-org/llama.cpp.git"
+LLAMA_TAG="v1.2.0"
+LLAMA_COMMIT="7b923e60af99239b876f33c192b736623ab573cf"
+LLAMA_DIR="/opt/melyxar/llama"
+# The deadline given to each download and, separately, to each build.
+TOOL_MINUTES="60"
 
 # FFmpeg as Melyxar runs it (ffmpeg-melyxar): the latest stable release with
 # Melyxar's own changes, built from the folder of that name in the source,
@@ -326,10 +331,22 @@ en|speech_present|Speech recognition tool is up to date: %s
 fr|speech_present|L’outil de reconnaissance vocale est à jour : %s
 en|speech_installed|Speech recognition tool installed: %s
 fr|speech_installed|Outil de reconnaissance vocale installé : %s
-en|speech_bad_commit|The speech recognition source %s is not the expected commit (found %s, expected %s). It was not built.
-fr|speech_bad_commit|Les sources de la reconnaissance vocale %s ne correspondent pas au commit attendu (trouvé %s, attendu %s). Elles n’ont pas été compilées.
-en|speech_too_long|Building the speech recognition tool timed out after %s minutes.
-fr|speech_too_long|La compilation de l’outil de reconnaissance vocale a dépassé le délai de %s minutes.
+en|tool_bad_commit|The source of %s %s is not the expected commit (found %s, expected %s). It was not built.
+fr|tool_bad_commit|Les sources de %s %s ne correspondent pas au commit attendu (trouvé %s, attendu %s). Elles n’ont pas été compilées.
+en|tool_too_long|Building %s timed out after %s minutes.
+fr|tool_too_long|La compilation de %s a dépassé le délai de %s minutes.
+en|section_translation|Subtitle translation
+fr|section_translation|Traduction des sous-titres
+en|translation_notice|The translation program is built from source. The first build usually takes five to fifteen minutes.
+fr|translation_notice|Le programme de traduction est compilé depuis les sources. La première compilation prend généralement de cinq à quinze minutes.
+en|step_translation|Building the translation program
+fr|step_translation|Compilation du programme de traduction
+en|translation_present|Translation program is up to date: %s
+fr|translation_present|Le programme de traduction est à jour : %s
+en|translation_installed|Translation program installed: %s
+fr|translation_installed|Programme de traduction installé : %s
+en|translation_failed|The translation program could not be installed. Subtitles will not be translated until it is. Everything else is installed, and the next update tries again.
+fr|translation_failed|Le programme de traduction n’a pas pu être installé. Les sous-titres ne seront pas traduits tant qu’il ne l’est pas. Tout le reste est installé, et la prochaine mise à jour réessaiera.
 en|speech_failed|The speech recognition tool could not be installed. Automatic subtitles will be unavailable until it is. Everything else is installed, and the next update tries again.
 fr|speech_failed|L’outil de reconnaissance vocale n’a pas pu être installé. Les sous-titres automatiques seront indisponibles tant qu’il ne l’est pas. Tout le reste est installé, et la prochaine mise à jour réessaiera.
 en|section_media_tools|Media tools (ffmpeg-melyxar)
@@ -1022,7 +1039,8 @@ install_packages() {
   step "$(tr_msg step_apt_update)" apt-get update -qq
 
   step "$(tr_msg step_apt_install)" apt-get install -y --no-install-recommends \
-    build-essential cmake pkg-config git curl ca-certificates xz-utils sqlite3 mesa-va-drivers mesa-vulkan-drivers vainfo
+    build-essential cmake pkg-config git curl ca-certificates xz-utils sqlite3 mesa-va-drivers mesa-vulkan-drivers vainfo \
+    libvulkan-dev python3
 
   # Node comes from its own source rather than from the distribution, for the
   # reason written above install_node. It gives up only when this machine ends
@@ -1220,79 +1238,119 @@ node_fetch() {
     "$1" -o "$2"
 }
 
-# The speech recognition tool, which is optional.
-#
-# Without it the server works the same, minus automatic subtitles, so a
-# failure here is said and then left behind: it never stops an install or an
-# update. The next update finds the marker missing and tries again.
+# The program that listens and the one that translates, both optional.
 install_speech() {
-  section "$(tr_msg section_speech)"
+  install_tool speech whisper.cpp "$WHISPER_URL" "$WHISPER_TAG" "$WHISPER_COMMIT" "${WHISPER_DIR}/whisper-cli" \
+    -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_EXAMPLES=ON
+}
 
-  if speech_is_current; then
-    success "$(tr_fmt speech_present "$WHISPER_TAG")"
+# With the graphics card, whatever its make: its build then fetches the
+# compiler the card needs, each archive held to the checksum written in the
+# source pinned above. Without the pages and the tools it could serve beside
+# its answers.
+install_translation() {
+  install_tool translation llama.cpp "$LLAMA_URL" "$LLAMA_TAG" "$LLAMA_COMMIT" "${LLAMA_DIR}/llama-server" \
+    -DGGML_VULKAN=ON -DLLAMA_BUILD_IS_DEV=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
+    -DLLAMA_OPENSSL=OFF -DLLAMA_CONNECT=OFF -DLLAMA_BUILD_APP=OFF \
+    -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+}
+
+# install_tool <what it does> <name> <url> <tag> <commit> <program> <options...>
+#
+# Without it the server works the same, minus what it does, so a failure here
+# is said and then left behind: it never stops an install or an update. The
+# next update finds the marker missing and tries again.
+install_tool() {
+  local what="$1" tag="$4" program="$6"
+  section "$(tr_msg "section_${what}")"
+
+  if [[ -x "$program" ]] && tool_is_current "$@"; then
+    success "$(tr_fmt "${what}_present" "$tag")"
     return 0
   fi
 
-  info "$(tr_msg speech_notice)"
-  if step "$(tr_msg step_speech)" speech_from_source; then
-    success "$(tr_fmt speech_installed "$WHISPER_TAG")"
+  info "$(tr_msg "${what}_notice")"
+  if step "$(tr_msg "step_${what}")" tool_from_source "$@"; then
+    success "$(tr_fmt "${what}_installed" "$tag")"
   else
-    warn "$(tr_msg speech_failed)"
+    warn "$(tr_msg "${what}_failed")"
   fi
 }
 
-# Whether the tool in place is the pinned one. The marker is written only
-# once the tool is in place, so a build that stopped halfway is redone.
-speech_is_current() {
-  local record="${INSTALLED_DIR}/whisper"
-  [[ -x "${WHISPER_DIR}/whisper-cli" && -f "$record" ]] || return 1
-  [[ "$(<"$record")" == "$WHISPER_COMMIT" ]]
+# What a program in place was built from: the commit, then the options. The
+# marker is written only once the program is in place, so a build that stopped
+# halfway is redone, and so is one made with other options.
+tool_recipe() {
+  local commit="$5"
+  shift 6
+  printf '%s' "$commit"
+  [[ $# -eq 0 ]] || printf ' %s' "$*"
+  printf '\n'
+}
+
+tool_marker() {
+  printf '%s/%s\n' "$INSTALLED_DIR" "$(basename "$(dirname "$6")")"
+}
+
+tool_is_current() {
+  local marker
+  marker="$(tool_marker "$@")"
+  [[ -f "$marker" && "$(<"$marker")" == "$(tool_recipe "$@")" ]]
+}
+
+# The commit a program in place was built from, for the security check.
+tool_commit() {
+  local built
+  built="$(<"${INSTALLED_DIR}/$1")"
+  printf '%s\n' "${built%% *}"
 }
 
 # Built in a folder of its own, removed whatever happens to the build.
-speech_from_source() {
+tool_from_source() {
   local work rc=0
   work="$(mktemp -d)" || return 1
-  speech_build "${work}/whisper.cpp" || rc=$?
+  tool_build "$work" "$@" || rc=$?
   rm -rf "$work"
   return "$rc"
 }
 
 # Static, so that the one executable is all the server needs. The tag is
 # fetched and then checked against the pinned commit before anything is built.
-speech_build() {
-  local src="$1"
-  local built="${src}/build/bin/whisper-cli"
-  local staged="${WHISPER_DIR}/.whisper-cli.new"
-  local found rc=0
+tool_build() {
+  local work="$1"
+  shift
+  local name="$2" url="$3" tag="$4" commit="$5" program="$6"
+  local options=("${@:7}")
+  local src="${work}/source" target staged found rc=0
+  target="$(basename "$program")"
+  staged="$(dirname "$program")/.${target}.new"
 
-  timeout "${WHISPER_MINUTES}m" \
-    git clone --depth 1 --branch "$WHISPER_TAG" "$WHISPER_URL" "$src" || return 1
+  timeout "${TOOL_MINUTES}m" \
+    git clone --depth 1 --branch "$tag" "$url" "$src" || return 1
 
   found="$(git -C "$src" rev-parse HEAD)" || return 1
-  if [[ "$found" != "$WHISPER_COMMIT" ]]; then
-    error "$(tr_fmt speech_bad_commit "$WHISPER_TAG" "$found" "$WHISPER_COMMIT")"
+  if [[ "$found" != "$commit" ]]; then
+    error "$(tr_fmt tool_bad_commit "$name" "$tag" "$found" "$commit")"
     return 1
   fi
 
-  cmake -S "$src" -B "${src}/build" -DCMAKE_BUILD_TYPE=Release \
-    -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF \
-    -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_EXAMPLES=ON || return 1
+  cmake -S "$src" -B "${src}/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+    "${options[@]}" || return 1
 
-  timeout "${WHISPER_MINUTES}m" \
-    cmake --build "${src}/build" -j"$(nproc)" --target whisper-cli || rc=$?
+  timeout "${TOOL_MINUTES}m" \
+    cmake --build "${src}/build" -j"$(nproc)" --target "$target" || rc=$?
   if [[ "$rc" -eq 124 ]]; then
-    error "$(tr_fmt speech_too_long "$WHISPER_MINUTES")"
+    error "$(tr_fmt tool_too_long "$name" "$TOOL_MINUTES")"
   fi
   [[ "$rc" -eq 0 ]] || return 1
 
   # Put in place by a rename, so the path never holds half an executable.
-  mkdir -p "$WHISPER_DIR" "$INSTALLED_DIR" || return 1
-  if ! { install -m 0755 "$built" "$staged" && mv -f "$staged" "${WHISPER_DIR}/whisper-cli"; }; then
+  mkdir -p "$(dirname "$program")" "$INSTALLED_DIR" || return 1
+  if ! { install -m 0755 "${src}/build/bin/${target}" "$staged" && mv -f "$staged" "$program"; }; then
     rm -f "$staged"
     return 1
   fi
-  printf '%s\n' "$WHISPER_COMMIT" > "${INSTALLED_DIR}/whisper"
+  tool_recipe "$@" > "$(tool_marker "$@")"
 }
 
 # FFmpeg as Melyxar runs it, the only one it runs. A build that fails leaves
@@ -1786,6 +1844,7 @@ action_install() {
   fetch_source
   build_and_install
   install_speech
+  install_translation
   install_media_tools
   write_configuration "$port"
   install_service
@@ -1855,6 +1914,7 @@ action_update() {
 
   build_and_install
   install_speech
+  install_translation
   install_media_tools
   # Written again so that what the service is started with reaches a machine
   # installed before it changed. Taken up at the next restart.
@@ -2352,7 +2412,7 @@ action_uninstall() {
   fi
 
   rm -f "$BINARY_PATH"
-  rm -rf "$SOURCE_DIR" "$INSTALLED_DIR" "$WHISPER_DIR" "$(dirname "$INTERFACE_DIR")"
+  rm -rf "$SOURCE_DIR" "$INSTALLED_DIR" "$WHISPER_DIR" "$LLAMA_DIR" "$(dirname "$INTERFACE_DIR")"
 
   if confirm_default_no "$(tr_msg uninstall_keep_data)"; then
     rm -rf "$DATA_DIR" "$CACHE_DIR" "$CONFIG_DIR"
@@ -2708,6 +2768,17 @@ security_tool() {
   done <<<"$now"
 }
 
+# The same for a program built at a pinned commit, when it is on this machine.
+security_built_tool() {
+  local marker="$1" label="$2" repo="$3" tag="$4" work="$5"
+  if [[ -s "${INSTALLED_DIR}/${marker}" ]]; then
+    security_tool "$label" "$repo" "$tag" "$(tool_commit "$marker")" '^v[0-9]+\.[0-9]+\.[0-9]+$' v "$work"
+  else
+    echo
+    info "$(tr_fmt security_tool_not_here "$label")"
+  fi
+}
+
 # Node and Rust build Melyxar and nothing more: what is said of them is
 # whether a newer release is out, Node's own list saying which of its
 # releases fix a flaw.
@@ -2855,13 +2926,8 @@ action_security() {
     '^n[0-9]+\.[0-9]+(\.[0-9]+)?$' n "$work"
   security_tool libplacebo "$LIBPLACEBO_REPO" "$LIBPLACEBO_TAG" "$LIBPLACEBO_COMMIT" \
     '^v[0-9]+\.[0-9]+\.[0-9]+$' v "$work"
-  if [[ -x "${WHISPER_DIR}/whisper-cli" && -s "${INSTALLED_DIR}/whisper" ]]; then
-    security_tool whisper.cpp "$WHISPER_URL" "$WHISPER_TAG" "$(<"${INSTALLED_DIR}/whisper")" \
-      '^v[0-9]+\.[0-9]+\.[0-9]+$' v "$work"
-  else
-    echo
-    info "$(tr_fmt security_tool_not_here whisper.cpp)"
-  fi
+  security_built_tool whisper whisper.cpp "$WHISPER_URL" "$WHISPER_TAG" "$work"
+  security_built_tool llama llama.cpp "$LLAMA_URL" "$LLAMA_TAG" "$work"
 
   security_build_tools
   security_system

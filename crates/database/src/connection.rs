@@ -890,6 +890,108 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_was_translated_so_far_is_told_from_what_was_heard() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("database opens");
+        crate::MIGRATOR
+            .run_to(149, &pool)
+            .await
+            .expect("migrated to just before any language");
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, created_at, updated_at)
+             VALUES ('videos', 'Videos', 'movies', '2026-12-27T00:00:00Z', '2026-12-27T00:00:00Z');
+             INSERT INTO library_roots (id, library_id, label, path)
+             VALUES ('disk', 'videos', 'disk', '/videos');
+             INSERT INTO works (id, library_id, kind, title, sort_title, added_at, updated_at)
+             VALUES ('video', 'videos', 'movie', 'video', 'video', '2026-12-27T00:00:00Z', '2026-12-27T00:00:00Z');",
+        )
+        .execute(&pool)
+        .await
+        .expect("library and work written");
+        for (source, translated) in [("in_english", 1), ("in_french", 0), ("in_korean", 0)] {
+            sqlx::query(
+                "INSERT INTO media_sources (id, work_id, root_id, relative_path, size_bytes, modified_at, added_at)
+                 VALUES (?1, 'video', 'disk', ?1, 1, '2026-12-27T00:00:00Z', '2026-12-27T00:00:00Z')",
+            )
+            .bind(source)
+            .execute(&pool)
+            .await
+            .expect("source written");
+            sqlx::query(
+                "INSERT INTO media_source_speech (source_id, lines, made_at, translated)
+                 VALUES (?, 12, '2026-12-27T00:00:00Z', ?)",
+            )
+            .bind(source)
+            .bind(translated)
+            .execute(&pool)
+            .await
+            .expect("listening written");
+        }
+        for (track, source, index, language, generated) in [
+            ("heard_in_english", "in_english", 1000, "eng", 1),
+            ("made_french", "in_english", 1001, "fre", 1),
+            ("typed_in_french", "in_english", 2, "fre", 0),
+            ("heard_in_french", "in_french", 1000, "fre", 1),
+            ("heard_in_korean", "in_korean", 1000, "ko", 1),
+        ] {
+            sqlx::query(
+                "INSERT INTO tracks (id, source_id, stream_index, kind, language, codec, is_generated)
+                 VALUES (?, ?, ?, 'subtitle', ?, 'srt', ?)",
+            )
+            .bind(track)
+            .bind(source)
+            .bind(index)
+            .bind(language)
+            .bind(generated)
+            .execute(&pool)
+            .await
+            .expect("track written");
+        }
+
+        crate::MIGRATOR.run(&pool).await.expect("migrated");
+
+        let tracks: Vec<(String, String, i64)> =
+            sqlx::query_as("SELECT id, language, is_generated FROM tracks ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .expect("read");
+        assert_eq!(
+            tracks,
+            [
+                ("heard_in_english", "eng", 1),
+                ("heard_in_french", "fre", 1),
+                ("heard_in_korean", "kor", 1),
+                ("made_french", "fre", 2),
+                ("typed_in_french", "fre", 0),
+            ]
+            .map(|(track, language, generated)| (track.to_string(), language.to_string(), generated))
+        );
+        let translated: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT source_id, translated_into, translated_by FROM media_source_speech ORDER BY source_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("read");
+        assert_eq!(
+            translated,
+            vec![
+                ("in_english".to_string(), Some("fre".to_string()), Some("opus_mt".to_string())),
+                ("in_french".to_string(), None, None),
+                ("in_korean".to_string(), None, None),
+            ]
+        );
+        let settings: (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT translation_language, translation_model FROM server_settings")
+                .fetch_one(&pool)
+                .await
+                .expect("read");
+        assert_eq!(settings, (Some("fr".to_string()), None));
+    }
+
+    #[tokio::test]
     async fn a_length_past_a_week_read_before_the_rule_is_forgotten() {
         // The migration writes the week out in figures, being SQL.
         assert_eq!(melyxar_core::media::LONGEST_BELIEVABLE.get(), 604_800_000);

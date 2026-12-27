@@ -1,112 +1,37 @@
-//! The model that translates English into French, and fetching it.
+//! The models that translate, among which the administrator chooses.
 //!
-//! One model is offered, made of five small files. As for the models that
-//! listen, each file is written down with its size and its checksum, and the
-//! address they come from is fixed in this file and pinned to one revision, so
-//! nobody can make the server fetch anything else and a file never changes
-//! under it.
+//! Both are of one family, Tencent's Hy-MT3: the same languages, asked the
+//! same way, one heavier and more exact than the other.
 
-use std::path::Path;
+use crate::model_files::Model;
 
-use crate::speech_models::{DownloadError, fetch};
-
-/// Where the model is published, at the revision the checksums below belong to.
-const BASE_URL: &str =
-    "https://huggingface.co/michaelfeil/ct2fast-opus-mt-en-fr/resolve/55bcef18761227161433d86b81bbbcd9d813b429";
-
-/// One file of the model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct File {
-    pub name: &'static str,
-    /// What the file weighs, to the byte.
-    pub bytes: u64,
-    /// The SHA-256 of the file, in lower case.
-    pub sha256: &'static str,
-}
-
-/// Every file the model is made of, the weights first.
-pub const FILES: [File; 5] = [
-    File {
-        name: "model.bin",
-        bytes: 149_872_839,
-        sha256: "636d926880a6e6e4b773403a5991b50d4dfdfabe49a230e148676a05e99f2bec",
+/// Every model offered, from the lightest to the most exact.
+pub const MODELS: [Model; 2] = [
+    Model {
+        id: "hy_mt3_1_8b",
+        file: "Hy-MT3-1.8B-Q8_0.gguf",
+        url: "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862/Hy-MT3-1.8B-Q8_0.gguf",
+        bytes: 1_908_528_448,
+        sha256: "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
     },
-    File {
-        name: "config.json",
-        bytes: 159,
-        sha256: "0c2f6fa2057c7264d052fb4a62ba3476eeae70487acddfa8e779a53a00cbf44c",
-    },
-    File {
-        name: "shared_vocabulary.txt",
-        bytes: 556_777,
-        sha256: "e87446c025bbe57cc4f9ef90fa6e28ab303a2e31479b7355c2a2d3a6a3a43a0a",
-    },
-    File {
-        name: "source.spm",
-        bytes: 778_395,
-        sha256: "173e9f493a668fe396d599e28d414a201193094e6ffd7a4678e5aab0f6d3d838",
-    },
-    File {
-        name: "target.spm",
-        bytes: 802_397,
-        sha256: "78d0e717c77053f1c4b856d8661d9cb87c64f083a35418c087b9146300e4f585",
+    Model {
+        id: "hy_mt3_7b",
+        file: "Hy-MT3-7B-Q4_K_M.gguf",
+        url: "https://huggingface.co/tencent/Hy-MT3-7B-GGUF/resolve/4447cb3fa166b0a9b7219fe942a7fa979ac46423/Hy-MT3-7B-Q4_K_M.gguf",
+        bytes: 5_145_531_232,
+        sha256: "e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9",
     },
 ];
 
-/// What the whole model weighs.
-pub fn total_bytes() -> u64 {
-    FILES.iter().map(|file| file.bytes).sum()
+/// The model called by this word, if the server offers one.
+pub fn model(id: &str) -> Option<&'static Model> {
+    MODELS.iter().find(|model| model.id == id)
 }
 
-/// Whether every file of the model is on the disk in `folder`: cheap to ask,
-/// and enough to tell a download that finished from one that was cut. The
-/// content was checked when each file arrived.
-pub fn is_whole(folder: &Path) -> bool {
-    FILES.iter().all(|file| {
-        std::fs::metadata(folder.join(file.name))
-            .is_ok_and(|found| found.is_file() && found.len() == file.bytes)
-    })
-}
-
-/// Fetches the files that are missing to `folder`. `progress` is told how many
-/// bytes of the whole model have arrived, files already there included, and
-/// `stop` is asked between chunks whether to give up.
-pub async fn download(
-    folder: &Path,
-    mut progress: impl FnMut(u64),
-    stop: impl Fn() -> bool,
-) -> Result<(), DownloadError> {
-    download_from(BASE_URL, folder, &mut progress, &stop).await
-}
-
-async fn download_from(
-    base: &str,
-    folder: &Path,
-    progress: &mut impl FnMut(u64),
-    stop: &impl Fn() -> bool,
-) -> Result<(), DownloadError> {
-    tokio::fs::create_dir_all(folder)
-        .await
-        .map_err(|error| DownloadError::Unwritable(error.to_string()))?;
-    let mut before = 0u64;
-    for file in FILES {
-        let to = folder.join(file.name);
-        let already = std::fs::metadata(&to).is_ok_and(|found| found.is_file() && found.len() == file.bytes);
-        if !already {
-            fetch(
-                &format!("{base}/{}", file.name),
-                file.bytes,
-                file.sha256,
-                &to,
-                |done| progress(before + done),
-                stop,
-            )
-            .await?;
-        }
-        before += file.bytes;
-        progress(before);
-    }
-    Ok(())
+/// The models whose translations are as good as those of this one, itself
+/// included: what one of them translated is not done again.
+pub fn as_good_as(model: &Model) -> impl Iterator<Item = &'static str> {
+    MODELS.iter().skip_while(move |other| other.id != model.id).map(|other| other.id)
 }
 
 #[cfg(test)]
@@ -114,32 +39,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_model_weighs_what_its_files_weigh_together() {
-        assert_eq!(total_bytes(), 152_010_567);
-        assert_eq!(FILES[0].name, "model.bin", "the weights come first: the others are small");
+    fn the_models_offered_are_found_by_their_word_and_pinned_to_a_revision() {
+        for model in &MODELS {
+            assert_eq!(super::model(model.id), Some(model));
+            assert!(model.url.ends_with(model.file) && !model.url.contains("/main/"), "{}", model.url);
+            assert_eq!(model.sha256.len(), 64, "{}", model.id);
+        }
+        assert_eq!(super::model("everything"), None);
     }
 
     #[test]
-    fn a_folder_holds_the_model_only_when_every_file_is_there_whole() {
-        let folder = tempfile::tempdir().expect("folder");
-        assert!(!is_whole(folder.path()));
-        for file in FILES {
-            let made = std::fs::File::create(folder.path().join(file.name)).expect("created");
-            made.set_len(file.bytes).expect("a sparse file");
-        }
-        assert!(is_whole(folder.path()));
-        let cut = std::fs::File::options().write(true).open(folder.path().join("model.bin")).expect("open");
-        cut.set_len(10).expect("cut");
-        assert!(!is_whole(folder.path()), "a cut file is not the model");
-    }
-
-    #[tokio::test]
-    async fn a_server_that_cannot_be_reached_leaves_nothing_in_the_folder() {
-        let folder = tempfile::tempdir().expect("folder");
-        let mut told = |_| {};
-        let result = download_from("http://127.0.0.1:1", folder.path(), &mut told, &|| false).await;
-        assert!(matches!(result, Err(DownloadError::Unreachable(_))));
-        assert!(!is_whole(folder.path()));
-        assert!(std::fs::read_dir(folder.path()).expect("read").next().is_none());
+    fn what_a_heavier_model_translated_is_good_enough_for_a_lighter_one() {
+        let [light, heavy] = &MODELS;
+        assert_eq!(as_good_as(light).collect::<Vec<_>>(), [light.id, heavy.id]);
+        assert_eq!(as_good_as(heavy).collect::<Vec<_>>(), [heavy.id]);
     }
 }

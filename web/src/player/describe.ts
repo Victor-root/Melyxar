@@ -120,7 +120,8 @@ export function soundDone(method: string, t: Wording): string {
  *
  * The language first, since that is what a viewer is looking for, then for
  * a soundtrack what its sound is made of, "Dolby Digital+ 5.1", then what
- * the file itself calls it when it says something, as the television does.
+ * the file itself calls it when it says something, as the television does. A
+ * subtitle the server wrote says so last: nobody checked it.
  */
 export function trackName(track: PlaybackTrack, t: Wording, speaking: string): string {
   const parts = [
@@ -138,6 +139,9 @@ export function trackName(track: PlaybackTrack, t: Wording, speaking: string): s
   }
   if (track.burns_in) {
     parts.push(t("player.burns_in_short"));
+  }
+  if (track.generated) {
+    parts.push(t(`player.subtitle_${track.generated}`));
   }
   return parts.join(" · ");
 }

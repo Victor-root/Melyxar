@@ -24,7 +24,7 @@ use melyxar_app::playback::{
 };
 use melyxar_app::AppState;
 use melyxar_core::id::MediaSourceId;
-use melyxar_core::media::TrackKind;
+use melyxar_core::media::{Generated, TrackKind};
 use melyxar_core::time::{Millis, Timestamp};
 use melyxar_core::user::{User, WideGamutBrightness, WideGamutChoice, WideGamutLevel};
 use serde::{Deserialize, Serialize};
@@ -433,9 +433,9 @@ pub(crate) struct TrackView {
     channels: Option<i32>,
     /// Subtitles only: showing it means rebuilding the picture.
     burns_in: Option<bool>,
-    /// Subtitles only: written by the server from what it heard, so it can be
-    /// wrong, and the player says so.
-    is_generated: Option<bool>,
+    /// Subtitles only: how the server wrote it, heard or translated, for one
+    /// nobody typed. It can be wrong, and the player says so.
+    generated: Option<&'static str>,
     /// Where to fetch the words. Absent for a soundtrack, and for a subtitle
     /// made of pictures: there is no text in one to hand over.
     url: Option<String>,
@@ -485,7 +485,7 @@ pub(crate) fn tracks_view(plan: &PlayPlan) -> TracksView {
                 is_default: track.is_default,
                 channels: Some(details.channels),
                 burns_in: None,
-                is_generated: None,
+                generated: None,
                 url: None,
             }),
             TrackKind::Subtitle(details) => subtitles.push(TrackView {
@@ -496,7 +496,7 @@ pub(crate) fn tracks_view(plan: &PlayPlan) -> TracksView {
                 is_default: track.is_default,
                 channels: None,
                 burns_in: Some(details.forces_full_transcode()),
-                is_generated: Some(details.is_generated),
+                generated: details.generated.map(Generated::as_str),
                 url: (!details.forces_full_transcode()).then(|| {
                     format!(
                         "/api/v1/playback/{}/subtitles/{}.vtt",
@@ -1861,7 +1861,7 @@ mod tests {
                 codec: "subrip".into(),
                 layout: SubtitleLayout::Text,
                 is_hearing_impaired: false,
-                is_generated: false,
+                generated: None,
                 is_external: true,
                 external_relative_path: Some("Quiet.Harbour.2019.fr.srt".into()),
                 downloaded_file: None,

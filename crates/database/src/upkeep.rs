@@ -5,10 +5,12 @@
 //! it found, so a pass cut short picks up where it stopped.
 
 use melyxar_core::id::{LibraryId, MediaSourceId, TrackId};
+use melyxar_core::media::Track;
 use melyxar_core::thumbnails::{Layout, Thumbnails};
 use melyxar_core::time::{now, Millis};
 use sqlx::Row;
 
+use crate::analysis::insert_track;
 use crate::convert::{parse_id, timestamp_to_text};
 use crate::{Database, Result};
 
@@ -52,8 +54,10 @@ macro_rules! awaiting_speech {
     };
 }
 
-/// The files of one library whose subtitle written by listening is in English
-/// and has not been translated: a video that was listened to and gave words.
+/// The files of one library whose subtitle written by listening has no
+/// translation yet, or none as good as the one asked for: into the language
+/// wanted (`?2`), by one of the models good enough (`?3`, a list written as
+/// JSON). One heard in that very language has nothing to translate.
 ///
 /// A macro for the same reason as the one above: the list and the count ask
 /// the same question.
@@ -65,13 +69,29 @@ macro_rules! awaiting_translation {
          JOIN tracks ON tracks.source_id = media_sources.id
                     AND tracks.kind = 'subtitle'
                     AND tracks.is_generated = 1
-                    AND tracks.language = 'eng'
                     AND tracks.downloaded_file IS NOT NULL
-         WHERE library_roots.library_id = ?
+         WHERE library_roots.library_id = ?1
            AND media_sources.missing_since IS NULL
-           AND media_source_speech.translated = 0
-           AND media_source_speech.lines > 0"
+           AND media_source_speech.lines > 0
+           AND coalesce(tracks.language, '') <> ?2
+           AND NOT (coalesce(media_source_speech.translated_into, '') = ?2
+                    AND media_source_speech.translated_by IN (SELECT value FROM json_each(?3)))"
     };
+}
+
+/// The translation a subtitle written by listening is to have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WantedTranslation {
+    /// The language it is into, as a track says it.
+    pub language: String,
+    /// The models whose work is good enough not to be done again.
+    pub good_enough: Vec<&'static str>,
+}
+
+impl WantedTranslation {
+    fn models(&self) -> String {
+        serde_json::Value::from(self.good_enough.clone()).to_string()
+    }
 }
 
 impl Database {
@@ -621,20 +641,23 @@ impl Database {
         Ok(row.0)
     }
 
-    /// The English subtitles written by listening that nobody has translated
-    /// yet, oldest first, a few at a time: the file each is kept in, with the
-    /// video it belongs to.
+    /// The subtitles written by listening that wait for this translation,
+    /// oldest first, a few at a time: the file each is kept in, with the video
+    /// it belongs to.
     pub async fn subtitles_awaiting_translation(
         &self,
         library_id: LibraryId,
+        wanted: &WantedTranslation,
         limit: i64,
     ) -> Result<Vec<(MediaSourceId, String)>> {
         let rows = sqlx::query(concat!(
             "SELECT media_sources.id, tracks.downloaded_file ",
             awaiting_translation!(),
-            " ORDER BY media_sources.added_at LIMIT ?"
+            " ORDER BY media_sources.added_at LIMIT ?4"
         ))
         .bind(library_id.to_db_string())
+        .bind(&wanted.language)
+        .bind(wanted.models())
         .bind(limit)
         .fetch_all(self.reader())
         .await?;
@@ -645,23 +668,41 @@ impl Database {
 
     /// How many videos of one library are waiting to have their subtitle
     /// translated.
-    pub async fn count_awaiting_translation(&self, library_id: LibraryId) -> Result<i64> {
+    pub async fn count_awaiting_translation(&self, library_id: LibraryId, wanted: &WantedTranslation) -> Result<i64> {
         let row: (i64,) =
             sqlx::query_as(concat!("SELECT count(DISTINCT media_sources.id) ", awaiting_translation!()))
                 .bind(library_id.to_db_string())
+                .bind(&wanted.language)
+                .bind(wanted.models())
                 .fetch_one(self.reader())
                 .await?;
         Ok(row.0)
     }
 
-    /// Keeps that the subtitle of one video has been translated, or that there
-    /// is nothing to translate in it: either way it is not asked again.
-    pub async fn store_translation(&self, source_id: MediaSourceId) -> Result<()> {
-        sqlx::query("UPDATE media_source_speech SET translated = 1 WHERE source_id = ?")
+    /// Keeps the translation of the subtitle one video was heard in, in place
+    /// of the one it had, or that there is nothing to translate in it: either
+    /// way it is not asked again. Answers each track taken away and the name
+    /// of its file, for the caller to delete.
+    pub async fn store_translation(
+        &self,
+        source_id: MediaSourceId,
+        into: &str,
+        by: &str,
+        track: Option<&Track>,
+    ) -> Result<Vec<(TrackId, String)>> {
+        let mut transaction = self.begin().await?;
+        let taken = take_generated_tracks(&mut transaction, source_id, Taken::Translated).await?;
+        if let Some(track) = track {
+            insert_track(&mut transaction, source_id, track).await?;
+        }
+        sqlx::query("UPDATE media_source_speech SET translated_into = ?, translated_by = ? WHERE source_id = ?")
+            .bind(into)
+            .bind(by)
             .bind(source_id.to_db_string())
-            .execute(self.writer())
+            .execute(&mut *transaction)
             .await?;
-        Ok(())
+        transaction.commit().await?;
+        Ok(taken)
     }
 
     /// Forgets that this file was listened to, so that it is listened to
@@ -670,21 +711,7 @@ impl Database {
     /// track taken and the name of its file, for the caller to delete.
     pub async fn forget_listening(&self, source_id: MediaSourceId) -> Result<Vec<(TrackId, String)>> {
         let mut transaction = self.begin().await?;
-        let rows = sqlx::query(
-            "SELECT id, downloaded_file FROM tracks
-              WHERE source_id = ? AND is_generated = 1 AND downloaded_file IS NOT NULL",
-        )
-        .bind(source_id.to_db_string())
-        .fetch_all(&mut *transaction)
-        .await?;
-        let mut taken = Vec::with_capacity(rows.len());
-        for row in &rows {
-            taken.push((parse_id(&row.try_get::<String, _>("id")?)?, row.try_get("downloaded_file")?));
-        }
-        sqlx::query("DELETE FROM tracks WHERE source_id = ? AND is_generated = 1 AND downloaded_file IS NOT NULL")
-            .bind(source_id.to_db_string())
-            .execute(&mut *transaction)
-            .await?;
+        let taken = take_generated_tracks(&mut transaction, source_id, Taken::All).await?;
         sqlx::query("DELETE FROM media_source_speech WHERE source_id = ?")
             .bind(source_id.to_db_string())
             .execute(&mut *transaction)
@@ -692,6 +719,40 @@ impl Database {
         transaction.commit().await?;
         Ok(taken)
     }
+}
+
+/// Which of the subtitles the server wrote itself are taken away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Taken {
+    /// The one heard, and its translation with it.
+    All,
+    /// The translation alone.
+    Translated,
+}
+
+/// Takes away subtitles the server wrote for a source, and answers each track
+/// with the name of its file.
+async fn take_generated_tracks(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    source_id: MediaSourceId,
+    which: Taken,
+) -> Result<Vec<(TrackId, String)>> {
+    let least = match which {
+        Taken::All => 1,
+        Taken::Translated => 2,
+    };
+    sqlx::query(
+        "DELETE FROM tracks
+          WHERE source_id = ? AND is_generated >= ? AND downloaded_file IS NOT NULL
+         RETURNING id, downloaded_file",
+    )
+    .bind(source_id.to_db_string())
+    .bind(least)
+    .fetch_all(&mut **transaction)
+    .await?
+    .iter()
+    .map(|row| Ok((parse_id(&row.try_get::<String, _>("id")?)?, row.try_get("downloaded_file")?)))
+    .collect()
 }
 
 /// Writes a list of positions the way the column holds them.
@@ -727,7 +788,7 @@ mod tests {
 
     use melyxar_core::id::{LibraryRootId, TrackId};
     use melyxar_core::library::LibraryKind;
-    use melyxar_core::media::{SubtitleDetails, SubtitleLayout, Track, TrackKind};
+    use melyxar_core::media::{Generated, SubtitleDetails, SubtitleLayout, TrackKind};
 
     use crate::catalogue::tests::{library, video_track, work_with_source};
     use crate::catalogue::SourceAnalysis;
@@ -1502,7 +1563,7 @@ mod tests {
                 codec: codec.to_string(),
                 layout,
                 is_hearing_impaired: false,
-                is_generated: false,
+                generated: None,
                 is_external,
                 external_relative_path: is_external.then(|| PathBuf::from("Quiet.Harbour.fr.srt")),
                 downloaded_file: None,
@@ -2000,13 +2061,13 @@ mod tests {
         assert_eq!(database.count_with_speech(library_id).await.expect("read"), 1);
     }
 
-    /// A subtitle as listening keeps it: generated, in the language it heard,
-    /// in a file of its own.
-    fn heard_subtitle(source_id: MediaSourceId, language: &str, file: &str) -> Track {
+    /// A subtitle the server wrote itself, heard or translated, in a file of
+    /// its own.
+    fn written_subtitle(source_id: MediaSourceId, how: Generated, language: &str, file: &str) -> Track {
         Track {
             language: Some(language.to_string()),
             kind: TrackKind::Subtitle(SubtitleDetails {
-                is_generated: true,
+                generated: Some(how),
                 is_external: true,
                 downloaded_file: Some(file.to_string()),
                 ..match subtitle_of(source_id, 0, "subrip", SubtitleLayout::Text, false).kind {
@@ -2018,23 +2079,33 @@ mod tests {
         }
     }
 
+    fn heard_subtitle(source_id: MediaSourceId, language: &str, file: &str) -> Track {
+        written_subtitle(source_id, Generated::Heard, language, file)
+    }
+
+    fn into_french(good_enough: &[&'static str]) -> WantedTranslation {
+        WantedTranslation { language: "fre".to_string(), good_enough: good_enough.to_vec() }
+    }
+
     #[tokio::test]
-    async fn only_an_english_subtitle_that_listening_wrote_waits_to_be_translated() {
+    async fn a_subtitle_that_listening_wrote_waits_to_be_translated_whatever_was_spoken() {
         let (database, library_id, root_id) = library().await;
         let mut sources = Vec::new();
-        for name in ["English.mkv", "Spanish.mkv", "Silent.mkv", "Written.mkv", "Gone.mkv"] {
+        for name in ["English.mkv", "Spanish.mkv", "French.mkv", "Silent.mkv", "Written.mkv", "Gone.mkv"] {
             let source = a_film_with_subtitles(&database, library_id, root_id, name, |id| {
                 vec![video_track(id), a_sound_track(id)]
             })
             .await;
             sources.push(source);
         }
-        let [english, spanish, silent, written, gone] = sources[..] else { unreachable!() };
+        let [english, spanish, french, silent, written, gone] = sources[..] else { unreachable!() };
 
-        database.store_speech(english, 12).await.expect("kept");
-        database.add_downloaded_subtitle(english, &heard_subtitle(english, "eng", "english.srt")).await.expect("added");
-        database.store_speech(spanish, 9).await.expect("kept");
-        database.add_downloaded_subtitle(spanish, &heard_subtitle(spanish, "spa", "spanish.srt")).await.expect("added");
+        for (source, language, file) in
+            [(english, "eng", "english.srt"), (spanish, "spa", "spanish.srt"), (french, "fre", "french.srt"), (gone, "eng", "gone.srt")]
+        {
+            database.store_speech(source, 12).await.expect("kept");
+            database.add_downloaded_subtitle(source, &heard_subtitle(source, language, file)).await.expect("added");
+        }
         database.store_speech(silent, 0).await.expect("kept");
         // An English subtitle somebody wrote, not one that was heard.
         database
@@ -2044,29 +2115,69 @@ mod tests {
             )
             .await
             .expect("added");
-        database.store_speech(gone, 5).await.expect("kept");
-        database.add_downloaded_subtitle(gone, &heard_subtitle(gone, "eng", "gone.srt")).await.expect("added");
         database.mark_source_missing(gone).await.expect("marked");
 
+        let wanted = into_french(&["light", "heavy"]);
         assert_eq!(
-            database.subtitles_awaiting_translation(library_id, 10).await.expect("read"),
-            vec![(english, "english.srt".to_string())]
+            database.subtitles_awaiting_translation(library_id, &wanted, 10).await.expect("read"),
+            vec![(english, "english.srt".to_string()), (spanish, "spanish.srt".to_string())],
+            "not the one already in French"
         );
-        assert_eq!(database.count_awaiting_translation(library_id).await.expect("read"), 1);
+        assert_eq!(database.count_awaiting_translation(library_id, &wanted).await.expect("read"), 2);
+        assert_eq!(database.subtitles_awaiting_translation(library_id, &wanted, 1).await.expect("read").len(), 1);
 
-        database.store_translation(english).await.expect("kept");
-        assert_eq!(database.count_awaiting_translation(library_id).await.expect("read"), 0);
-        assert!(database.subtitles_awaiting_translation(library_id, 10).await.expect("read").is_empty());
+        database.store_translation(english, "fre", "light", None).await.expect("kept");
+        database.store_translation(spanish, "fre", "heavy", None).await.expect("kept");
+        assert_eq!(database.count_awaiting_translation(library_id, &wanted).await.expect("read"), 0);
+        assert_eq!(
+            database.subtitles_awaiting_translation(library_id, &into_french(&["heavy"]), 10).await.expect("read"),
+            vec![(english, "english.srt".to_string())],
+            "a better model chosen, what the lighter one made waits again"
+        );
+        let into_german = WantedTranslation { language: "ger".to_string(), good_enough: vec!["light", "heavy"] };
+        assert_eq!(
+            database.count_awaiting_translation(library_id, &into_german).await.expect("read"),
+            3,
+            "and another language makes all of them wait again"
+        );
 
         // Listening to the same file again leaves the translation as it was.
         database.store_speech(english, 14).await.expect("kept");
-        assert_eq!(
-            database.count_awaiting_translation(library_id).await.expect("read"),
-            0,
-            "a translation that was made is not undone by listening again"
-        );
+        assert_eq!(database.count_awaiting_translation(library_id, &wanted).await.expect("read"), 0);
     }
 
+    #[tokio::test]
+    async fn a_new_translation_takes_the_place_of_the_old_one_and_leaves_what_was_heard() {
+        let (database, library_id, root_id) = library().await;
+        let source = a_film_with_subtitles(&database, library_id, root_id, "Heard.mkv", |id| {
+            vec![video_track(id), a_sound_track(id)]
+        })
+        .await;
+        let english = heard_subtitle(source, "eng", "english.srt");
+        database.store_speech(source, 12).await.expect("kept");
+        database.add_downloaded_subtitle(source, &english).await.expect("added");
+
+        let first = written_subtitle(source, Generated::Translated, "fre", "first.srt");
+        let second = written_subtitle(source, Generated::Translated, "ger", "second.srt");
+        assert!(database.store_translation(source, "fre", "light", Some(&first)).await.expect("kept").is_empty());
+        assert_eq!(
+            database.store_translation(source, "ger", "light", Some(&second)).await.expect("kept"),
+            vec![(first.id, "first.srt".to_string())]
+        );
+        let subtitles: Vec<(TrackId, Option<Generated>)> = database
+            .tracks_of_source(source)
+            .await
+            .expect("read")
+            .into_iter()
+            .filter_map(|track| match track.kind {
+                TrackKind::Subtitle(details) => Some((track.id, details.generated)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(subtitles.len(), 2);
+        assert!(subtitles.contains(&(english.id, Some(Generated::Heard))));
+        assert!(subtitles.contains(&(second.id, Some(Generated::Translated))));
+    }
 
     #[tokio::test]
     async fn forgetting_a_listening_takes_its_subtitles_and_puts_the_file_back_in_the_queue() {
@@ -2080,11 +2191,10 @@ mod tests {
         })
         .await;
         let english = heard_subtitle(source, "eng", "english.srt");
-        let french = heard_subtitle(source, "fre", "french.srt");
+        let french = written_subtitle(source, Generated::Translated, "fre", "french.srt");
         database.store_speech(source, 12).await.expect("kept");
         database.add_downloaded_subtitle(source, &english).await.expect("added");
-        database.add_downloaded_subtitle(source, &french).await.expect("added");
-        database.store_translation(source).await.expect("kept");
+        database.store_translation(source, "fre", "light", Some(&french)).await.expect("kept");
         database.store_speech(other, 3).await.expect("kept");
         database.add_downloaded_subtitle(other, &heard_subtitle(other, "eng", "other.srt")).await.expect("added");
         assert_eq!(database.count_awaiting_speech(library_id).await.expect("read"), 0);
@@ -2100,7 +2210,7 @@ mod tests {
             "the file is waiting to be listened to again"
         );
         assert_eq!(
-            database.count_awaiting_translation(library_id).await.expect("read"),
+            database.count_awaiting_translation(library_id, &into_french(&["light"])).await.expect("read"),
             1,
             "and what was done to another file is left alone"
         );
