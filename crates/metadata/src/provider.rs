@@ -311,6 +311,20 @@ impl Trailer {
     }
 }
 
+/// The trailers in the order a viewer would want them: the ones in their
+/// language first, and an official one before a fan edit.
+///
+/// Without this a page would offer whichever the provider happened to list
+/// first, which is often neither.
+pub fn best_first(trailers: &mut [Trailer], language: &str) {
+    let wanted = melyxar_core::media::normalise_language(language);
+    trailers.sort_by_key(|trailer| {
+        // Ascending, so false comes first.
+        let speaks_the_language = trailer.language.as_deref() == Some(wanted.as_str());
+        (!speaks_the_language, !trailer.is_official)
+    });
+}
+
 /// Where a metadata provider is asked for what it knows.
 pub trait MetadataProvider: Send + Sync {
     /// A name the provider goes by, stored alongside every field it supplied.

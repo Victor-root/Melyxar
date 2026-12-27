@@ -227,6 +227,7 @@ impl MetadataProvider for TmdbProvider {
                     ("language", language.to_string()),
                     ("append_to_response", extras_of(catalogue).to_string()),
                     ("include_image_language", image_languages(language)),
+                    ("include_video_language", video_languages(language)),
                 ],
             )
             .await?;
@@ -1071,10 +1072,17 @@ fn day_of(date: Option<&str>) -> Option<String> {
 /// long for it, once per film, and it is what lets a banner be picked for its
 /// size rather than taken as offered.
 fn image_languages(language: &str) -> String {
+    format!("{},null", video_languages(language))
+}
+
+/// The languages trailers are asked for: the reader's own, and English behind
+/// it. Asked for one language alone, the provider answers no trailer at all
+/// for the many films that only have theirs in English.
+fn video_languages(language: &str) -> String {
     let wanted = short_language(language);
     match wanted == "en" {
-        true => format!("{wanted},null"),
-        false => format!("{wanted},en,null"),
+        true => wanted,
+        false => format!("{wanted},en"),
     }
 }
 
@@ -1689,6 +1697,12 @@ mod tests {
     fn a_film_drawn_under_no_title_at_all_simply_has_none() {
         let raw: DetailsResponse = serde_json::from_str(r#"{"id": 1}"#).expect("parses");
         assert_eq!(details_from(raw, "fr").logo_path, None);
+    }
+
+    #[test]
+    fn trailers_are_asked_for_in_english_behind_the_readers_language() {
+        assert_eq!(video_languages("fr-FR"), "fr,en");
+        assert_eq!(video_languages("en"), "en");
     }
 
     #[test]

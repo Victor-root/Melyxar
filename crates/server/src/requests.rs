@@ -188,7 +188,7 @@ struct TitleView {
     collection: Option<String>,
     big_poster: Option<String>,
     backdrop: Option<String>,
-    /// Where each trailer can be watched, the official ones first.
+    /// Where each trailer can be watched, the one to offer first.
     trailers: Vec<String>,
     cast: Vec<PersonView>,
     crew: Vec<CrewView>,
@@ -220,8 +220,6 @@ async fn title(
         .credits
         .iter()
         .partition(|credit| credit.role == "actor");
-    let mut trailers: Vec<_> = details.trailers.iter().collect();
-    trailers.sort_by_key(|trailer| !trailer.is_official);
     Ok(Json(TitleView {
         found: found_view(described.found),
         tagline: details.tagline.clone(),
@@ -236,7 +234,7 @@ async fn title(
         collection: details.collection.as_ref().map(|collection| collection.name.clone()),
         big_poster: picture(&details.poster_path, BIG_POSTER_WIDTH),
         backdrop: picture(&details.backdrop_path, BACKDROP_WIDTH),
-        trailers: trailers.iter().filter_map(|trailer| trailer.watch_url()).collect(),
+        trailers: details.trailers.iter().filter_map(|trailer| trailer.watch_url()).collect(),
         cast: actors
             .iter()
             .map(|credit| PersonView {

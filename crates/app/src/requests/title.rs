@@ -29,9 +29,10 @@ pub async fn describe<P: MetadataProvider>(
     language: &str,
 ) -> Result<Described> {
     access::require_a_look(state, who).await?;
-    let details = provider
+    let mut details = provider
         .details(catalogue, tmdb_id, provider_language(language))
         .await?;
+    melyxar_metadata::best_first(&mut details.trailers, provider_language(language));
     let candidate = details.as_candidate(catalogue);
     let standing = standing_of(state, who, std::slice::from_ref(&candidate)).await?;
     let found = found_from(candidate, &standing, who, provider.as_ref());
@@ -56,12 +57,26 @@ pub async fn describe<P: MetadataProvider>(
 mod tests {
     use super::super::testing::{a_film, a_series, requests_on, StandIn};
     use super::*;
+    use melyxar_metadata::Trailer;
+
+    fn trailer(key: &str, language: &str) -> Trailer {
+        Trailer {
+            name: key.to_string(),
+            site: "YouTube".to_string(),
+            key: key.to_string(),
+            is_official: true,
+            language: Some(language.to_string()),
+        }
+    }
 
     #[tokio::test]
     async fn a_title_comes_with_what_the_provider_says_and_where_it_stands() {
         let (_held, state, viewer) = requests_on().await;
         let provider = Arc::new(StandIn {
-            films: vec![a_film("1", "Amber Field")],
+            films: vec![Details {
+                trailers: vec![trailer("english", "eng"), trailer("french", "fre")],
+                ..a_film("1", "Amber Field")
+            }],
             series: vec![a_series("7", "Salt Road", &[(1, 8), (2, 10)])],
         });
 
@@ -69,6 +84,7 @@ mod tests {
             .await
             .expect("described");
         assert_eq!(film.details.title, "Amber Field");
+        assert_eq!(film.details.trailers[0].key, "french", "the reader's language is offered first");
         assert_eq!(film.found.asked_by, 0);
         assert!(film.found.held.is_none());
         assert!(film.seasons.is_empty());

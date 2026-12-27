@@ -1427,22 +1427,10 @@ fn to_record(details: &Details, provider: &str, language: &str) -> IdentifiedWor
 /// couple more are kept in case the first has been taken down.
 const TRAILERS_KEPT: usize = 3;
 
-/// Orders the trailers the way a viewer would want them and keeps a few.
-///
-/// The one in the language the library is in comes first, and an official one
-/// beats a fan edit. Without this the interface would show whichever the
-/// provider happened to list first, which is often neither.
+/// The few trailers worth keeping, in the order a viewer would want them.
 fn best_trailers(trailers: &[Trailer], language: &str) -> Vec<RemoteTrailerRecord> {
-    let wanted = melyxar_core::media::normalise_language(language);
-
-    let mut ordered: Vec<&Trailer> = trailers.iter().collect();
-    ordered.sort_by_key(|trailer| {
-        let speaks_the_language = trailer.language.as_deref() == Some(wanted.as_str());
-        // Sorting is ascending, so false comes first; negating puts the ones
-        // that matter at the top.
-        (!speaks_the_language, !trailer.is_official)
-    });
-
+    let mut ordered = trailers.to_vec();
+    melyxar_metadata::best_first(&mut ordered, language);
     ordered
         .into_iter()
         .filter_map(|trailer| {
