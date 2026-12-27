@@ -30,7 +30,7 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Debug, Serialize)]
 struct StatusView {
-    /// Whether the tool that listens is on this machine.
+    /// Whether the program that listens and translates is on this machine.
     tool_found: bool,
     /// The model in use, once one is chosen and on the disk.
     chosen: Option<&'static str>,
@@ -43,8 +43,6 @@ struct StatusView {
 
 #[derive(Debug, Serialize)]
 struct TranslationView {
-    /// Whether the program that translates is on this machine.
-    tool_found: bool,
     /// The language subtitles are translated into, in two letters, or nothing
     /// for no translation.
     language: Option<&'static str>,
@@ -83,7 +81,6 @@ async fn shown(state: &AppState) -> Result<Json<StatusView>> {
         effort: listening.effort.as_str(),
         models: models_view(listening.models),
         translation: TranslationView {
-            tool_found: translation.tool_found,
             language: translation.language,
             chosen: translation.chosen,
             models: models_view(translation.models),

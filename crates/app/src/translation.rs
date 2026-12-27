@@ -18,35 +18,29 @@ use melyxar_core::library::Library;
 use melyxar_core::media::{Generated, normalise_language};
 use melyxar_database::upkeep::WantedTranslation;
 use melyxar_jobs::JobHandle;
+use melyxar_llama::{Question, Said, Tool, Work};
 use melyxar_metadata::model_files::Model;
 use melyxar_metadata::translation_models;
 use melyxar_subtitling::{parse, render};
-use melyxar_translate::{Answers, Card, Engine, Language, Message, Options, Tool, language, translate};
+use melyxar_translate::{Answers, Language, Message, language, translate};
 
+use crate::attendant::{Attendant, FILES_LOST_AT_MOST, Halted, Needed};
 use crate::models::{ModelStatus, Purpose, Refused, Shelf, Trouble};
-use crate::speech::{file_of, generated_track};
-use crate::{AppError, AppState, Result, giving_way};
+use crate::speech::{file_of, generated_track, tool};
+use crate::{AppState, Result};
 
-/// How many videos are asked for at a time. They are translated one after the
-/// other.
-const IN_ONE_BATCH: i64 = 50;
-
-/// What a model needs on a card beside its own weight, in mebibytes: what it
-/// has been told so far, and room to work.
-const BESIDE_THE_MODEL: u64 = 700;
-/// The least of a model worth putting on a card, in per cent of what it needs.
-/// Below it, going back and forth costs more than the card saves.
+/// How much of a conversation the model is given room for, in its own units: a
+/// sentence is a few tens of them, and the conversation holds sixteen.
+const ROOM: u32 = 4_096;
+/// What a model holds beside its own weight, in bytes: what it has been told
+/// so far, and room to work.
+const BESIDE_THE_MODEL: u64 = 700 * 1024 * 1024;
+/// The least of a model worth putting on a card, in per cent.
 const WORTH_A_CARD: u64 = 60;
-
-/// How many questions in a row the program may fall over before it is taken
-/// for broken: a sentence is asked for twice, so two sentences.
-const LOST_AT_MOST: usize = 4;
 
 /// What the page of the translation shows.
 #[derive(Debug, Clone)]
 pub struct Status {
-    /// Whether the program that translates is on this machine.
-    pub tool_found: bool,
     /// The language subtitles are translated into, in two letters, once one
     /// has been chosen.
     pub language: Option<&'static str>,
@@ -74,14 +68,9 @@ impl Ready {
     }
 }
 
-fn tool(state: &AppState) -> Option<Tool> {
-    Tool::discover(state.config().media_tools.llama_path.as_deref())
-}
-
 pub async fn status(state: &AppState) -> Result<Status> {
     let shelf = Shelf::of(state, Purpose::Translating);
     Ok(Status {
-        tool_found: tool(state).is_some(),
         language: chosen_language(state).await?.map(|language| language.code),
         chosen: shelf.in_use().await?.map(|model| model.id),
         models: shelf.status().await?,
@@ -102,7 +91,7 @@ pub async fn ready(state: &AppState) -> Result<Option<Ready>> {
     else {
         return Ok(None);
     };
-    Ok(Some(Ready { tool, model, path: shelf.path_of(model), into }))
+    Ok(Some(Ready { tool, model, path: shelf.path_of(&model.files[0]), into }))
 }
 
 /// Chooses the language subtitles are translated into, or none.
@@ -115,135 +104,19 @@ pub async fn set_language(state: &AppState, code: Option<&str>) -> std::result::
     Ok(())
 }
 
-/// Why a translation went no further.
-#[derive(Debug, thiserror::Error)]
-enum Halted {
-    /// The job was stopped, which is no fault.
-    #[error("stopped")]
-    Stopped,
-    /// The program does not work here, for this video or for any other.
-    #[error(transparent)]
-    Broken(#[from] melyxar_translate::Error),
-    /// This one subtitle could not be read or kept.
-    #[error(transparent)]
-    Failed(#[from] AppError),
-}
-
-impl From<std::io::Error> for Halted {
-    fn from(error: std::io::Error) -> Self {
-        Self::Failed(error.into())
-    }
-}
-
-impl From<melyxar_database::DatabaseError> for Halted {
-    fn from(error: melyxar_database::DatabaseError) -> Self {
-        Self::Failed(error.into())
-    }
-}
-
-/// The model as a pass over a library uses it: opened when the first sentence
-/// needs it, let go of whenever a film is being converted, and moved to the
-/// processor for good if the card fails it.
-struct Translator<'a> {
-    state: &'a AppState,
-    handle: &'a JobHandle,
-    ready: &'a Ready,
-    threads: usize,
-    card: Option<Card>,
-    open: Option<Engine>,
-    /// How many questions in a row the program fell over.
-    lost_in_a_row: usize,
-}
-
-impl<'a> Translator<'a> {
-    async fn new(state: &'a AppState, handle: &'a JobHandle, ready: &'a Ready) -> Result<Self> {
-        let needed = ready.model.bytes / (1024 * 1024) + BESIDE_THE_MODEL;
-        let card = ready
-            .tool
-            .cards()
-            .await
-            .into_iter()
-            .filter(|card| card.free_mebibytes * 100 >= needed * WORTH_A_CARD)
-            .max_by_key(|card| card.free_mebibytes);
-        Ok(Self {
-            state,
-            handle,
-            ready,
-            threads: crate::speech::threads(state).await?,
-            card,
-            open: None,
-            lost_in_a_row: 0,
-        })
-    }
-
-    async fn answer_now(&mut self, conversation: &[Message]) -> std::result::Result<String, melyxar_translate::Error> {
-        let engine = match &mut self.open {
-            Some(engine) => engine,
-            None => {
-                let options = Options { model: &self.ready.path, threads: self.threads, card: self.card.as_ref() };
-                tracing::info!(
-                    model = self.ready.model.id,
-                    on = self.card.as_ref().map_or("the processor", |card| card.name.as_str()),
-                    "translation: the model is being opened"
-                );
-                self.open.insert(Engine::open(&self.ready.tool, options).await?)
-            }
-        };
-        engine.answer(conversation).await
-    }
-}
+/// The model that translates, as `translate` asks it.
+struct Translator<'a>(Attendant<'a>);
 
 impl Answers for Translator<'_> {
     type Error = Halted;
 
     async fn answer(&mut self, conversation: &[Message]) -> std::result::Result<String, Halted> {
-        loop {
-            if self.handle.is_cancelled() {
-                return Err(Halted::Stopped);
-            }
-            if giving_way::is_a_film_being_converted(self.state).await {
-                self.open = None;
-                giving_way::until_the_film_is_over(self.state, self.handle, JobStep::TranslatingSubtitles).await;
-                continue;
-            }
-            let mut stopped = self.handle.cancelled_when();
-            let answered = tokio::select! {
-                answered = self.answer_now(conversation) => answered,
-                _ = stopped.wait_for(|stopped| *stopped) => return Err(Halted::Stopped),
-            };
-            match answered {
-                Ok(answer) => {
-                    self.lost_in_a_row = 0;
-                    return Ok(answer);
-                }
-                // It is the question it will not have, not the program that is
-                // broken: this one gets no answer.
-                Err(melyxar_translate::Error::Refused(why)) => {
-                    tracing::debug!(why, "translation: a question was refused");
-                    return Ok(String::new());
-                }
-                Err(error) => {
-                    let was_open = self.open.take().is_some();
-                    if let Some(card) = self.card.take() {
-                        tracing::warn!(
-                            card = card.name, %error,
-                            "translation: the graphics card failed, so it goes on on the processor"
-                        );
-                        continue;
-                    }
-                    // One that will not even open works for nobody. One that
-                    // falls over a sentence is started again for the next, or
-                    // that sentence would stop every pass at the same place;
-                    // unless it falls over all of them.
-                    self.lost_in_a_row += 1;
-                    if !was_open || self.lost_in_a_row > LOST_AT_MOST {
-                        return Err(error.into());
-                    }
-                    tracing::warn!(%error, "translation: the program fell over a sentence and is started again");
-                    return Ok(String::new());
-                }
-            }
-        }
+        // A translation is about as long as what it translates. One that would
+        // go on for ever is stopped, and is no answer.
+        let longest = 64 + conversation.last().map_or(0, |message| message.text.chars().count());
+        let answer = self.0.ask(0, &Question::conversation(&conversation, longest)).await?;
+        let said = answer.and_then(|answer| Said::read(&answer).ok()).filter(|said| !said.cut_short);
+        Ok(said.map(|said| said.text).unwrap_or_default())
     }
 }
 
@@ -271,53 +144,46 @@ pub(crate) async fn translate_the_subtitles_of(
     // time on one video with nothing to show.
     handle.size_up(0, waiting).await;
 
-    let mut translator = Translator::new(state, handle, &ready).await?;
+    let needed = Needed {
+        id: ready.model.id,
+        model: ready.path.clone(),
+        hearing: None,
+        work: Work::Answering { room: ROOM },
+        holds: ready.model.bytes() + BESIDE_THE_MODEL,
+        worth: WORTH_A_CARD,
+    };
+    let attendant = Attendant::new(state, handle, JobStep::TranslatingSubtitles, ready.tool.clone(), [needed]).await?;
+    let mut translator = Translator(attendant);
     let mut translated = 0;
-    let mut still_waiting = waiting;
-    'pass: loop {
-        let batch = database.subtitles_awaiting_translation(library.id, &wanted, IN_ONE_BATCH).await?;
-        if batch.is_empty() {
-            break;
+    let mut fell_over = 0;
+    for (source_id, file) in database.subtitles_awaiting_translation(library.id, &wanted).await? {
+        if let Ok(source) = crate::playable_file(database, source_id).await {
+            let name = source.path.file_name().map(|name| name.to_string_lossy().into_owned());
+            handle.now_working_on(name.as_deref()).await;
         }
-        for (source_id, file) in batch {
-            if handle.is_cancelled() {
-                break 'pass;
+        match translate_one(state, handle, &ready, &mut translator, source_id, &file).await {
+            Ok(lines) => {
+                translated += 1;
+                tracing::debug!(library = library.name, lines, "a subtitle was translated");
             }
-            if let Ok(source) = crate::playable_file(database, source_id).await {
-                let name = source.path.file_name().map(|name| name.to_string_lossy().into_owned());
-                handle.now_working_on(name.as_deref()).await;
+            Err(Halted::Stopped) => break,
+            // A program that does not work will not work for the next one
+            // either: the rest waits for the next pass.
+            Err(error @ Halted::Broken(_)) => {
+                tracing::warn!(library = library.name, %error, "nothing can be translated here, so this pass stops");
+                break;
             }
-            match translate_one(&mut translator, source_id, &file).await {
-                Ok(lines) => {
-                    translated += 1;
-                    tracing::debug!(library = library.name, lines, "a subtitle was translated");
-                }
-                Err(Halted::Stopped) => break 'pass,
-                // A program that does not work will not work for the next one
-                // either: the rest waits for the next pass.
-                Err(error @ Halted::Broken(_)) => {
-                    tracing::warn!(library = library.name, %error, "nothing can be translated here, so this pass stops");
-                    break 'pass;
-                }
-                // Left waiting, said once, and the pass says it is stuck if
-                // nothing moves: a translation that could not happen is not an
-                // answer about the file.
-                Err(Halted::Failed(error)) => {
-                    tracing::warn!(library = library.name, %error, "a subtitle could not be translated");
+            // Left waiting for the next pass: a translation that could not
+            // happen is not an answer about the file.
+            Err(error) => {
+                tracing::warn!(library = library.name, %error, "a subtitle could not be translated");
+                fell_over += usize::from(matches!(error, Halted::FellOver(_)));
+                if translated == 0 && fell_over >= FILES_LOST_AT_MOST {
+                    break;
                 }
             }
-            handle.advance(1).await;
         }
-        let left = database.count_awaiting_translation(library.id, &wanted).await?;
-        if left >= still_waiting {
-            tracing::warn!(
-                library = library.name,
-                left,
-                "subtitles are left that could not be translated, so this pass stops"
-            );
-            break;
-        }
-        still_waiting = left;
+        handle.advance(1).await;
     }
     if translated > 0 {
         tracing::info!(library = library.name, videos = translated, "the subtitles of this library were translated");
@@ -329,11 +195,13 @@ pub(crate) async fn translate_the_subtitles_of(
 /// subtitle of the video, in place of the translation it had. Answers how many
 /// lines there are, nought when there was nothing to translate.
 async fn translate_one(
+    state: &AppState,
+    handle: &JobHandle,
+    ready: &Ready,
     translator: &mut Translator<'_>,
     source_id: MediaSourceId,
     file: &str,
 ) -> std::result::Result<usize, Halted> {
-    let (state, handle, ready) = (translator.state, translator.handle, translator.ready);
     let folder = state.config().directories.downloaded_subtitles();
     let heard = tokio::fs::read(folder.join(file)).await?;
     let cues = parse(&String::from_utf8_lossy(&heard));
@@ -411,7 +279,7 @@ mod tests {
         let program = directory.path().join("llama-server");
         std::fs::write(&program, "").expect("written");
         let config = melyxar_config::Config {
-            media_tools: melyxar_config::MediaToolsConfig { llama_path: Some(program), ..Default::default() },
+            media_tools: melyxar_config::MediaToolsConfig { llama_path: Some(program) },
             directories: state.config().directories.clone(),
             ..melyxar_config::Config::default()
         };

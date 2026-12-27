@@ -27,31 +27,47 @@ macro_rules! a_moving_picture {
     };
 }
 
-/// The files of one library that nobody has listened to and that could be: a
-/// video with a voice track and no subtitle of any kind. One that already has
-/// words, inside it, beside it or downloaded, has no use for more, and a
-/// photo has no sound.
+/// The files of one library to be listened to by the model in use (`?2`): a
+/// video with a voice track and no subtitle anybody wrote, that no model good
+/// enough (`?3`, a list written as JSON) has listened to. One that already has
+/// words, inside it, beside it or downloaded, has no use for more, and a photo
+/// has no sound. One this very model failed on time after time is left alone.
 ///
 /// A macro for the same reason as the one above, and so that the list and the
 /// count ask the same question: the screen adds what is done to what is
 /// waiting, and the two must describe one set.
-macro_rules! awaiting_speech {
+macro_rules! awaiting_listening {
     () => {
         "FROM media_sources
          JOIN library_roots ON library_roots.id = media_sources.root_id
          LEFT JOIN media_source_speech
                 ON media_source_speech.source_id = media_sources.id
-         WHERE library_roots.library_id = ?
+         LEFT JOIN media_source_speech_failures
+                ON media_source_speech_failures.source_id = media_sources.id
+               AND media_source_speech_failures.tried_by = ?2
+         WHERE library_roots.library_id = ?1
            AND media_sources.analysed_at IS NOT NULL
            AND media_sources.missing_since IS NULL
-           AND media_source_speech.source_id IS NULL
+           AND coalesce(media_source_speech.heard_by, '') NOT IN (SELECT value FROM json_each(?3))
+           AND coalesce(media_source_speech_failures.times, 0) < 3
            AND EXISTS (SELECT 1 FROM tracks
                         WHERE tracks.source_id = media_sources.id AND tracks.kind = 'video')
            AND EXISTS (SELECT 1 FROM tracks
                         WHERE tracks.source_id = media_sources.id AND tracks.kind = 'audio')
            AND NOT EXISTS (SELECT 1 FROM tracks
-                            WHERE tracks.source_id = media_sources.id AND tracks.kind = 'subtitle')"
+                            WHERE tracks.source_id = media_sources.id AND tracks.kind = 'subtitle'
+                              AND tracks.is_generated = 0)"
     };
+}
+
+/// The listening a video is to have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WantedListening {
+    /// The model that would do it.
+    pub by: &'static str,
+    /// The models whose work is good enough not to be done again, that one
+    /// among them.
+    pub good_enough: Vec<&'static str>,
 }
 
 /// The files of one library whose subtitle written by listening has no
@@ -88,10 +104,9 @@ pub struct WantedTranslation {
     pub good_enough: Vec<&'static str>,
 }
 
-impl WantedTranslation {
-    fn models(&self) -> String {
-        serde_json::Value::from(self.good_enough.clone()).to_string()
-    }
+/// A list of models, the way a query takes one.
+fn as_a_list(models: &[&str]) -> String {
+    serde_json::Value::from(models).to_string()
 }
 
 impl Database {
@@ -575,37 +590,20 @@ impl Database {
         Ok(row.0)
     }
 
-    /// Keeps that one file has been listened to, and how many lines of
-    /// subtitle came out of it. Nought is an answer: a file with no voice in
-    /// it is written down as done, and never listened to again for nothing.
-    pub async fn store_speech(&self, source_id: MediaSourceId, lines: usize) -> Result<()> {
-        sqlx::query(
-            "INSERT INTO media_source_speech (source_id, lines, made_at)
-             VALUES (?, ?, ?)
-             ON CONFLICT (source_id) DO UPDATE
-             SET lines = excluded.lines, made_at = excluded.made_at",
-        )
-        .bind(source_id.to_db_string())
-        .bind(lines as i64)
-        .bind(timestamp_to_text(now()))
-        .execute(self.writer())
-        .await?;
-        Ok(())
-    }
-
-    /// Files nobody has listened to yet, oldest first, a few at a time.
-    pub async fn sources_awaiting_speech(
+    /// Files waiting to be listened to, oldest first.
+    pub async fn sources_awaiting_listening(
         &self,
         library_id: LibraryId,
-        limit: i64,
+        wanted: &WantedListening,
     ) -> Result<Vec<MediaSourceId>> {
         let rows = sqlx::query(concat!(
             "SELECT media_sources.id ",
-            awaiting_speech!(),
-            " ORDER BY media_sources.added_at LIMIT ?"
+            awaiting_listening!(),
+            " ORDER BY media_sources.added_at"
         ))
         .bind(library_id.to_db_string())
-        .bind(limit)
+        .bind(wanted.by)
+        .bind(as_a_list(&wanted.good_enough))
         .fetch_all(self.reader())
         .await?;
         rows.into_iter()
@@ -614,18 +612,20 @@ impl Database {
     }
 
     /// How many files of one library are waiting to be listened to.
-    pub async fn count_awaiting_speech(&self, library_id: LibraryId) -> Result<i64> {
-        let row: (i64,) = sqlx::query_as(concat!("SELECT count(*) ", awaiting_speech!()))
+    pub async fn count_awaiting_listening(&self, library_id: LibraryId, wanted: &WantedListening) -> Result<i64> {
+        let row: (i64,) = sqlx::query_as(concat!("SELECT count(*) ", awaiting_listening!()))
             .bind(library_id.to_db_string())
+            .bind(wanted.by)
+            .bind(as_a_list(&wanted.good_enough))
             .fetch_one(self.reader())
             .await?;
         Ok(row.0)
     }
 
-    /// How many files of one library have been listened to already, over the
-    /// same files the count of those waiting looks at: what is off the disk
-    /// is neither.
-    pub async fn count_with_speech(&self, library_id: LibraryId) -> Result<i64> {
+    /// How many files of one library have been listened to already by a model
+    /// good enough, over the same files the count of those waiting looks at:
+    /// what is off the disk is neither.
+    pub async fn count_listened_to(&self, library_id: LibraryId, wanted: &WantedListening) -> Result<i64> {
         let row: (i64,) = sqlx::query_as(
             "SELECT count(*)
              FROM media_source_speech
@@ -633,32 +633,82 @@ impl Database {
              JOIN library_roots ON library_roots.id = media_sources.root_id
              WHERE library_roots.library_id = ?
                AND media_sources.analysed_at IS NOT NULL
-               AND media_sources.missing_since IS NULL",
+               AND media_sources.missing_since IS NULL
+               AND media_source_speech.heard_by IN (SELECT value FROM json_each(?))",
         )
         .bind(library_id.to_db_string())
+        .bind(as_a_list(&wanted.good_enough))
         .fetch_one(self.reader())
         .await?;
         Ok(row.0)
     }
 
+    /// Keeps what listening to one file gave, in place of what it gave before,
+    /// its translation included. No subtitle is an answer: a file with no
+    /// voice in it is written down as done, and never listened to again for
+    /// nothing. Answers each track taken away and the name of its file, for
+    /// the caller to delete.
+    pub async fn store_listening(
+        &self,
+        source_id: MediaSourceId,
+        by: &str,
+        lines: usize,
+        track: Option<&Track>,
+    ) -> Result<Vec<(TrackId, String)>> {
+        let mut transaction = self.begin().await?;
+        let taken = take_generated_tracks(&mut transaction, source_id, Taken::All).await?;
+        if let Some(track) = track {
+            insert_track(&mut transaction, source_id, track).await?;
+        }
+        sqlx::query(
+            "INSERT INTO media_source_speech (source_id, lines, made_at, heard_by)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT (source_id) DO UPDATE
+             SET lines = excluded.lines, made_at = excluded.made_at, heard_by = excluded.heard_by,
+                 translated_into = NULL, translated_by = NULL",
+        )
+        .bind(source_id.to_db_string())
+        .bind(lines as i64)
+        .bind(timestamp_to_text(now()))
+        .bind(by)
+        .execute(&mut *transaction)
+        .await?;
+        forget_failed_listenings(&mut transaction, source_id).await?;
+        transaction.commit().await?;
+        Ok(taken)
+    }
+
+    /// Counts one more time this model could not listen to a file.
+    pub async fn note_failed_listening(&self, source_id: MediaSourceId, by: &str) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO media_source_speech_failures (source_id, tried_by, times)
+             VALUES (?, ?, 1)
+             ON CONFLICT (source_id) DO UPDATE
+             SET times = CASE WHEN tried_by = excluded.tried_by THEN times + 1 ELSE 1 END,
+                 tried_by = excluded.tried_by",
+        )
+        .bind(source_id.to_db_string())
+        .bind(by)
+        .execute(self.writer())
+        .await?;
+        Ok(())
+    }
+
     /// The subtitles written by listening that wait for this translation,
-    /// oldest first, a few at a time: the file each is kept in, with the video
-    /// it belongs to.
+    /// oldest first: the file each is kept in, with the video it belongs to.
     pub async fn subtitles_awaiting_translation(
         &self,
         library_id: LibraryId,
         wanted: &WantedTranslation,
-        limit: i64,
     ) -> Result<Vec<(MediaSourceId, String)>> {
         let rows = sqlx::query(concat!(
             "SELECT media_sources.id, tracks.downloaded_file ",
             awaiting_translation!(),
-            " ORDER BY media_sources.added_at LIMIT ?4"
+            " ORDER BY media_sources.added_at"
         ))
         .bind(library_id.to_db_string())
         .bind(&wanted.language)
-        .bind(wanted.models())
-        .bind(limit)
+        .bind(as_a_list(&wanted.good_enough))
         .fetch_all(self.reader())
         .await?;
         rows.into_iter()
@@ -673,7 +723,7 @@ impl Database {
             sqlx::query_as(concat!("SELECT count(DISTINCT media_sources.id) ", awaiting_translation!()))
                 .bind(library_id.to_db_string())
                 .bind(&wanted.language)
-                .bind(wanted.models())
+                .bind(as_a_list(&wanted.good_enough))
                 .fetch_one(self.reader())
                 .await?;
         Ok(row.0)
@@ -716,9 +766,35 @@ impl Database {
             .bind(source_id.to_db_string())
             .execute(&mut *transaction)
             .await?;
+        forget_failed_listenings(&mut transaction, source_id).await?;
         transaction.commit().await?;
         Ok(taken)
     }
+}
+
+/// Lets a file be tried again as if it never had been.
+async fn forget_failed_listenings(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    source_id: MediaSourceId,
+) -> Result<()> {
+    sqlx::query("DELETE FROM media_source_speech_failures WHERE source_id = ?")
+        .bind(source_id.to_db_string())
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
+/// Has a file that changed listened to again. What was heard in the copy that
+/// is gone stays until then: words a little off are better than none.
+pub(crate) async fn doubt_the_listening(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    source_id: MediaSourceId,
+) -> Result<()> {
+    sqlx::query("UPDATE media_source_speech SET heard_by = NULL WHERE source_id = ?")
+        .bind(source_id.to_db_string())
+        .execute(&mut **transaction)
+        .await?;
+    forget_failed_listenings(transaction, source_id).await
 }
 
 /// Which of the subtitles the server wrote itself are taken away.
@@ -1580,21 +1656,18 @@ mod tests {
         tracks: impl Fn(MediaSourceId) -> Vec<Track>,
     ) -> MediaSourceId {
         let (_, source_id) = work_with_source(database, library_id, root_id, name).await;
-        let carried = tracks(source_id);
-        database
-            .store_analysis(
-                source_id,
-                &SourceAnalysis {
-                    container: Some("matroska,webm".to_string()),
-                    duration: Some(Millis::new(7_200_000)),
-                    overall_bitrate: None,
-                },
-                &carried,
-                &[],
-            )
-            .await
-            .expect("analysis stored");
+        analysed(database, source_id, &tracks(source_id)).await;
         source_id
+    }
+
+    /// Keeps what the analyser would have read in a file.
+    async fn analysed(database: &Database, source_id: MediaSourceId, tracks: &[Track]) {
+        let analysis = SourceAnalysis {
+            container: Some("matroska,webm".to_string()),
+            duration: Some(Millis::new(7_200_000)),
+            overall_bitrate: None,
+        };
+        database.store_analysis(source_id, &analysis, tracks, &[]).await.expect("analysis stored");
     }
 
     #[tokio::test]
@@ -2018,47 +2091,137 @@ mod tests {
         // Not read yet by the analyser, so nobody knows what it holds.
         work_with_source(&database, library_id, root_id, "Unread.Clip.mkv").await;
 
+        // Words the server wrote itself say nothing of what somebody wrote.
+        let doubtful = a_film_with_subtitles(&database, library_id, root_id, "Heard.Before.mkv", |id| {
+            vec![video_track(id), a_sound_track(id), heard_subtitle(id, "eng", "before.srt")]
+        })
+        .await;
+
         assert_eq!(
-            database
-                .sources_awaiting_speech(library_id, 10)
-                .await
-                .expect("read"),
-            vec![plain]
+            database.sources_awaiting_listening(library_id, &by("heavy", &["heavy"])).await.expect("read"),
+            vec![plain, doubtful]
         );
-        assert_eq!(database.count_awaiting_speech(library_id).await.expect("read"), 1);
+        assert_eq!(database.count_awaiting_listening(library_id, &by("heavy", &["heavy"])).await.expect("read"), 2);
+    }
+
+    /// The listening a video is to have, by this model or by one as good.
+    fn by(model: &'static str, good_enough: &[&'static str]) -> WantedListening {
+        WantedListening { by: model, good_enough: good_enough.to_vec() }
+    }
+
+    /// A library of two videos with a voice, and what waits in it.
+    async fn two_videos() -> (Database, LibraryId, MediaSourceId, MediaSourceId) {
+        let (database, library_id, root_id) = library().await;
+        let mut sources = Vec::new();
+        for name in ["Talk.mkv", "Wind.mkv"] {
+            let source = a_film_with_subtitles(&database, library_id, root_id, name, |id| {
+                vec![video_track(id), a_sound_track(id)]
+            });
+            sources.push(source.await);
+        }
+        (database, library_id, sources[0], sources[1])
     }
 
     #[tokio::test]
     async fn a_file_listened_to_is_done_even_when_nothing_was_heard() {
-        let (database, library_id, root_id) = library().await;
-        let heard = a_film_with_subtitles(&database, library_id, root_id, "Talk.mkv", |id| {
-            vec![video_track(id), a_sound_track(id)]
-        })
-        .await;
-        let silent = a_film_with_subtitles(&database, library_id, root_id, "Wind.mkv", |id| {
-            vec![video_track(id), a_sound_track(id)]
-        })
-        .await;
-        assert_eq!(database.count_awaiting_speech(library_id).await.expect("read"), 2);
+        let (database, library_id, talk, wind) = two_videos().await;
+        let light = by("light", &["light", "heavy"]);
+        assert_eq!(database.count_awaiting_listening(library_id, &light).await.expect("read"), 2);
 
-        database.store_speech(heard, 42).await.expect("kept");
-        database.store_speech(silent, 0).await.expect("kept");
+        let heard = heard_subtitle(talk, "eng", "talk.srt");
+        assert!(database.store_listening(talk, "light", 42, Some(&heard)).await.expect("kept").is_empty());
+        database.store_listening(wind, "light", 0, None).await.expect("kept");
 
-        assert_eq!(database.count_awaiting_speech(library_id).await.expect("read"), 0);
-        assert!(database
-            .sources_awaiting_speech(library_id, 10)
-            .await
-            .expect("read")
-            .is_empty());
-        assert_eq!(database.count_with_speech(library_id).await.expect("read"), 2);
+        assert_eq!(database.count_awaiting_listening(library_id, &light).await.expect("read"), 0);
+        assert!(database.sources_awaiting_listening(library_id, &light).await.expect("read").is_empty());
+        assert_eq!(database.count_listened_to(library_id, &light).await.expect("read"), 2);
 
-        // Written again, it is a reading again and not a second row.
-        database.store_speech(heard, 40).await.expect("kept");
-        assert_eq!(database.count_with_speech(library_id).await.expect("read"), 2);
+        // A better model chosen, both wait again, and what is there stays there
+        // until then.
+        let heavy = by("heavy", &["heavy"]);
+        assert_eq!(database.sources_awaiting_listening(library_id, &heavy).await.expect("read"), vec![talk, wind]);
+        assert_eq!(database.count_listened_to(library_id, &heavy).await.expect("read"), 0);
+        assert_eq!(database.tracks_of_source(talk).await.expect("read").len(), 3);
 
         // A file off the disk is neither waiting nor done.
-        database.mark_source_missing(silent).await.expect("marked");
-        assert_eq!(database.count_with_speech(library_id).await.expect("read"), 1);
+        database.mark_source_missing(wind).await.expect("marked");
+        assert_eq!(database.count_listened_to(library_id, &light).await.expect("read"), 1);
+        assert_eq!(database.count_awaiting_listening(library_id, &heavy).await.expect("read"), 1);
+    }
+
+    #[tokio::test]
+    async fn a_new_listening_takes_the_place_of_the_old_one_and_of_its_translation() {
+        let (database, library_id, talk, _) = two_videos().await;
+        let first = heard_subtitle(talk, "eng", "first.srt");
+        let french = written_subtitle(talk, Generated::Translated, "fre", "french.srt");
+        database.store_listening(talk, "light", 12, Some(&first)).await.expect("kept");
+        database.store_translation(talk, "fre", "light", Some(&french)).await.expect("kept");
+        assert_eq!(database.count_awaiting_translation(library_id, &into_french(&["light"])).await.expect("read"), 0);
+
+        let second = heard_subtitle(talk, "eng", "second.srt");
+        let mut taken = database.store_listening(talk, "heavy", 14, Some(&second)).await.expect("kept");
+        taken.sort_by(|a, b| a.1.cmp(&b.1));
+        assert_eq!(taken, vec![(first.id, "first.srt".to_string()), (french.id, "french.srt".to_string())]);
+        let left: Vec<TrackId> = database
+            .tracks_of_source(talk)
+            .await
+            .expect("read")
+            .into_iter()
+            .filter(|track| matches!(track.kind, TrackKind::Subtitle(_)))
+            .map(|track| track.id)
+            .collect();
+        assert_eq!(left, vec![second.id]);
+        assert_eq!(
+            database.subtitles_awaiting_translation(library_id, &into_french(&["light"])).await.expect("read"),
+            vec![(talk, "second.srt".to_string())],
+            "and what was heard anew is to be translated anew"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_file_that_fails_time_after_time_is_left_alone_until_something_changes() {
+        let (database, library_id, talk, wind) = two_videos().await;
+        let light = by("light", &["light", "heavy"]);
+        for _ in 0..2 {
+            database.note_failed_listening(talk, "light").await.expect("kept");
+        }
+        assert_eq!(database.count_awaiting_listening(library_id, &light).await.expect("read"), 2, "it may work yet");
+        database.note_failed_listening(talk, "light").await.expect("kept");
+        assert_eq!(database.sources_awaiting_listening(library_id, &light).await.expect("read"), vec![wind]);
+
+        // Another model starts afresh, and so does this one after it.
+        let heavy = by("heavy", &["heavy"]);
+        assert_eq!(database.count_awaiting_listening(library_id, &heavy).await.expect("read"), 2);
+        database.note_failed_listening(talk, "heavy").await.expect("kept");
+        assert_eq!(database.count_awaiting_listening(library_id, &light).await.expect("read"), 2);
+
+        // Asked for by hand, or a file that is not the same any more.
+        for _ in 0..3 {
+            database.note_failed_listening(talk, "light").await.expect("kept");
+        }
+        assert_eq!(database.count_awaiting_listening(library_id, &light).await.expect("read"), 1);
+        database.forget_listening(talk).await.expect("forgotten");
+        assert_eq!(database.count_awaiting_listening(library_id, &light).await.expect("read"), 2);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_changed_is_listened_to_again_and_keeps_its_words_until_then() {
+        let (database, library_id, talk, wind) = two_videos().await;
+        let light = by("light", &["light"]);
+        for source in [talk, wind] {
+            let heard = heard_subtitle(source, "eng", &format!("{source}.srt"));
+            database.store_listening(source, "light", 12, Some(&heard)).await.expect("kept");
+        }
+        for _ in 0..3 {
+            database.note_failed_listening(talk, "light").await.expect("kept");
+        }
+        database.refresh_source_identity(talk, 4_096, now()).await.expect("changed");
+        let subtitles = database.tracks_of_source(talk).await.expect("read");
+        assert_eq!(subtitles.len(), 1, "the words heard are all that is left of the old copy: {subtitles:?}");
+
+        // Read again by the analyser, as a file that changed is.
+        analysed(&database, talk, &[video_track(talk), a_sound_track(talk)]).await;
+        assert_eq!(database.sources_awaiting_listening(library_id, &light).await.expect("read"), vec![talk]);
     }
 
     /// A subtitle the server wrote itself, heard or translated, in a file of
@@ -2103,10 +2266,9 @@ mod tests {
         for (source, language, file) in
             [(english, "eng", "english.srt"), (spanish, "spa", "spanish.srt"), (french, "fre", "french.srt"), (gone, "eng", "gone.srt")]
         {
-            database.store_speech(source, 12).await.expect("kept");
-            database.add_downloaded_subtitle(source, &heard_subtitle(source, language, file)).await.expect("added");
+            database.store_listening(source, "light", 12, Some(&heard_subtitle(source, language, file))).await.expect("kept");
         }
-        database.store_speech(silent, 0).await.expect("kept");
+        database.store_listening(silent, "light", 0, None).await.expect("kept");
         // An English subtitle somebody wrote, not one that was heard.
         database
             .add_downloaded_subtitle(
@@ -2119,18 +2281,17 @@ mod tests {
 
         let wanted = into_french(&["light", "heavy"]);
         assert_eq!(
-            database.subtitles_awaiting_translation(library_id, &wanted, 10).await.expect("read"),
+            database.subtitles_awaiting_translation(library_id, &wanted).await.expect("read"),
             vec![(english, "english.srt".to_string()), (spanish, "spanish.srt".to_string())],
             "not the one already in French"
         );
         assert_eq!(database.count_awaiting_translation(library_id, &wanted).await.expect("read"), 2);
-        assert_eq!(database.subtitles_awaiting_translation(library_id, &wanted, 1).await.expect("read").len(), 1);
 
         database.store_translation(english, "fre", "light", None).await.expect("kept");
         database.store_translation(spanish, "fre", "heavy", None).await.expect("kept");
         assert_eq!(database.count_awaiting_translation(library_id, &wanted).await.expect("read"), 0);
         assert_eq!(
-            database.subtitles_awaiting_translation(library_id, &into_french(&["heavy"]), 10).await.expect("read"),
+            database.subtitles_awaiting_translation(library_id, &into_french(&["heavy"])).await.expect("read"),
             vec![(english, "english.srt".to_string())],
             "a better model chosen, what the lighter one made waits again"
         );
@@ -2140,10 +2301,6 @@ mod tests {
             3,
             "and another language makes all of them wait again"
         );
-
-        // Listening to the same file again leaves the translation as it was.
-        database.store_speech(english, 14).await.expect("kept");
-        assert_eq!(database.count_awaiting_translation(library_id, &wanted).await.expect("read"), 0);
     }
 
     #[tokio::test]
@@ -2154,8 +2311,7 @@ mod tests {
         })
         .await;
         let english = heard_subtitle(source, "eng", "english.srt");
-        database.store_speech(source, 12).await.expect("kept");
-        database.add_downloaded_subtitle(source, &english).await.expect("added");
+        database.store_listening(source, "light", 12, Some(&english)).await.expect("kept");
 
         let first = written_subtitle(source, Generated::Translated, "fre", "first.srt");
         let second = written_subtitle(source, Generated::Translated, "ger", "second.srt");
@@ -2192,12 +2348,11 @@ mod tests {
         .await;
         let english = heard_subtitle(source, "eng", "english.srt");
         let french = written_subtitle(source, Generated::Translated, "fre", "french.srt");
-        database.store_speech(source, 12).await.expect("kept");
-        database.add_downloaded_subtitle(source, &english).await.expect("added");
+        database.store_listening(source, "light", 12, Some(&english)).await.expect("kept");
         database.store_translation(source, "fre", "light", Some(&french)).await.expect("kept");
-        database.store_speech(other, 3).await.expect("kept");
-        database.add_downloaded_subtitle(other, &heard_subtitle(other, "eng", "other.srt")).await.expect("added");
-        assert_eq!(database.count_awaiting_speech(library_id).await.expect("read"), 0);
+        database.store_listening(other, "light", 3, Some(&heard_subtitle(other, "eng", "other.srt"))).await.expect("kept");
+        let light = by("light", &["light"]);
+        assert_eq!(database.count_awaiting_listening(library_id, &light).await.expect("read"), 0);
 
         let mut taken = database.forget_listening(source).await.expect("forgotten");
         taken.sort_by(|a, b| a.1.cmp(&b.1));
@@ -2205,7 +2360,7 @@ mod tests {
 
         assert!(database.tracks_of_source(source).await.expect("read").iter().all(|track| track.id != english.id && track.id != french.id));
         assert_eq!(
-            database.sources_awaiting_speech(library_id, 10).await.expect("read").len(),
+            database.sources_awaiting_listening(library_id, &light).await.expect("read").len(),
             1,
             "the file is waiting to be listened to again"
         );

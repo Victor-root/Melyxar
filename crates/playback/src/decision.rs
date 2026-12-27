@@ -11,7 +11,7 @@
 
 use melyxar_core::id::TrackId;
 use melyxar_core::media::{
-    AudioDetails, HdrFormat, MediaSource, SubtitleDetails, Track, TrackKind, VideoDetails,
+    AudioDetails, HdrFormat, MediaSource, SubtitleDetails, Track, TrackKind, VideoDetails, usual_sound,
 };
 use melyxar_core::time::Millis;
 use melyxar_core::user::{DownmixMethod, WideGamutChoice};
@@ -449,13 +449,8 @@ pub fn effective_container(source: &MediaSource) -> Option<String> {
         .map(|value| value.trim().to_string())
 }
 
-/// The audio track that will be used: the chosen one, else the default, else
-/// the first present.
-///
-/// An audio description is never reached for on its own, even when the file
-/// marks it as its default: it is a narrator talking over the film, wanted by
-/// the few who ask for it and by nobody who did not. Asked for by hand it is
-/// played like any other track.
+/// The audio track that will be used: the chosen one, else the one the film is
+/// played with when nobody asks for another.
 pub(crate) fn chosen_audio<'a>(
     source: &'a MediaSource,
     requested: Option<&'a Track>,
@@ -465,16 +460,7 @@ pub(crate) fn chosen_audio<'a>(
     {
         return Some((track, details));
     }
-    let on_its_own = || {
-        source
-            .audio_tracks()
-            .filter(|(track, _)| !track.is_audio_description())
-    };
-    on_its_own()
-        .find(|(track, _)| track.is_default)
-        .or_else(|| on_its_own().next())
-        .or_else(|| source.audio_tracks().find(|(track, _)| track.is_default))
-        .or_else(|| source.audio_tracks().next())
+    usual_sound(&source.tracks)
 }
 
 fn chosen_subtitle(requested: Option<&Track>) -> Option<(&Track, &SubtitleDetails)> {

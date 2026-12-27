@@ -64,24 +64,33 @@ NODE_MAJOR="26"
 # which every shell already looks in before /usr/bin.
 NODE_PREFIX="/opt/node"
 
-# The programs built from source at one commit: the one that listens
-# (whisper.cpp) and the one that translates (llama.cpp).
+# The program the models of language run in (llama.cpp), built from source: it
+# writes the subtitles of personal videos by listening to them, and translates
+# them.
 #
-# Each is pinned to a release and to the commit that release must be: a tag can
-# be moved after the fact, a commit cannot, so the build is refused when the tag
+# Pinned to a release and to the commit that release must be: a tag can be
+# moved after the fact, a commit cannot, so the build is refused when the tag
 # no longer points where it did. A newer release is a change of these two
-# values and nothing else. The server finds each program at its fixed place;
-# the models they run are fetched by the server itself.
-WHISPER_URL="https://github.com/ggml-org/whisper.cpp.git"
-WHISPER_TAG="v1.9.5"
-WHISPER_COMMIT="d1be6fde11ac6e0407606b4e42fe72d34add8037"
-WHISPER_DIR="/opt/melyxar/whisper"
+# values and nothing else. The server finds the program at its fixed place; the
+# models it runs are fetched by the server itself.
 LLAMA_URL="https://github.com/ggml-org/llama.cpp.git"
 LLAMA_TAG="v1.2.0"
 LLAMA_COMMIT="7b923e60af99239b876f33c192b736623ab573cf"
 LLAMA_DIR="/opt/melyxar/llama"
-# The deadline given to each download and, separately, to each build.
-TOOL_MINUTES="60"
+# With the graphics card, whatever its make: the build then fetches the
+# compiler the card needs, each archive held to the checksum written in the
+# source pinned above. Without the pages and the tools it could serve beside
+# its answers. Static, so that the one executable is all the server needs.
+LLAMA_OPTIONS=(
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_VULKAN=ON
+  -DLLAMA_BUILD_IS_DEV=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+  -DLLAMA_OPENSSL=OFF -DLLAMA_CONNECT=OFF -DLLAMA_BUILD_APP=OFF
+  -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+)
+# The deadline given to its download and, separately, to its build.
+LLAMA_MINUTES="60"
+# Where an earlier version of this script put the program that listened.
+WHISPER_DIR="/opt/melyxar/whisper"
 
 # FFmpeg as Melyxar runs it (ffmpeg-melyxar): the latest stable release with
 # Melyxar's own changes, built from the folder of that name in the source,
@@ -321,34 +330,22 @@ en|rust_unreachable|Could not reach rustup. Check the container’s network conn
 fr|rust_unreachable|Impossible de joindre rustup. Vérifiez la connexion réseau du conteneur, puis réessayez.
 en|rust_too_long|Rust toolchain download timed out after %s minutes. Retry this action; the incomplete download will be discarded.
 fr|rust_too_long|Le téléchargement des outils Rust a dépassé le délai de %s minutes. Relancez cette action ; le téléchargement incomplet sera supprimé.
-en|section_speech|Speech recognition
-fr|section_speech|Reconnaissance vocale
-en|speech_notice|Speech recognition is built from source. The first build usually takes a few minutes.
-fr|speech_notice|La reconnaissance vocale est compilée depuis les sources. La première compilation prend généralement quelques minutes.
-en|step_speech|Building the speech recognition tool
-fr|step_speech|Compilation de l’outil de reconnaissance vocale
-en|speech_present|Speech recognition tool is up to date: %s
-fr|speech_present|L’outil de reconnaissance vocale est à jour : %s
-en|speech_installed|Speech recognition tool installed: %s
-fr|speech_installed|Outil de reconnaissance vocale installé : %s
-en|tool_bad_commit|The source of %s %s is not the expected commit (found %s, expected %s). It was not built.
-fr|tool_bad_commit|Les sources de %s %s ne correspondent pas au commit attendu (trouvé %s, attendu %s). Elles n’ont pas été compilées.
-en|tool_too_long|Building %s timed out after %s minutes.
-fr|tool_too_long|La compilation de %s a dépassé le délai de %s minutes.
-en|section_translation|Subtitle translation
-fr|section_translation|Traduction des sous-titres
-en|translation_notice|The translation program is built from source. The first build usually takes five to fifteen minutes.
-fr|translation_notice|Le programme de traduction est compilé depuis les sources. La première compilation prend généralement de cinq à quinze minutes.
-en|step_translation|Building the translation program
-fr|step_translation|Compilation du programme de traduction
-en|translation_present|Translation program is up to date: %s
-fr|translation_present|Le programme de traduction est à jour : %s
-en|translation_installed|Translation program installed: %s
-fr|translation_installed|Programme de traduction installé : %s
-en|translation_failed|The translation program could not be installed. Subtitles will not be translated until it is. Everything else is installed, and the next update tries again.
-fr|translation_failed|Le programme de traduction n’a pas pu être installé. Les sous-titres ne seront pas traduits tant qu’il ne l’est pas. Tout le reste est installé, et la prochaine mise à jour réessaiera.
-en|speech_failed|The speech recognition tool could not be installed. Automatic subtitles will be unavailable until it is. Everything else is installed, and the next update tries again.
-fr|speech_failed|L’outil de reconnaissance vocale n’a pas pu être installé. Les sous-titres automatiques seront indisponibles tant qu’il ne l’est pas. Tout le reste est installé, et la prochaine mise à jour réessaiera.
+en|section_llama|Subtitles by listening and translation
+fr|section_llama|Sous-titres par l’écoute et traduction
+en|llama_notice|The program that listens and translates is built from source. The first build usually takes five to fifteen minutes.
+fr|llama_notice|Le programme qui écoute et traduit est compilé depuis les sources. La première compilation prend généralement de cinq à quinze minutes.
+en|step_llama|Building the program that listens and translates
+fr|step_llama|Compilation du programme qui écoute et traduit
+en|llama_present|The program that listens and translates is up to date: %s
+fr|llama_present|Le programme qui écoute et traduit est à jour : %s
+en|llama_installed|Program that listens and translates installed: %s
+fr|llama_installed|Programme qui écoute et traduit installé : %s
+en|llama_bad_commit|The llama.cpp source %s is not the expected commit (found %s, expected %s). It was not built.
+fr|llama_bad_commit|Les sources de llama.cpp %s ne correspondent pas au commit attendu (trouvé %s, attendu %s). Elles n’ont pas été compilées.
+en|llama_too_long|Building the program that listens and translates timed out after %s minutes.
+fr|llama_too_long|La compilation du programme qui écoute et traduit a dépassé le délai de %s minutes.
+en|llama_failed|The program that listens and translates could not be installed. Personal videos will get no automatic subtitles until it is. Everything else is installed, and the next update tries again.
+fr|llama_failed|Le programme qui écoute et traduit n’a pas pu être installé. Les vidéos personnelles n’auront pas de sous-titres automatiques tant qu’il ne l’est pas. Tout le reste est installé, et la prochaine mise à jour réessaiera.
 en|section_media_tools|Media tools (ffmpeg-melyxar)
 fr|section_media_tools|Outils multimédias (ffmpeg-melyxar)
 en|media_tools_notice|FFmpeg is built from source with Melyxar’s own changes. The first build usually takes several minutes.
@@ -1238,119 +1235,81 @@ node_fetch() {
     "$1" -o "$2"
 }
 
-# The program that listens and the one that translates, both optional.
-install_speech() {
-  install_tool speech whisper.cpp "$WHISPER_URL" "$WHISPER_TAG" "$WHISPER_COMMIT" "${WHISPER_DIR}/whisper-cli" \
-    -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_EXAMPLES=ON
-}
-
-# With the graphics card, whatever its make: its build then fetches the
-# compiler the card needs, each archive held to the checksum written in the
-# source pinned above. Without the pages and the tools it could serve beside
-# its answers.
-install_translation() {
-  install_tool translation llama.cpp "$LLAMA_URL" "$LLAMA_TAG" "$LLAMA_COMMIT" "${LLAMA_DIR}/llama-server" \
-    -DGGML_VULKAN=ON -DLLAMA_BUILD_IS_DEV=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
-    -DLLAMA_OPENSSL=OFF -DLLAMA_CONNECT=OFF -DLLAMA_BUILD_APP=OFF \
-    -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
-}
-
-# install_tool <what it does> <name> <url> <tag> <commit> <program> <options...>
+# The program that listens and translates, which is optional.
 #
-# Without it the server works the same, minus what it does, so a failure here
-# is said and then left behind: it never stops an install or an update. The
-# next update finds the marker missing and tries again.
-install_tool() {
-  local what="$1" tag="$4" program="$6"
-  section "$(tr_msg "section_${what}")"
+# Without it the server works the same, minus the subtitles it writes, so a
+# failure here is said and then left behind: it never stops an install or an
+# update. The next update finds the marker missing and tries again.
+install_llama() {
+  section "$(tr_msg section_llama)"
+  rm -rf "$WHISPER_DIR" "${INSTALLED_DIR}/whisper"
 
-  if [[ -x "$program" ]] && tool_is_current "$@"; then
-    success "$(tr_fmt "${what}_present" "$tag")"
+  if llama_is_current; then
+    success "$(tr_fmt llama_present "$LLAMA_TAG")"
     return 0
   fi
 
-  info "$(tr_msg "${what}_notice")"
-  if step "$(tr_msg "step_${what}")" tool_from_source "$@"; then
-    success "$(tr_fmt "${what}_installed" "$tag")"
+  info "$(tr_msg llama_notice)"
+  if step "$(tr_msg step_llama)" llama_from_source; then
+    success "$(tr_fmt llama_installed "$LLAMA_TAG")"
   else
-    warn "$(tr_msg "${what}_failed")"
+    warn "$(tr_msg llama_failed)"
   fi
 }
 
-# What a program in place was built from: the commit, then the options. The
+# What the program in place was built from: the commit, then the options. The
 # marker is written only once the program is in place, so a build that stopped
 # halfway is redone, and so is one made with other options.
-tool_recipe() {
-  local commit="$5"
-  shift 6
-  printf '%s' "$commit"
-  [[ $# -eq 0 ]] || printf ' %s' "$*"
-  printf '\n'
+llama_recipe() {
+  printf '%s %s\n' "$LLAMA_COMMIT" "${LLAMA_OPTIONS[*]}"
 }
 
-tool_marker() {
-  printf '%s/%s\n' "$INSTALLED_DIR" "$(basename "$(dirname "$6")")"
-}
-
-tool_is_current() {
-  local marker
-  marker="$(tool_marker "$@")"
-  [[ -f "$marker" && "$(<"$marker")" == "$(tool_recipe "$@")" ]]
-}
-
-# The commit a program in place was built from, for the security check.
-tool_commit() {
-  local built
-  built="$(<"${INSTALLED_DIR}/$1")"
-  printf '%s\n' "${built%% *}"
+llama_is_current() {
+  local record="${INSTALLED_DIR}/llama"
+  [[ -x "${LLAMA_DIR}/llama-server" && -f "$record" ]] || return 1
+  [[ "$(<"$record")" == "$(llama_recipe)" ]]
 }
 
 # Built in a folder of its own, removed whatever happens to the build.
-tool_from_source() {
+llama_from_source() {
   local work rc=0
   work="$(mktemp -d)" || return 1
-  tool_build "$work" "$@" || rc=$?
+  llama_build "${work}/llama.cpp" || rc=$?
   rm -rf "$work"
   return "$rc"
 }
 
-# Static, so that the one executable is all the server needs. The tag is
-# fetched and then checked against the pinned commit before anything is built.
-tool_build() {
-  local work="$1"
-  shift
-  local name="$2" url="$3" tag="$4" commit="$5" program="$6"
-  local options=("${@:7}")
-  local src="${work}/source" target staged found rc=0
-  target="$(basename "$program")"
-  staged="$(dirname "$program")/.${target}.new"
+# The tag is fetched and then checked against the pinned commit before anything
+# is built.
+llama_build() {
+  local src="$1" found rc=0
+  local staged="${LLAMA_DIR}/.llama-server.new"
 
-  timeout "${TOOL_MINUTES}m" \
-    git clone --depth 1 --branch "$tag" "$url" "$src" || return 1
+  timeout "${LLAMA_MINUTES}m" \
+    git clone --depth 1 --branch "$LLAMA_TAG" "$LLAMA_URL" "$src" || return 1
 
   found="$(git -C "$src" rev-parse HEAD)" || return 1
-  if [[ "$found" != "$commit" ]]; then
-    error "$(tr_fmt tool_bad_commit "$name" "$tag" "$found" "$commit")"
+  if [[ "$found" != "$LLAMA_COMMIT" ]]; then
+    error "$(tr_fmt llama_bad_commit "$LLAMA_TAG" "$found" "$LLAMA_COMMIT")"
     return 1
   fi
 
-  cmake -S "$src" -B "${src}/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-    "${options[@]}" || return 1
+  cmake -S "$src" -B "${src}/build" "${LLAMA_OPTIONS[@]}" || return 1
 
-  timeout "${TOOL_MINUTES}m" \
-    cmake --build "${src}/build" -j"$(nproc)" --target "$target" || rc=$?
+  timeout "${LLAMA_MINUTES}m" \
+    cmake --build "${src}/build" -j"$(nproc)" --target llama-server || rc=$?
   if [[ "$rc" -eq 124 ]]; then
-    error "$(tr_fmt tool_too_long "$name" "$TOOL_MINUTES")"
+    error "$(tr_fmt llama_too_long "$LLAMA_MINUTES")"
   fi
   [[ "$rc" -eq 0 ]] || return 1
 
   # Put in place by a rename, so the path never holds half an executable.
-  mkdir -p "$(dirname "$program")" "$INSTALLED_DIR" || return 1
-  if ! { install -m 0755 "${src}/build/bin/${target}" "$staged" && mv -f "$staged" "$program"; }; then
+  mkdir -p "$LLAMA_DIR" "$INSTALLED_DIR" || return 1
+  if ! { install -m 0755 "${src}/build/bin/llama-server" "$staged" && mv -f "$staged" "${LLAMA_DIR}/llama-server"; }; then
     rm -f "$staged"
     return 1
   fi
-  tool_recipe "$@" > "$(tool_marker "$@")"
+  llama_recipe > "${INSTALLED_DIR}/llama"
 }
 
 # FFmpeg as Melyxar runs it, the only one it runs. A build that fails leaves
@@ -1843,8 +1802,7 @@ action_install() {
   create_account_and_folders
   fetch_source
   build_and_install
-  install_speech
-  install_translation
+  install_llama
   install_media_tools
   write_configuration "$port"
   install_service
@@ -1913,8 +1871,7 @@ action_update() {
   show_update_diff "$before" "$after"
 
   build_and_install
-  install_speech
-  install_translation
+  install_llama
   install_media_tools
   # Written again so that what the service is started with reaches a machine
   # installed before it changed. Taken up at the next restart.
@@ -2768,17 +2725,6 @@ security_tool() {
   done <<<"$now"
 }
 
-# The same for a program built at a pinned commit, when it is on this machine.
-security_built_tool() {
-  local marker="$1" label="$2" repo="$3" tag="$4" work="$5"
-  if [[ -s "${INSTALLED_DIR}/${marker}" ]]; then
-    security_tool "$label" "$repo" "$tag" "$(tool_commit "$marker")" '^v[0-9]+\.[0-9]+\.[0-9]+$' v "$work"
-  else
-    echo
-    info "$(tr_fmt security_tool_not_here "$label")"
-  fi
-}
-
 # Node and Rust build Melyxar and nothing more: what is said of them is
 # whether a newer release is out, Node's own list saying which of its
 # releases fix a flaw.
@@ -2926,8 +2872,15 @@ action_security() {
     '^n[0-9]+\.[0-9]+(\.[0-9]+)?$' n "$work"
   security_tool libplacebo "$LIBPLACEBO_REPO" "$LIBPLACEBO_TAG" "$LIBPLACEBO_COMMIT" \
     '^v[0-9]+\.[0-9]+\.[0-9]+$' v "$work"
-  security_built_tool whisper whisper.cpp "$WHISPER_URL" "$WHISPER_TAG" "$work"
-  security_built_tool llama llama.cpp "$LLAMA_URL" "$LLAMA_TAG" "$work"
+  if [[ -s "${INSTALLED_DIR}/llama" ]]; then
+    local llama_built
+    llama_built="$(<"${INSTALLED_DIR}/llama")"
+    security_tool llama.cpp "$LLAMA_URL" "$LLAMA_TAG" "${llama_built%% *}" \
+      '^v[0-9]+\.[0-9]+\.[0-9]+$' v "$work"
+  else
+    echo
+    info "$(tr_fmt security_tool_not_here llama.cpp)"
+  fi
 
   security_build_tools
   security_system

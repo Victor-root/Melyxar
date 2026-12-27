@@ -12,6 +12,8 @@ members = [
     "crates/sight",
     "crates/tags",
     "crates/subtitling",
+    "crates/llama",
+    "crates/listening",
     "crates/translate",
     "crates/system",
     "crates/playback",
@@ -44,6 +46,8 @@ melyxar-sound = { path = "crates/sound" }
 melyxar-sight = { path = "crates/sight" }
 melyxar-tags = { path = "crates/tags" }
 melyxar-subtitling = { path = "crates/subtitling" }
+melyxar-llama = { path = "crates/llama" }
+melyxar-listening = { path = "crates/listening" }
 melyxar-translate = { path = "crates/translate" }
 melyxar-system = { path = "crates/system" }
 melyxar-playback = { path = "crates/playback" }
@@ -79,9 +83,13 @@ axum = "0.8"
 # ever to send a request. The same versions axum already builds.
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
-# The bodies of the questions asked of the program that translates, over its
-# socket. Already there under axum.
+# The bodies of the questions asked of the program the models of language run
+# in, over its socket. Already there under axum.
 http-body-util = "0.1"
+# The sound among them, written as text.
+base64 = "0.22"
+# Which language a text is in, from the text alone.
+whatlang = "0.18"
 # Encrypted connections served by the server itself, on the same provider of
 # cryptography the metadata client already builds.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }

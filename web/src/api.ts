@@ -667,20 +667,18 @@ export interface SpeechModel {
   downloading: boolean;
 }
 
-/** What listens to personal videos: whether the tool is on the machine, the
-    model in use, and every model offered. */
 export type SpeechEffort = "quiet" | "balanced" | "maximum";
 
 /** What translates the subtitles written by listening. */
 export interface TranslationStatus {
-  /** Whether the program that translates is on the machine. */
-  tool_found: boolean;
   /** Two letters, or nothing for no translation. */
   language: string | null;
   chosen: string | null;
   models: SpeechModel[];
 }
 
+/** What listens to personal videos: whether the program that runs the models
+    is on the machine, the model in use, and every model offered. */
 export interface SpeechStatus {
   tool_found: boolean;
   translation: TranslationStatus;

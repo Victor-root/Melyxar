@@ -11,6 +11,7 @@
 pub mod access;
 pub mod accounts;
 pub mod activity;
+mod attendant;
 pub mod avatars;
 pub mod bench;
 pub mod calibration;
@@ -54,6 +55,7 @@ pub mod ratings;
 pub mod reach;
 pub mod remote;
 pub mod requests;
+mod room_on_cards;
 pub mod preferences;
 pub mod scan;
 pub mod schedule;

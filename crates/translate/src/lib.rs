@@ -1,24 +1,21 @@
 //! Subtitles turned into another language.
 //!
-//! What is asked of the model, and what is made of its answers, is here and
-//! is pure: which cues make a sentence, what the model is shown of what was
-//! said before, whether an answer can be a translation at all, and how it is
-//! laid back over the time of the sentence. The model itself runs in a program
-//! apart, behind `Engine`, which is handed a conversation and gives one answer
-//! back.
+//! What is asked of the model, and what is made of its answers: which cues make
+//! a sentence, what the model is shown of what was said before, whether an
+//! answer can be a translation at all, and how it is laid back over the time of
+//! the sentence. All of it is pure: the model runs elsewhere, behind `Answers`,
+//! which is handed a conversation and gives one answer back.
 //!
 //! Nothing here knows about a database, a job or a download.
 
 #![forbid(unsafe_code)]
 
 mod conversation;
-mod engine;
 mod languages;
 
 use melyxar_subtitling::{Cue, is_sung, sentences_of, set_in_french, spread};
 
 pub use conversation::{Message, Speaker};
-pub use engine::{Card, Engine, Error, Options, Tool};
 pub use languages::{Language, language};
 
 use conversation::{Conversation, bare, is_believable};
@@ -152,9 +149,9 @@ mod tests {
     #[tokio::test]
     async fn a_sentence_over_two_cues_is_translated_whole_and_laid_back_over_both() {
         let cues = [
-            cue(0, 2_400, "So when we got to the lake house,"),
-            cue(2_500, 4_400, "there was nobody there."),
-            cue(5_000, 6_000, "Nobody!"),
+            cue(0, 3_400, "So when we got to the lake house,"),
+            cue(3_900, 7_400, "there was nobody there."),
+            cue(8_000, 9_000, "Nobody!"),
         ];
         let mut heard = Vec::new();
         let done = into_french(&cues, |turn, messages| -> Result<String, ()> {
@@ -171,9 +168,9 @@ mod tests {
         assert_eq!(
             done.cues,
             [
-                cue(0, 2_500, "Alors quand on est arrivés à la maison du lac,"),
-                cue(2_500, 4_400, "il n'y avait personne."),
-                cue(5_000, 6_000, "Personne\u{a0}!"),
+                cue(0, 3_900, "Alors quand on est arrivés à la maison du lac,"),
+                cue(3_900, 7_400, "il n'y avait personne."),
+                cue(8_000, 9_000, "Personne\u{a0}!"),
             ]
         );
         assert_eq!((done.sentences, done.unchanged, done.given_up), (2, 0, 0));

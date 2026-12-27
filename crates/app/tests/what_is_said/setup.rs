@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use melyxar_app::AppState;
 use melyxar_app::upkeep::{self, UpkeepTask};
 use melyxar_config::{Config, Directories, LibraryConfig, MediaToolsConfig, RootConfig};
+use melyxar_core::id::MediaSourceId;
 use melyxar_core::job::{JobPriority, JobState};
 use melyxar_core::library::{Library, LibraryOptions};
 use melyxar_core::media::{SubtitleDetails, Track, TrackKind};
@@ -108,23 +109,22 @@ pub async fn waiting(state: &AppState, task: UpkeepTask, library: &Library) -> i
     upkeep::what_is_waiting_for(state, task, library.id).await.expect("read")
 }
 
+/// One video of the library, by the name of its file.
+pub async fn the_video(state: &AppState, library: &Library, name: &str) -> MediaSourceId {
+    let sources = state.database().sources_of_root(library.roots[0].id).await.expect("read");
+    sources.into_iter().find(|source| source.relative_path.ends_with(name)).expect("scanned").id
+}
+
 /// The subtitles of one video of the library, with what each file says.
 pub async fn subtitles_of(state: &AppState, library: &Library, video: &str) -> Vec<(Track, SubtitleDetails, String)> {
-    let database = state.database();
+    let video = the_video(state, library, video).await;
     let mut found = Vec::new();
-    for root in &library.roots {
-        for source in database.sources_of_root(root.id).await.expect("read") {
-            if source.relative_path.file_name().is_none_or(|name| name != video) {
-                continue;
-            }
-            for track in database.tracks_of_source(source.id).await.expect("read") {
-                if let TrackKind::Subtitle(details) = track.kind.clone() {
-                    let file = details.downloaded_file.clone().expect("kept as a file of the server's own");
-                    let said = std::fs::read_to_string(state.config().directories.downloaded_subtitles().join(file))
-                        .expect("the file is there");
-                    found.push((track, details, said));
-                }
-            }
+    for track in state.database().tracks_of_source(video).await.expect("read") {
+        if let TrackKind::Subtitle(details) = track.kind.clone() {
+            let file = details.downloaded_file.clone().expect("kept as a file of the server's own");
+            let said = std::fs::read_to_string(state.config().directories.downloaded_subtitles().join(file))
+                .expect("the file is there");
+            found.push((track, details, said));
         }
     }
     found

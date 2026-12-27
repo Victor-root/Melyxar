@@ -211,6 +211,11 @@ pub fn normalise_language(value: &str) -> String {
         "tr" => "tur".to_string(),
         "uk" => "ukr".to_string(),
         "vi" => "vie".to_string(),
+        "fa" => "per".to_string(),
+        "id" => "ind".to_string(),
+        "mk" => "mac".to_string(),
+        "ro" => "rum".to_string(),
+        "tl" => "tgl".to_string(),
         // Both three letter codes exist for several languages; keeping one of
         // each is what stops a picker from showing the same language twice.
         "fra" => "fre".to_string(),
@@ -219,8 +224,33 @@ pub fn normalise_language(value: &str) -> String {
         "zho" => "chi".to_string(),
         "ces" => "cze".to_string(),
         "ell" => "gre".to_string(),
+        "fas" => "per".to_string(),
+        "mkd" => "mac".to_string(),
+        "ron" => "rum".to_string(),
         other => other.to_string(),
     }
+}
+
+/// The sound track a file is played with when nobody asks for another: the
+/// default one, else the first.
+///
+/// An audio description is never reached for on its own, even when the file
+/// marks it as its default: it is a narrator talking over the film, wanted by
+/// the few who ask for it and by nobody who did not. Asked for by hand it is
+/// played like any other track.
+pub fn usual_sound(tracks: &[Track]) -> Option<(&Track, &AudioDetails)> {
+    let sounds = || {
+        tracks.iter().filter_map(|track| match &track.kind {
+            TrackKind::Audio(details) => Some((track, details)),
+            _ => None,
+        })
+    };
+    let on_its_own = || sounds().filter(|(track, _)| !track.is_audio_description());
+    on_its_own()
+        .find(|(track, _)| track.is_default)
+        .or_else(|| on_its_own().next())
+        .or_else(|| sounds().find(|(track, _)| track.is_default))
+        .or_else(|| sounds().next())
 }
 
 /// Words that say a subtitle is forced: it holds only the few lines a film
@@ -896,7 +926,7 @@ mod tests {
         }
         assert_eq!(normalise_language("en"), "eng");
         assert_eq!(normalise_language("zho"), "chi");
-        for (one, other, kept) in [("cs", "ces", "cze"), ("el", "ell", "gre"), ("ko", "kor", "kor"), ("pl", "pol", "pol")] {
+        for (one, other, kept) in [("cs", "ces", "cze"), ("el", "ell", "gre"), ("ko", "kor", "kor"), ("pl", "pol", "pol"), ("ro", "ron", "rum")] {
             assert_eq!(normalise_language(one), kept);
             assert_eq!(normalise_language(other), kept);
         }

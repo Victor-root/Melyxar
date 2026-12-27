@@ -1098,6 +1098,7 @@ impl Database {
             .bind(id.to_db_string())
             .execute(&mut *transaction)
             .await?;
+        crate::upkeep::doubt_the_listening(&mut transaction, id).await?;
         transaction.commit().await?;
         Ok(())
     }

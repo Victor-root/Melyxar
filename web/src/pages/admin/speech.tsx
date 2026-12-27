@@ -93,7 +93,9 @@ export function SpeechPanels() {
           </p>
         )}
       </Panel>
-      {shown && <TranslationPanel shown={shown} busy={told.busy} tell={told.tell} />}
+      {shown?.tool_found && (
+        <TranslationPanel shown={shown} busy={told.busy} tell={told.tell} />
+      )}
     </>
   );
 }
@@ -113,44 +115,36 @@ function TranslationPanel({ shown, busy, tell }: { shown: SpeechStatus; busy: bo
       title={t("admin.translation")}
       lead={t("admin.translation_lead")}
     >
-      {translation.tool_found ? (
-        <>
-          <Setting
-            label={t("admin.translation_language")}
-            why={t("admin.translation_language_why")}
-          >
-            <Picker
-              label={t("admin.translation_language")}
-              value={translation.language ?? ""}
-              options={[["", t("admin.translation_none")] as const, ...languages]}
-              disabled={busy}
-              onPick={(code) => tell(() => api.setTranslationLanguage(code || null))}
-            />
-          </Setting>
-          {translation.models.map((model) => (
-            <ModelLine
-              key={model.id}
-              model={model}
-              name="admin.translation_model"
-              inUse={translation.chosen === model.id}
-              busy={busy}
-              tell={tell}
-              use={api.chooseTranslationModel}
-              download={api.downloadTranslationModel}
-              forget={api.forgetTranslationModel}
-            />
-          ))}
-          {translation.language !== null && translation.chosen === null && (
-            <p className="panel-notice">{t("admin.translation_no_model")}</p>
-          )}
-          {translation.language === null && translation.chosen !== null && (
-            <p className="panel-notice">{t("admin.translation_no_language")}</p>
-          )}
-        </>
-      ) : (
-        <p className="panel-notice panel-notice-trouble">
-          {t("admin.translation_no_tool")}
-        </p>
+      <Setting
+        label={t("admin.translation_language")}
+        why={t("admin.translation_language_why")}
+      >
+        <Picker
+          label={t("admin.translation_language")}
+          value={translation.language ?? ""}
+          options={[["", t("admin.translation_none")] as const, ...languages]}
+          disabled={busy}
+          onPick={(code) => tell(() => api.setTranslationLanguage(code || null))}
+        />
+      </Setting>
+      {translation.models.map((model) => (
+        <ModelLine
+          key={model.id}
+          model={model}
+          name="admin.translation_model"
+          inUse={translation.chosen === model.id}
+          busy={busy}
+          tell={tell}
+          use={api.chooseTranslationModel}
+          download={api.downloadTranslationModel}
+          forget={api.forgetTranslationModel}
+        />
+      ))}
+      {translation.language !== null && translation.chosen === null && (
+        <p className="panel-notice">{t("admin.translation_no_model")}</p>
+      )}
+      {translation.language === null && translation.chosen !== null && (
+        <p className="panel-notice">{t("admin.translation_no_language")}</p>
       )}
     </Panel>
   );

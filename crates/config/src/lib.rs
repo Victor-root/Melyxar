@@ -144,8 +144,8 @@ impl Directories {
     }
 
     /// The models that listen, downloaded by the administrator. In the data
-    /// directory: the biggest is three gigabytes, and nothing here makes it
-    /// again but a download.
+    /// directory: they weigh gigabytes, and nothing here makes them again but a
+    /// download.
     pub fn speech_models(&self) -> PathBuf {
         self.data.join("speech-models")
     }
@@ -166,12 +166,8 @@ impl Directories {
 /// Where the external processing tools are and how they behave.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaToolsConfig {
-    /// Path of the speech recognition tool. Left empty to search the usual
-    /// locations, which include where the installation script puts it.
-    #[serde(default)]
-    pub whisper_path: Option<PathBuf>,
-    /// Path of the program that translates. Left empty to look where the
-    /// installation script puts it.
+    /// Path of the program that listens and translates. Left empty to look
+    /// where the installation script puts it.
     #[serde(default)]
     pub llama_path: Option<PathBuf>,
 }

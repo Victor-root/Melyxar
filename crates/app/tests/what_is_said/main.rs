@@ -1,11 +1,12 @@
 //! What is said in personal videos, on real files, from the folder to the
 //! tracks the player offers: listened to, then translated.
 //!
-//! The two programs that do it are stood in for, since the models they need
-//! weigh gigabytes. Everything around them is the real thing. Their own part
-//! is tried by hand against real models, and what they are told by the tests
-//! of their crates.
+//! The program the models run in is stood in for, since the models weigh
+//! gigabytes. Everything around it is the real thing. Its own part is tried by
+//! hand against real models, and what it is told by the tests of the crates
+//! that ask it things.
 
 mod listening;
 mod setup;
+mod stand_in;
 mod translating;

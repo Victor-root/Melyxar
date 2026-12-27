@@ -34,9 +34,15 @@ UPDATE tracks
         WHEN 'el' THEN 'gre' WHEN 'ell' THEN 'gre' WHEN 'fi' THEN 'fin' WHEN 'he' THEN 'heb'
         WHEN 'hi' THEN 'hin' WHEN 'hu' THEN 'hun' WHEN 'ko' THEN 'kor' WHEN 'no' THEN 'nor'
         WHEN 'pl' THEN 'pol' WHEN 'sv' THEN 'swe' WHEN 'th' THEN 'tha' WHEN 'tr' THEN 'tur'
-        WHEN 'uk' THEN 'ukr' WHEN 'vi' THEN 'vie' ELSE language END
- WHERE language IN ('ar', 'cs', 'ces', 'da', 'el', 'ell', 'fi', 'he', 'hi', 'hu', 'ko', 'no', 'pl', 'sv', 'th', 'tr', 'uk', 'vi');
-UPDATE user_preferences SET preferred_audio_language = 'cze' WHERE preferred_audio_language = 'ces';
-UPDATE user_preferences SET preferred_audio_language = 'gre' WHERE preferred_audio_language = 'ell';
-UPDATE user_preferences SET preferred_subtitle_language = 'cze' WHERE preferred_subtitle_language = 'ces';
-UPDATE user_preferences SET preferred_subtitle_language = 'gre' WHERE preferred_subtitle_language = 'ell';
+        WHEN 'uk' THEN 'ukr' WHEN 'vi' THEN 'vie' WHEN 'fa' THEN 'per' WHEN 'fas' THEN 'per'
+        WHEN 'id' THEN 'ind' WHEN 'mk' THEN 'mac' WHEN 'mkd' THEN 'mac' WHEN 'ro' THEN 'rum'
+        WHEN 'ron' THEN 'rum' WHEN 'tl' THEN 'tgl' ELSE language END
+ WHERE language IN ('ar', 'cs', 'ces', 'da', 'el', 'ell', 'fa', 'fas', 'fi', 'he', 'hi', 'hu', 'id', 'ko', 'mk',
+                    'mkd', 'no', 'pl', 'ro', 'ron', 'sv', 'th', 'tl', 'tr', 'uk', 'vi');
+UPDATE user_preferences
+   SET preferred_audio_language = CASE preferred_audio_language
+        WHEN 'ces' THEN 'cze' WHEN 'ell' THEN 'gre' WHEN 'fas' THEN 'per' WHEN 'mkd' THEN 'mac'
+        WHEN 'ron' THEN 'rum' ELSE preferred_audio_language END,
+       preferred_subtitle_language = CASE preferred_subtitle_language
+        WHEN 'ces' THEN 'cze' WHEN 'ell' THEN 'gre' WHEN 'fas' THEN 'per' WHEN 'mkd' THEN 'mac'
+        WHEN 'ron' THEN 'rum' ELSE preferred_subtitle_language END;

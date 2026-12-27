@@ -248,7 +248,7 @@ pub async fn what_is_waiting_for(
         // Nothing waits for a model that is not there: nought rather than a
         // queue nothing will ever empty, as for the thumbnails.
         UpkeepTask::Speech => match crate::speech::ready(state).await? {
-            Some(_) => database.count_awaiting_speech(library).await?,
+            Some(ready) => database.count_awaiting_listening(library, &ready.wanted()).await?,
             None => 0,
         },
         // Nothing waits for a model that is not there, as for the listening.

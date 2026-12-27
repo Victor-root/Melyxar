@@ -147,18 +147,6 @@ pub(crate) async fn output_streaming(
     read_through(builder, asked_to_stop, on_error_line, |stdout| read_all(stdout, on_stdout)).await
 }
 
-/// The same, for a tool that says how far along it is in its own words on its
-/// error output: `on_error_line` is given each line, and answers whether it
-/// was a progress line, which is then kept out of what the tool said so a
-/// failure is reported with its own words only.
-pub(crate) async fn output_reporting(
-    builder: TokioCommand,
-    asked_to_stop: AskedToStop,
-    on_error_line: impl FnMut(&str) -> bool,
-) -> Result<std::process::Output> {
-    read_through(builder, asked_to_stop, on_error_line, |stdout| read_all(stdout, &|_| {})).await
-}
-
 /// Everything the tool writes, given piece by piece to `on_stdout` as it comes.
 async fn read_all(mut stdout: tokio::process::ChildStdout, on_stdout: &(dyn Fn(&[u8]) + Sync)) -> std::io::Result<Vec<u8>> {
     use tokio::io::AsyncReadExt;

@@ -1,10 +1,11 @@
 //! The models the server offers, and fetching them.
 //!
-//! A model is one big file. The few the server offers are written down with
-//! the address they are published at, their size and their checksum, which is
-//! what a download is checked against: a file that is not exactly the one
-//! written down is never kept. The address is part of what is written down and
-//! never of what is asked, so nobody can make the server fetch anything else.
+//! A model is one big file, or a few that only work together. Those of the
+//! models the server offers are written down with the address they are
+//! published at, their size and their checksum, which is what a download is
+//! checked against: a file that is not exactly the one written down is never
+//! kept. The address is part of what is written down and never of what is
+//! asked, so nobody can make the server fetch anything else.
 
 use std::path::Path;
 use std::time::Duration;
@@ -24,13 +25,27 @@ const TRIES: u32 = 6;
 pub struct Model {
     /// The word the interface and the database know it by.
     pub id: &'static str,
-    /// Its file in the server's folder.
-    pub file: &'static str,
+    /// Every file it needs. Two models may share one.
+    pub files: &'static [ModelFile],
+}
+
+impl Model {
+    /// What all its files weigh.
+    pub fn bytes(&self) -> u64 {
+        self.files.iter().map(|file| file.bytes).sum()
+    }
+}
+
+/// One file of a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelFile {
+    /// Its name in the server's folder.
+    pub name: &'static str,
     /// Where it is published, at the revision the checksum belongs to.
     pub url: &'static str,
-    /// What the file weighs, to the byte.
+    /// What it weighs, to the byte.
     pub bytes: u64,
-    /// The SHA-256 of the file, in lower case.
+    /// Its SHA-256, in lower case.
     pub sha256: &'static str,
 }
 
@@ -46,7 +61,7 @@ pub enum DownloadError {
     Stopped,
 }
 
-/// Fetches a model to `to`, whole and checked or not at all.
+/// Fetches a file to `to`, whole and checked or not at all.
 ///
 /// It is written beside the place it is going, hashed as it arrives, and put
 /// in its place with one rename once its size and its checksum are exactly
@@ -55,17 +70,17 @@ pub enum DownloadError {
 /// each cut would never arrive. `progress` is told how many bytes have
 /// arrived, and `stop` is asked between chunks whether to give up.
 pub async fn download(
-    model: &Model,
+    wanted: &ModelFile,
     to: &Path,
     progress: impl FnMut(u64),
     stop: impl Fn() -> bool,
 ) -> Result<(), DownloadError> {
-    fetch(model.url, model, to, Duration::from_secs(5), progress, stop).await
+    fetch(wanted.url, wanted, to, Duration::from_secs(5), progress, stop).await
 }
 
 async fn fetch(
     url: &str,
-    model: &Model,
+    wanted: &ModelFile,
     to: &Path,
     pause: Duration,
     mut progress: impl FnMut(u64),
@@ -86,11 +101,11 @@ async fn fetch(
         let mut tries = 0;
         loop {
             let before = arrived.bytes;
-            let outcome = more_of_it(&client, url, model.bytes, &mut file, &mut arrived, &mut progress, &stop).await;
+            let outcome = more_of_it(&client, url, wanted.bytes, &mut file, &mut arrived, &mut progress, &stop).await;
             tries = if arrived.bytes > before { 1 } else { tries + 1 };
             match outcome {
                 Err(DownloadError::Unreachable(why)) if tries < TRIES => {
-                    tracing::debug!(model = model.id, why, arrived = arrived.bytes, "the download of a model is taken up again");
+                    tracing::debug!(file = wanted.name, why, arrived = arrived.bytes, "the download of a model is taken up again");
                     tokio::time::sleep(pause * tries).await;
                     if stop() {
                         return Err(DownloadError::Stopped);
@@ -105,7 +120,7 @@ async fn fetch(
     drop(file);
 
     let checked = outcome.and_then(|()| {
-        if arrived.bytes == model.bytes && as_hexadecimal(&arrived.hash.finalize()) == model.sha256 {
+        if arrived.bytes == wanted.bytes && as_hexadecimal(&arrived.hash.finalize()) == wanted.sha256 {
             Ok(())
         } else {
             Err(DownloadError::NotTheModel)
@@ -180,11 +195,11 @@ fn as_hexadecimal(bytes: &[u8]) -> String {
     written
 }
 
-/// Whether the file on the disk is the whole model: cheap to ask, and enough
-/// to tell one that was put there by a download that finished from one that
-/// is missing or was cut. The content was checked when it arrived.
-pub fn is_whole(model: &Model, file: &Path) -> bool {
-    std::fs::metadata(file).is_ok_and(|found| found.is_file() && found.len() == model.bytes)
+/// Whether the file on the disk is the one wanted, whole: cheap to ask, and
+/// enough to tell one that was put there by a download that finished from one
+/// that is missing or was cut. The content was checked when it arrived.
+pub fn is_whole(wanted: &ModelFile, file: &Path) -> bool {
+    std::fs::metadata(file).is_ok_and(|found| found.is_file() && found.len() == wanted.bytes)
 }
 
 #[cfg(test)]
@@ -194,10 +209,9 @@ mod tests {
 
     use super::*;
 
-    /// What the test model weighs and hashes to: the word "hello".
-    const HELLO: Model = Model {
-        id: "test",
-        file: "test.gguf",
+    /// What the test file weighs and hashes to: the word "hello".
+    const HELLO: ModelFile = ModelFile {
+        name: "test.gguf",
         url: "",
         bytes: 5,
         sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
@@ -234,7 +248,7 @@ mod tests {
     #[tokio::test]
     async fn the_model_is_kept_once_it_is_exactly_the_one_written_down() {
         let folder = tempfile::tempdir().expect("folder");
-        let to = folder.path().join(HELLO.file);
+        let to = folder.path().join(HELLO.name);
         let (url, _) = serving(&[("200 OK", 5, b"hello")]).await;
         let told = fetched(&url, &to, false).await.expect("downloaded");
         assert_eq!(std::fs::read(&to).expect("kept"), b"hello");
@@ -246,7 +260,7 @@ mod tests {
     #[tokio::test]
     async fn a_line_that_drops_is_taken_up_again_where_it_was() {
         let folder = tempfile::tempdir().expect("folder");
-        let to = folder.path().join(HELLO.file);
+        let to = folder.path().join(HELLO.name);
         let (url, asked) = serving(&[
             ("200 OK", 5, b"he"),
             ("503 Service Unavailable", 0, b""),
@@ -266,7 +280,7 @@ mod tests {
     #[tokio::test]
     async fn a_file_that_is_not_the_model_is_never_kept() {
         let folder = tempfile::tempdir().expect("folder");
-        let to = folder.path().join(HELLO.file);
+        let to = folder.path().join(HELLO.name);
         // The right size with something else in it, then too much of it.
         for answer in [&[("200 OK", 5, b"world" as &[u8])], &[("200 OK", 14, b"hello and more" as &[u8])]] {
             let (url, _) = serving(answer).await;
@@ -279,7 +293,7 @@ mod tests {
     #[tokio::test]
     async fn a_download_that_is_stopped_leaves_nothing_and_a_refusal_is_said() {
         let folder = tempfile::tempdir().expect("folder");
-        let to = folder.path().join(HELLO.file);
+        let to = folder.path().join(HELLO.name);
         let (url, _) = serving(&[("200 OK", 5, b"hello")]).await;
         assert!(matches!(fetched(&url, &to, true).await, Err(DownloadError::Stopped)));
         assert!(!to.exists() && !to.with_extension("part").exists());
@@ -289,10 +303,21 @@ mod tests {
         assert!(!to.with_extension("part").exists());
     }
 
+    /// Every file the server may ever fetch.
+    #[test]
+    fn what_is_offered_is_pinned_to_a_revision_and_to_a_checksum() {
+        let offered = crate::speech_models::MODELS.iter().chain(&crate::translation_models::MODELS);
+        for file in offered.flat_map(|model| model.files) {
+            assert!(file.url.starts_with("https://huggingface.co/"), "{}", file.url);
+            assert!(file.url.ends_with(file.name) && !file.url.contains("/main/"), "{}", file.url);
+            assert!(file.sha256.len() == 64 && file.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()), "{}", file.name);
+        }
+    }
+
     #[test]
     fn a_file_that_is_missing_or_cut_is_not_a_whole_model() {
         let folder = tempfile::tempdir().expect("folder");
-        let file = folder.path().join(HELLO.file);
+        let file = folder.path().join(HELLO.name);
         assert!(!is_whole(&HELLO, &file));
         std::fs::write(&file, b"hel").expect("written");
         assert!(!is_whole(&HELLO, &file));

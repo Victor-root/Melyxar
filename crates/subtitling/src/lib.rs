@@ -25,7 +25,7 @@ pub use cues::cues_of;
 pub use sentences::{ends_a_sentence, is_sung, sentences_of};
 pub use spread::spread;
 pub use subrip::{parse, render};
-pub use text::{set_in_french, width};
+pub use text::{pieces, set_in_french, width};
 pub use words::{Word, without_loops};
 
 /// The most one row of a subtitle holds, in ordinary letters: what a

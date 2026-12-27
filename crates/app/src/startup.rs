@@ -238,6 +238,9 @@ pub async fn take_up_again_what_a_restart_cut_short(state: &AppState, cut_short:
 /// what is thrown away. None of them ever sits inside a media folder, so a
 /// media disk can stay mounted read only.
 pub fn prepare_directories(config: &Config) -> Result<()> {
+    // The recording of a video that was being listened to when the server was
+    // stopped: hundreds of megabytes nobody will come back for.
+    let _ = std::fs::remove_dir_all(config.directories.speech_scratch());
     for directory in [
         &config.directories.data,
         &config.directories.cache,

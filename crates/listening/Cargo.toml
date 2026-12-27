@@ -1,0 +1,19 @@
+[package]
+name = "melyxar-listening"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Writes down what is said in a recording, and when each word of it is."
+
+[dependencies]
+melyxar-llama = { workspace = true }
+melyxar-subtitling = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+whatlang = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

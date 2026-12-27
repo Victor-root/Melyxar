@@ -5,7 +5,7 @@
 //! in it, is more particular than any of this and is looked at first,
 //! elsewhere.
 
-use melyxar_core::media::{normalise_language, MediaSource, Track};
+use melyxar_core::media::{Generated, MediaSource, Track, normalise_language, usual_sound};
 use melyxar_core::user::SubtitleMode;
 
 use crate::decision::chosen_audio;
@@ -21,9 +21,7 @@ pub fn subtitle_by_mode<'a>(
     mode: SubtitleMode,
     read: Option<&str>,
 ) -> Option<&'a Track> {
-    let heard = chosen_audio(source, audio)
-        .and_then(|(track, _)| track.language.as_deref())
-        .map(normalise_language);
+    let heard = chosen_audio(source, audio).and_then(|(track, _)| language_heard(source, track));
     let read = read.map(normalise_language);
     let in_language = |track: &Track, language: &str| {
         track
@@ -87,6 +85,18 @@ pub fn subtitle_by_mode<'a>(
         SubtitleMode::FromTheFile => marked_by_the_file().or_else(smart),
         SubtitleMode::Never => None,
     }
+}
+
+/// The language a soundtrack is heard in: the one listening found in it, else
+/// the one written on it. A video somebody filmed seldom says its language, and
+/// what its camera wrote there is the camera's.
+fn language_heard(source: &MediaSource, sound: &Track) -> Option<String> {
+    let listened_to = usual_sound(&source.tracks).is_some_and(|(usual, _)| usual.id == sound.id);
+    let found = source
+        .subtitle_tracks()
+        .find(|(_, details)| listened_to && details.generated == Some(Generated::Heard))
+        .and_then(|(track, _)| track.language.as_deref());
+    found.or(sound.language.as_deref()).map(normalise_language)
 }
 
 #[cfg(test)]
@@ -232,6 +242,29 @@ mod tests {
         unsaid.language = None;
         let film = film(vec![unsaid, written_in("fre")]);
         assert_eq!(picked(&film, SubtitleMode::Smart, Some("fre")), None);
+    }
+
+    #[test]
+    fn a_video_is_heard_in_the_language_listening_found_in_it() {
+        let written_by_the_server = |language: &str, how: Generated| {
+            let mut track = written_in(language);
+            if let TrackKind::Subtitle(details) = &mut track.kind {
+                details.generated = Some(how);
+            }
+            track
+        };
+        let mut unsaid = heard_in("eng");
+        unsaid.language = None;
+        let abroad = film(vec![
+            unsaid,
+            written_by_the_server("eng", Generated::Heard),
+            written_by_the_server("fre", Generated::Translated),
+        ]);
+        assert_eq!(picked(&abroad, SubtitleMode::Smart, Some("fre")), whole("fre"), "its translation shows on its own");
+        assert_eq!(picked(&abroad, SubtitleMode::Smart, Some("eng")), None);
+
+        let at_home = film(vec![heard_in("eng"), written_by_the_server("fre", Generated::Heard)]);
+        assert_eq!(picked(&at_home, SubtitleMode::Smart, Some("fre")), None, "whatever its camera wrote on it");
     }
 
     #[test]

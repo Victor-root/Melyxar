@@ -906,7 +906,8 @@ mod tests {
              INSERT INTO library_roots (id, library_id, label, path)
              VALUES ('disk', 'videos', 'disk', '/videos');
              INSERT INTO works (id, library_id, kind, title, sort_title, added_at, updated_at)
-             VALUES ('video', 'videos', 'movie', 'video', 'video', '2026-12-27T00:00:00Z', '2026-12-27T00:00:00Z');",
+             VALUES ('video', 'videos', 'movie', 'video', 'video', '2026-12-27T00:00:00Z', '2026-12-27T00:00:00Z');
+             UPDATE server_settings SET speech_model = 'small';",
         )
         .execute(&pool)
         .await
@@ -983,12 +984,12 @@ mod tests {
                 ("in_korean".to_string(), None, None),
             ]
         );
-        let settings: (Option<String>, Option<String>) =
-            sqlx::query_as("SELECT translation_language, translation_model FROM server_settings")
+        let settings: (Option<String>, Option<String>, Option<String>) =
+            sqlx::query_as("SELECT translation_language, translation_model, speech_model FROM server_settings")
                 .fetch_one(&pool)
                 .await
                 .expect("read");
-        assert_eq!(settings, (Some("fr".to_string()), None));
+        assert_eq!(settings, (Some("fr".to_string()), None, None), "and no model of before is in use any more");
     }
 
     #[tokio::test]

@@ -1,18 +1,38 @@
 //! How much room a text takes, and how pieces of it are put side by side.
 
 /// Whether a character belongs to a script written without spaces between its
-/// words: Chinese characters, Japanese syllables, and their punctuation.
+/// words: Chinese characters, Japanese syllables, their punctuation, and Thai.
 pub(crate) fn is_unspaced(character: char) -> bool {
+    is_ideographic(character) || is_thai(character)
+}
+
+fn is_ideographic(character: char) -> bool {
     matches!(u32::from(character),
         0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF
         | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6
         | 0x20000..=0x3FFFD)
 }
 
+/// Whether a character is Thai, a sentence of which is one run of letters.
+fn is_thai(character: char) -> bool {
+    matches!(character, '\u{0E00}'..='\u{0E7F}')
+}
+
+/// Whether a run of Thai may not be cut between these two letters: a tone or a
+/// vowel goes with the letter it stands above or follows, and the vowels that
+/// are written first with the letter they are said after.
+fn hold_together(before: char, after: char) -> bool {
+    matches!(before, '\u{0E40}'..='\u{0E44}') || matches!(after, '\u{0E30}'..='\u{0E3A}' | '\u{0E45}'..='\u{0E4E}')
+}
+
+/// How many letters a piece of Thai has at the least: about a syllable, there
+/// being nothing to tell where its words end.
+const A_PIECE_OF_THAI: usize = 4;
+
 /// Whether a character takes the room of two ordinary letters. Korean does,
 /// and is written with spaces all the same.
 fn is_wide(character: char) -> bool {
-    is_unspaced(character) || matches!(u32::from(character), 0x1100..=0x115F | 0xAC00..=0xD7A3)
+    is_ideographic(character) || matches!(u32::from(character), 0x1100..=0x115F | 0xAC00..=0xD7A3)
 }
 
 /// How wide a text is on the screen, counted in ordinary letters.
@@ -24,7 +44,7 @@ pub fn width(text: &str) -> usize {
 /// words, and none between two characters of a script that has none.
 pub(crate) fn append(text: &mut String, piece: &str) {
     let touching = match (text.chars().next_back(), piece.chars().next()) {
-        (Some(before), Some(after)) => is_unspaced(before) && is_unspaced(after),
+        (Some(before), Some(after)) => after == ' ' || is_unspaced(before) && is_unspaced(after),
         _ => true,
     };
     if !touching {
@@ -71,11 +91,13 @@ fn is_a_break(character: char) -> bool {
 
 /// The smallest places a text may be cut at: its words, and each character of
 /// a script that puts no space between them, its punctuation staying with it.
+/// Thai is cut every few letters, and the space it has between two phrases
+/// comes with the second.
 ///
 /// A mark standing on its own stays with the word it goes with, the space
 /// between them made one that never breaks: French leaves a space before a
 /// question mark, and one alone at the start of a row looks like a mistake.
-pub(crate) fn pieces(text: &str) -> Vec<String> {
+pub fn pieces(text: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut opening: Option<String> = None;
     for word in text.split(is_a_break).filter(|word| !word.is_empty()) {
@@ -98,10 +120,20 @@ pub(crate) fn pieces(text: &str) -> Vec<String> {
         let mut open = false;
         for character in word.chars() {
             let stays = character.is_ascii_punctuation() || CLOSING.contains(&character) || ends_on_a_pause(character.encode_utf8(&mut [0; 4]));
+            let before = found.last().and_then(|last| last.chars().next_back());
+            let in_thai = is_thai(character) && before.is_some_and(is_thai);
             match found.last_mut() {
-                Some(last) if open && (stays || !(is_unspaced(character) || last.chars().next_back().is_some_and(is_unspaced))) => {
+                Some(last) if open && in_thai => {
+                    let too_short = last.trim_start().chars().count() < A_PIECE_OF_THAI;
+                    match too_short || before.is_some_and(|before| hold_together(before, character)) {
+                        true => last.push(character),
+                        false => found.push(character.to_string()),
+                    }
+                }
+                Some(last) if open && (stays || !(is_unspaced(character) || before.is_some_and(is_unspaced))) => {
                     last.push(character);
                 }
+                _ if in_thai => found.push(format!(" {character}")),
                 _ => found.push(character.to_string()),
             }
             open = true;
@@ -170,6 +202,15 @@ mod tests {
         assert_eq!(pieces("お母さん、今日は。"), ["お", "母", "さ", "ん、", "今", "日", "は。"]);
         assert_eq!(pieces("안녕 하세요"), ["안녕", "하세요"]);
         assert!(pieces("  ").is_empty());
+    }
+
+    #[test]
+    fn thai_is_cut_every_few_letters_and_never_inside_one_of_its_signs() {
+        let text = "\u{0E2A}\u{0E27}\u{0E31}\u{0E2A}\u{0E14}\u{0E35}\u{0E40}\u{0E1E}\u{0E37}\u{0E48}\u{0E2D}\u{0E19} \u{0E44}\u{0E1B}\u{0E44}\u{0E2B}\u{0E19}";
+        let cut = pieces(text);
+        assert_eq!(cut.iter().map(|piece| piece.chars().count()).collect::<Vec<_>>(), [4, 6, 2, 5, 1], "{cut:?}");
+        assert_eq!(joined(cut.iter().map(String::as_str)), text, "with its space back where it was");
+        assert_eq!(width("\u{0E2A}\u{0E27}"), 2, "and its letters are not wide");
     }
 
     #[test]

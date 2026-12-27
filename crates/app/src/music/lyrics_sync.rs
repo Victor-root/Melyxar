@@ -1,10 +1,11 @@
 //! Lining the lyrics of a song up with its sound, for an administrator.
 //!
-//! The song is listened to by the speech tool, which writes down the words it
-//! hears and when (see `melyxar_ffmpeg::speech`); the words of the lyrics are
-//! then laid beside them, and each line is moved to where its words are heard
-//! (see `melyxar_sound`). Listening to a song takes minutes, so this is a job
-//! of its own, started for one song and followed on the page.
+//! The song is listened to by the models that listen to videos, which write
+//! down the words they hear and when (see `melyxar_listening`); the words of
+//! the lyrics are then laid beside them, and each line is moved to where its
+//! words are heard (see `melyxar_sound`). Listening to a song can take a
+//! minute, so this is a job of its own, started for one song and followed on
+//! the page.
 //!
 //! What comes of it is kept as how far each line was moved, not as other
 //! lyrics: the words and stamps as written stay as they were, and the moves
@@ -12,22 +13,22 @@
 //! the same lines. What came of the attempt is kept too when nothing was
 //! moved, so the window can say why.
 //!
-//! The tool is never asked what is sung, since the words are known: what it
-//! hears is used only where it agrees with them. A song it cannot make out,
-//! because the music covers the voice, is left as it is and told so.
+//! What they hear is used only where it agrees with the lyrics, since the
+//! words are known. A song they cannot make out, because the music covers the
+//! voice, is left as it is and told so.
 
 use melyxar_core::id::WorkId;
 use melyxar_core::job::{JobKind, JobPriority, JobStep};
 use melyxar_core::user::User;
 use melyxar_database::music_lyrics_timing::LyricsTiming;
-use melyxar_ffmpeg::speech::{Listener, listen_for_words};
-use melyxar_ffmpeg::{AskedToStop, FfmpegError};
 use melyxar_jobs::{JobHandle, StartedJob};
+use melyxar_listening::Voice;
 use melyxar_sound::{HeardWord, LyricLine, Verdict, align};
 
+use crate::attendant::Halted;
 use crate::music::lyrics::found_lyrics;
 use crate::reach::may_read_the_work;
-use crate::speech::{Ready, ready, threads};
+use crate::speech::{Listener, Ready, ready};
 use crate::{AppError, AppState, Result};
 
 /// The longest song that is listened to: a song, not an audiobook, which
@@ -95,7 +96,7 @@ pub async fn start(state: &AppState, who: &User, song: WorkId) -> Result<Started
         .ok_or_else(|| AppError::Domain(melyxar_core::Error::not_found("these lyrics are not stamped line by line")))?;
     let Some(listening) = ready(state).await? else {
         return Err(AppError::Domain(melyxar_core::Error::dependency_missing(
-            "no speech tool or no listening model is set up",
+            "no program that listens or no listening model is set up",
         )));
     };
     let lines = lines_of(&found.lyrics.synced);
@@ -154,38 +155,27 @@ async fn line_up(
     let Some(file) = database.music_song_file(song).await? else {
         return Err(AppError::Domain(melyxar_core::Error::not_found("the song has no file on a disk")));
     };
-    let Some(tools) = state.tools() else {
-        return Err(AppError::Domain(melyxar_core::Error::dependency_missing("the media tools are missing")));
-    };
 
     handle.at_step(JobStep::ListeningToSong).await;
     // One song is the whole of this job, counted as itself in per cent.
     handle.size_up(0, 1).await;
     let name = file.path.file_name().map(|name| name.to_string_lossy().into_owned());
     handle.now_working_on(name.as_deref()).await;
-    let directories = &state.config().directories;
-    tokio::fs::create_dir_all(directories.speech_scratch()).await?;
-    let threads = threads(state).await?;
     tracing::debug!(%song, file = %file.path.display(), lines = lines.len(), "lyrics: the song is listened to for the words in it");
 
-    let heard = match listen_for_words(
-        tools,
-        Listener { tool: &listening.tool, model: &listening.model, threads },
-        &file.path,
-        &directories.speech_scratch(),
-        AskedToStop::when(handle.cancelled_when()),
-        |fraction| handle.element_at(fraction),
-    )
-    .await
-    {
-        Ok(heard) => heard,
+    let mut listener = Listener::new(state, handle, JobStep::ListeningToSong, &listening).await?;
+    let heard = match listener.listen_to(&file.path, None, Voice::Singing).await {
+        Ok(heard) => heard.words,
         // Called off: nothing is kept, and it is not a fault.
-        Err(FfmpegError::GivenUp) => return Ok(()),
-        Err(error) => return Err(error.into()),
+        Err(Halted::Stopped) => return Ok(()),
+        Err(Halted::Failed(error)) => return Err(error),
+        Err(error) => return Err(AppError::Domain(melyxar_core::Error::internal(error.to_string()))),
     };
+    // What is left is arithmetic: the models give back their memory first.
+    drop(listener);
 
     let words: Vec<HeardWord> =
-        heard.iter().map(|word| HeardWord { text: word.text.clone(), at_ms: word.from_ms }).collect();
+        heard.iter().map(|word| HeardWord { text: word.text.clone(), at_ms: word.from_ms as i64 }).collect();
     let sent = lines.clone();
     let alignment = tokio::task::spawn_blocking(move || align(&sent, &words))
         .await

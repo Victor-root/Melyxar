@@ -16,6 +16,10 @@ const HELD_WITHIN_MS: u64 = 700;
 const SHORTEST_PART: usize = 12;
 /// Nor so short in time, in milliseconds.
 const SHORTEST_SHOWN_MS: u64 = 900;
+/// A sentence that holds on one cue and was said within this is shown whole,
+/// however many cues it was said over: whoever speaks may pause after a word,
+/// and there is no cutting a translation at that word.
+const WHOLE_WITHIN_MS: u64 = 6_000;
 
 /// The cues of `text`, which says what `over` said, over the same time.
 pub fn spread(text: &str, over: &[Cue]) -> Vec<Cue> {
@@ -24,7 +28,10 @@ pub fn spread(text: &str, over: &[Cue]) -> Vec<Cue> {
     };
     let whole = width(text);
     let lasts = last.to_ms.saturating_sub(first.from_ms);
-    let wanted = over.len().max(whole.div_ceil(LONGEST_CUE));
+    let wanted = match whole <= LONGEST_CUE && lasts <= WHOLE_WITHIN_MS {
+        true => 1,
+        false => over.len().max(whole.div_ceil(LONGEST_CUE)),
+    };
     let most = (whole / SHORTEST_PART).min((lasts / SHORTEST_SHOWN_MS) as usize).max(1);
     let parts = parts_of(&pieces(text), wanted.min(most));
 
@@ -123,13 +130,22 @@ mod tests {
 
     #[test]
     fn a_sentence_over_two_cues_changes_where_the_original_did() {
-        let over = [cue(0, 2_400, "So when we got to the lake house,"), cue(2_500, 4_400, "there was nobody there.")];
+        let over = [cue(0, 3_400, "So when we got to the lake house,"), cue(3_900, 7_400, "there was nobody there.")];
         assert_eq!(
             spread("Alors quand on est arrivés à la maison du lac, il n'y avait personne.", &over),
             [
-                cue(0, 2_500, "Alors quand on est arrivés à la maison du lac,"),
-                cue(2_500, 4_400, "il n'y avait personne."),
+                cue(0, 3_900, "Alors quand on est arrivés à la maison du lac,"),
+                cue(3_900, 7_400, "il n'y avait personne."),
             ]
+        );
+    }
+
+    #[test]
+    fn a_sentence_that_holds_on_one_cue_is_not_cut_for_a_pause_in_it() {
+        let over = [cue(0, 1_000, "So,"), cue(1_900, 4_700, "what brings you to the land of the gatekeepers?")];
+        assert_eq!(
+            spread("Alors, qu'est-ce qui t'amène dans le pays des gardiens ?", &over),
+            [cue(0, 4_700, "Alors, qu'est-ce qui t'amène dans le pays des gardiens\u{a0}?")]
         );
     }
 
@@ -168,7 +184,7 @@ mod tests {
 
     #[test]
     fn a_translation_into_a_script_without_spaces_is_cut_too() {
-        let over = [cue(0, 2_000, "Yesterday we went to the lake house,"), cue(2_000, 5_000, "but nobody was there so we went home.")];
+        let over = [cue(0, 3_000, "Yesterday we went to the lake house,"), cue(3_000, 7_000, "but nobody was there so we went home.")];
         let text = "昨日は湖の家に行きましたが、誰もいなかったのでそのまま帰ることにしました。";
         let found = spread(text, &over);
         assert_eq!(found.len(), 2, "{found:?}");

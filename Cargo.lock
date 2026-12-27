@@ -1064,6 +1064,12 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "foldhash"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
+
+[[package]]
+name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
@@ -1236,13 +1242,24 @@ checksum = "8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888"
 
 [[package]]
 name = "hashbrown"
+version = "0.15.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
+dependencies = [
+ "allocator-api2",
+ "equivalent",
+ "foldhash 0.1.5",
+]
+
+[[package]]
+name = "hashbrown"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
 dependencies = [
  "allocator-api2",
  "equivalent",
- "foldhash",
+ "foldhash 0.2.0",
 ]
 
 [[package]]
@@ -2020,6 +2037,8 @@ dependencies = [
  "melyxar-import",
  "melyxar-jobs",
  "melyxar-library",
+ "melyxar-listening",
+ "melyxar-llama",
  "melyxar-media-probe",
  "melyxar-metadata",
  "melyxar-playback",
@@ -2163,6 +2182,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "melyxar-listening"
+version = "0.1.0"
+dependencies = [
+ "melyxar-llama",
+ "melyxar-subtitling",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "whatlang",
+]
+
+[[package]]
+name = "melyxar-llama"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "melyxar-media-probe"
 version = "0.1.0"
 dependencies = [
@@ -2279,14 +2327,9 @@ dependencies = [
 name = "melyxar-translate"
 version = "0.1.0"
 dependencies = [
- "http-body-util",
- "hyper",
- "hyper-util",
  "melyxar-subtitling",
  "serde",
  "serde_json",
- "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "tracing",
 ]
@@ -4523,6 +4566,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
 dependencies = [
  "rustls-pki-types",
+]
+
+[[package]]
+name = "whatlang"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f5e8f38b596e2a359b755342473520a99421e43658548c79489ee221b728c107"
+dependencies = [
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

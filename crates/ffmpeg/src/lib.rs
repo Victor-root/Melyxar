@@ -18,7 +18,6 @@ pub mod camera;
 pub mod capabilities;
 pub mod command;
 pub mod hardware;
-pub mod heard_words;
 pub mod images;
 pub mod listening;
 pub mod painting;
@@ -29,11 +28,10 @@ pub mod process;
 mod reading;
 pub mod song_analysis;
 pub mod song_cutting;
-pub mod speech;
-pub mod spoken_lines;
 pub mod sound;
 pub mod subtitles;
 pub mod thumbnails;
+pub mod voice;
 mod wide_gamut;
 
 use std::path::PathBuf;
@@ -176,18 +174,10 @@ fn sibling(reference: &std::path::Path, name: &str) -> Option<PathBuf> {
     candidate.exists().then_some(candidate)
 }
 
-/// Searches the directories listed in the environment search path.
-fn find_on_path(name: &str) -> Option<PathBuf> {
-    let search_path = std::env::var_os("PATH")?;
-    std::env::split_paths(&search_path)
-        .map(|directory| directory.join(name))
-        .find(|candidate| candidate.is_file())
-}
-
 /// The tools the tests run against.
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
-    use super::{find_on_path, ToolPaths, FFMPEG_MELYXAR};
+    use super::{ToolPaths, FFMPEG_MELYXAR};
 
     /// ffmpeg-melyxar where it is installed, and on a machine that only
     /// develops Melyxar, the encoder on its search path. The server itself
@@ -197,7 +187,11 @@ pub mod testing {
         let ffmpeg = if ours.is_file() {
             ours.to_path_buf()
         } else {
-            find_on_path("ffmpeg").expect("an encoder is installed on the machine running the tests")
+            let search_path = std::env::var_os("PATH").unwrap_or_default();
+            std::env::split_paths(&search_path)
+                .map(|directory| directory.join("ffmpeg"))
+                .find(|candidate| candidate.is_file())
+                .expect("an encoder is installed on the machine running the tests")
         };
         ToolPaths::at(&ffmpeg).expect("its analyser is installed beside it")
     }
