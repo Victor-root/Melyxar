@@ -203,6 +203,11 @@ private fun subtitlePanel(at: Int, track: SubtitleTrack) = Panel(
         stringResource(R.string.tv_track_forced) to yesOrNo(track.isForced),
         stringResource(R.string.tv_track_hearing_impaired) to yesOrNo(track.isHearingImpaired),
         stringResource(R.string.tv_track_external) to yesOrNo(track.isExternal),
+        stringResource(R.string.tv_track_generated) to when (track.generated) {
+            "heard" -> stringResource(R.string.tv_track_generated_heard)
+            "translated" -> stringResource(R.string.tv_track_generated_translated)
+            else -> null
+        },
         // Not a property of the file but of what playing it costs, and the
         // one thing here worth knowing before pressing play.
         stringResource(R.string.tv_track_burns_in) to yesOrNo(true).takeIf { track.burnsIn },

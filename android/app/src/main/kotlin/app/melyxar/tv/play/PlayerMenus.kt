@@ -404,7 +404,8 @@ internal fun wideGamutBrightnessName(step: String): Int = when (step) {
 }
 
 /** A track as a viewer tells it apart: its language, then what the sound is
- *  made of, then its own title. */
+ *  made of, then its own title. A subtitle the server wrote says so last:
+ *  nobody checked it. */
 @Composable
 private fun trackName(track: Track, at: Int, withSound: Boolean): String {
     val shownIn = LocalConfiguration.current.locales[0]
@@ -412,6 +413,11 @@ private fun trackName(track: Track, at: Int, withSound: Boolean): String {
         languageName(track.language, shownIn),
         if (withSound) listOfNotNull(soundName(track.codec), speakersName(track.channels)).joinToString(" ").ifBlank { null } else null,
         track.title?.takeIf { it.isNotBlank() },
+        when (track.generated) {
+            "heard" -> stringResource(R.string.tv_subtitle_heard)
+            "translated" -> stringResource(R.string.tv_subtitle_translated)
+            else -> null
+        },
     )
     return parts.joinToString(" · ").ifEmpty { stringResource(R.string.tv_track_unnamed, at + 1) }
 }

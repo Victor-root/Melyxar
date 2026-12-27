@@ -277,6 +277,8 @@ data class SubtitleTrack(
     val isForced: Boolean = false,
     val isHearingImpaired: Boolean = false,
     val isExternal: Boolean = false,
+    /** "heard" or "translated", for one the server wrote itself. */
+    val generated: String? = null,
     /** Painted into the picture by the server to be shown at all. */
     val burnsIn: Boolean = false,
 )
@@ -400,6 +402,9 @@ data class Track(
     val channels: Int? = null,
     /** A subtitle drawn as pictures, which has to be painted into the film. */
     val burnsIn: Boolean = false,
+    /** "heard" or "translated", for a subtitle the server wrote itself. It can
+     *  be wrong, and its name says what it is. */
+    val generated: String? = null,
     /** Where a subtitle of words is fetched on its own, as WebVTT. */
     val url: String? = null,
 )

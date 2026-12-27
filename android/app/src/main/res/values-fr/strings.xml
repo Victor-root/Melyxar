@@ -94,6 +94,8 @@
     <string name="tv_cannot_play">Ce film ne peut pas être lu ici.</string>
     <string name="tv_not_ready">Ce titre vient d’être ajouté et est encore en préparation. Réessayez dans quelques instants.</string>
     <string name="tv_track_unnamed">Piste %1$d</string>
+    <string name="tv_subtitle_heard">généré automatiquement</string>
+    <string name="tv_subtitle_translated">traduction automatique</string>
     <string name="tv_settings">Paramètres</string>
     <string name="tv_speed">Vitesse</string>
     <string name="tv_quality">Qualité</string>
@@ -601,6 +603,9 @@
     <string name="tv_track_forced">Forcé</string>
     <string name="tv_track_hearing_impaired">Pour malentendants</string>
     <string name="tv_track_external">Fichier externe</string>
+    <string name="tv_track_generated">Écrit par le serveur</string>
+    <string name="tv_track_generated_heard">D’après ce qui est entendu</string>
+    <string name="tv_track_generated_translated">Traduit de ce qui est entendu</string>
     <string name="tv_track_burns_in">Incrusté dans la vidéo</string>
     <string name="tv_brightness">Luminosité</string>
     <string name="tv_contrast">Contraste</string>

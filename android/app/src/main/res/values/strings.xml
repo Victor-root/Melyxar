@@ -93,6 +93,8 @@
     <string name="tv_cannot_play">This film cannot be played here.</string>
     <string name="tv_not_ready">This title has just been added and is still being prepared. Try again in a few moments.</string>
     <string name="tv_track_unnamed">Track %1$d</string>
+    <string name="tv_subtitle_heard">generated automatically</string>
+    <string name="tv_subtitle_translated">automatic translation</string>
     <string name="tv_settings">Settings</string>
     <string name="tv_speed">Speed</string>
     <string name="tv_quality">Quality</string>
@@ -585,6 +587,9 @@
     <string name="tv_track_forced">Forced</string>
     <string name="tv_track_hearing_impaired">For the hearing impaired</string>
     <string name="tv_track_external">External file</string>
+    <string name="tv_track_generated">Written by the server</string>
+    <string name="tv_track_generated_heard">From what is heard</string>
+    <string name="tv_track_generated_translated">Translated from what is heard</string>
     <string name="tv_track_burns_in">Burned into video</string>
     <string name="tv_brightness">Brightness</string>
     <string name="tv_contrast">Contrast</string>
