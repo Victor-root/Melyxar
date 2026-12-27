@@ -11,17 +11,18 @@ import type { Found } from "./api";
 import { standingOf } from "./standing";
 import { useRequests } from "./store";
 
-export function StandingBar({ found, onAsk }: { found: Found; onAsk: () => void }) {
+export function StandingBar({ found, onAsk, large = false }: { found: Found; onAsk: () => void; large?: boolean }) {
   const { t } = useSettings();
   const { mine } = useRequests();
   const standing = standingOf(found, mine);
+  const button = large ? "button button-accent button-large" : "button button-accent";
   const others = standing.is === "here" ? 0 : standing.others;
   return (
     <div className="request-standing">
       {standing.is === "here" && (
         <>
           <span className="state-pill state-ok">{t("requests.here")}</span>
-          <Link className="button button-accent" to={`/work/${standing.workId}`}>
+          <Link className={button} to={`/work/${standing.workId}`}>
             {t("requests.open")}
           </Link>
         </>
@@ -38,7 +39,7 @@ export function StandingBar({ found, onAsk }: { found: Found; onAsk: () => void 
               {t("requests.here_in_part", { seasons: seasonsNamed(standing.heldSeasons, t) })}
             </span>
           )}
-          <button type="button" className="button button-accent" onClick={onAsk}>
+          <button type="button" className={button} onClick={onAsk}>
             {others > 0 ? t("requests.ask_too") : t("requests.ask")}
           </button>
         </>

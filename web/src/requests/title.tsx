@@ -144,7 +144,7 @@ export function RequestTitlePage() {
           </p>
 
           <div className="work-actions">
-            <StandingBar found={found} onAsk={() => setAsking(true)} />
+            <StandingBar found={found} onAsk={() => setAsking(true)} large />
             {hosted && (
               <button type="button" className="button button-large" onClick={() => setTrailer(hosted)}>
                 <TrailerIcon size={22} />

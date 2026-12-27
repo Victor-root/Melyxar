@@ -594,7 +594,8 @@
      one line. The inner room is kept narrow enough for the first two to share
      a row on a small phone, where the resume and start-again pair would
      otherwise each take a row of its own. */
-  .work-actions > .button {
+  .work-actions > .button,
+  .work-actions > .request-standing > .button {
     flex: 0 1 auto;
     padding-inline: 18px;
     white-space: nowrap;
