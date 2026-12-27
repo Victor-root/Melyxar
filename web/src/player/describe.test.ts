@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlaybackTrack } from "../api";
-import { trackName } from "./describe";
+import { asRate, asSize, reasonsListed, trackName } from "./describe";
 
 const said = (key: string) => key;
 
@@ -16,5 +16,27 @@ describe("trackName", () => {
 
   it("says nothing of the sound of a subtitle", () => {
     expect(trackName(track({ codec: "subrip" }), said, "fr")).toBe("Français");
+  });
+});
+
+describe("reasonsListed", () => {
+  it("gives one line to each reason, starting with a capital", () => {
+    const wording = (key: string) => (key === "reason.a" ? "this device does not read it" : "the audio is too wide");
+    expect(reasonsListed([{ code: "a" }, { code: "b" }], wording)).toEqual([
+      "This device does not read it",
+      "The audio is too wide",
+    ]);
+  });
+
+  it("lists nothing when nothing was decided", () => {
+    expect(reasonsListed([], said)).toEqual([]);
+  });
+});
+
+describe("units", () => {
+  it("keeps a unit with its number when a line wraps", () => {
+    expect(asRate(3_800_000)).toBe("3.8\u00a0Mb/s");
+    expect(asRate(481_000)).toBe("481\u00a0kb/s");
+    expect(asSize(10_100_000_000)).toBe("10.1\u00a0GB");
   });
 });

@@ -1714,6 +1714,14 @@ melyxar-picture.player-video {
   font-variant-numeric: tabular-nums;
 }
 
+.facts-is-line {
+  display: block;
+}
+
+.facts-is-line + .facts-is-line {
+  margin-top: 4px;
+}
+
 /* A number that says the machine is not keeping up. */
 .facts-behind {
   color: var(--accent-bright);

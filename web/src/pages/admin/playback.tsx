@@ -37,6 +37,7 @@ import {
   KEEPING_UP,
   pictureDone,
   pictureHeld,
+  reasonsListed,
   reasonsSaid,
   soundHeld,
 } from "../../player/describe";
@@ -388,23 +389,35 @@ function WatchCard({
   );
 }
 
-/** One fact of the details: a name and what it is, or nothing at all. */
+/** One fact of the details: a name and what it is, or nothing at all. Several
+ *  lines, such as the reasons of a decision, are listed one to a line. */
 function Fact({
   name,
   is,
   behind = false,
 }: {
   name: string;
-  is: string | null;
+  is: string | string[] | null;
   behind?: boolean;
 }) {
-  if (is === null || is === "") {
+  const lines = typeof is === "string" ? [is] : (is ?? []);
+  if (lines.length === 0 || lines[0] === "") {
     return null;
   }
   return (
     <>
       <dt>{name}</dt>
-      <dd className={behind ? "watch-behind" : undefined}>{is}</dd>
+      <dd className={behind ? "watch-behind" : undefined}>
+        {lines.length > 1 ? (
+          <ul className="watch-reasons">
+            {lines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        ) : (
+          lines[0]
+        )}
+      </dd>
     </>
   );
 }
@@ -426,7 +439,10 @@ function WatchDetails({ watched, t }: { watched: Watched; t: Wording }) {
               name={t("facts.method")}
               is={t(`playback.${decision.method}`)}
             />
-            <Fact name={t("facts.why")} is={reasonsSaid(decision.reasons, t)} />
+            <Fact
+              name={t("facts.why")}
+              is={reasonsListed(decision.reasons, t)}
+            />
             <Fact
               name={t("facts.working")}
               is={producing ? asWork(producing, t) : null}
@@ -502,7 +518,7 @@ function WatchDetails({ watched, t }: { watched: Watched; t: Wording }) {
         </section>
       )}
 
-      <section className="watch-details-across">
+      <section>
         <h4>{t("admin.col.device")}</h4>
         <dl>
           <Fact

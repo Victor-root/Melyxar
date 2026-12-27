@@ -25,7 +25,7 @@ import {
   KEEPING_UP,
   pictureDone,
   pictureHeld,
-  reasonsSaid,
+  reasonsListed,
   soundDone,
   soundHeld,
 } from "./describe";
@@ -66,24 +66,32 @@ function readTheElement(element: Picture): WhatTheBrowserSays {
   };
 }
 
-/** One line of the panel: a name and what it is, or nothing at all. */
+/** One line of the panel: a name and what it is, or nothing at all. Several
+ *  lines, such as the reasons of a decision, are listed one to a line. */
 function Line({
   name,
   is,
   behind = false,
 }: {
   name: string;
-  is: string | null;
+  is: string | string[] | null;
   /** Marks the one number on this panel that can be bad news. */
   behind?: boolean;
 }) {
-  if (is === null || is === "") {
+  const lines = typeof is === "string" ? [is] : (is ?? []);
+  if (lines.length === 0 || lines[0] === "") {
     return null;
   }
   return (
     <div className="facts-line">
       <span className="facts-name">{name}</span>
-      <span className={behind ? "facts-is facts-behind" : "facts-is"}>{is}</span>
+      <span className={behind ? "facts-is facts-behind" : "facts-is"}>
+        {lines.map((line) => (
+          <span key={line} className="facts-is-line">
+            {line}
+          </span>
+        ))}
+      </span>
     </div>
   );
 }
@@ -180,7 +188,7 @@ export function PlaybackFacts({ plan, video, session, t, onClose }: Props) {
         <section className="facts-block facts-block-across">
           <h3>{t("facts.stream")}</h3>
           <Line name={t("facts.method")} is={t(`playback.${plan.method}`)} />
-          <Line name={t("facts.why")} is={reasonsSaid(plan.reasons, t)} />
+          <Line name={t("facts.why")} is={reasonsListed(plan.reasons, t)} />
           {/* The one number here that can be bad news, and the reason the
               maintainer asked for this panel: a machine producing the film
               more slowly than it plays will stop the picture, and nothing

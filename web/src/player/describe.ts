@@ -23,8 +23,8 @@ export function asRate(bits: number | null): string | null {
     return null;
   }
   return bits >= 1_000_000
-    ? `${(bits / 1_000_000).toFixed(bits >= 10_000_000 ? 0 : 1)} Mb/s`
-    : `${Math.round(bits / 1_000)} kb/s`;
+    ? `${(bits / 1_000_000).toFixed(bits >= 10_000_000 ? 0 : 1)}\u00a0Mb/s`
+    : `${Math.round(bits / 1_000)}\u00a0kb/s`;
 }
 
 /** How the tool's work reads, when it is doing any.
@@ -44,12 +44,21 @@ export function asWork(working: Producing, t: Wording): string {
 /** A size in bytes, as somebody reads one. */
 export function asSize(bytes: number): string {
   const giga = bytes / 1_000_000_000;
-  return giga >= 1 ? `${giga.toFixed(1)} GB` : `${Math.round(bytes / 1_000_000)} MB`;
+  return giga >= 1 ? `${giga.toFixed(1)}\u00a0GB` : `${Math.round(bytes / 1_000_000)}\u00a0MB`;
+}
+
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Every reason behind the answer, in one line. */
 export function reasonsSaid(reasons: { code: string }[], t: Wording): string | null {
   return reasons.length > 0 ? reasons.map((reason) => t(`reason.${reason.code}`)).join(" · ") : null;
+}
+
+/** Every reason behind the answer, one to a line, each starting like a sentence. */
+export function reasonsListed(reasons: { code: string }[], t: Wording): string[] {
+  return reasons.map((reason) => capitalised(t(`reason.${reason.code}`)));
 }
 
 /** The same reasons inside a sentence, one after the other. */
@@ -63,9 +72,9 @@ export function pictureHeld(picture: NonNullable<FilmHolds["picture"]>, t: Wordi
     picture.codec.toUpperCase(),
     picture.profile,
     `${picture.width}x${picture.height}`,
-    picture.bit_depth ? `${picture.bit_depth} bit` : null,
+    picture.bit_depth ? `${picture.bit_depth}\u00a0bit` : null,
     picture.hdr ? t(`facts.hdr.${picture.hdr}`) : null,
-    picture.frame_rate ? `${picture.frame_rate.toFixed(3)} fps` : null,
+    picture.frame_rate ? `${picture.frame_rate.toFixed(3)}\u00a0fps` : null,
     asRate(picture.bitrate),
   ]
     .filter(Boolean)
@@ -91,7 +100,7 @@ export function soundHeld(sound: NonNullable<FilmHolds["sound"]>, t: Wording): s
   return [
     sound.codec.toUpperCase(),
     sound.channel_layout ?? t("facts.channels", { count: sound.channels }),
-    sound.sample_rate ? `${(sound.sample_rate / 1000).toFixed(1)} kHz` : null,
+    sound.sample_rate ? `${(sound.sample_rate / 1000).toFixed(1)}\u00a0kHz` : null,
     asRate(sound.bitrate),
   ]
     .filter(Boolean)

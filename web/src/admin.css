@@ -1644,22 +1644,21 @@
   margin-left: auto;
 }
 
-/* What the file holds beside what is made of it, under the card. */
+/* What the file holds beside what is made of it, under the card. Every block
+   shares one column of names, so the values line up from one block to the
+   next. */
 .watch-details {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-  gap: var(--gap) var(--gap-wide);
-  padding: 12px 14px 14px;
+  --watch-name: 9.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-wide);
+  padding: 16px 14px 18px;
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface-deep) 35%, transparent);
 }
 
-.watch-details-across {
-  grid-column: 1 / -1;
-}
-
 .watch-details h4 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--gap-tight);
   color: var(--text-faint);
   font-size: 11px;
   font-weight: 650;
@@ -1669,10 +1668,11 @@
 
 .watch-details dl {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 12px;
+  grid-template-columns: var(--watch-name) minmax(0, 1fr);
+  gap: 6px var(--gap-wide);
   margin: 0;
   font-size: 12.5px;
+  line-height: 1.45;
 }
 
 .watch-details dt {
@@ -1682,6 +1682,48 @@
 .watch-details dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.watch-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.watch-reasons li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.watch-reasons li::before {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+/* Too narrow for a column of names beside the values: each name sits above
+   its value. */
+@container (max-width: 520px) {
+  .watch-details dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .watch-details dd {
+    margin-bottom: var(--gap);
+  }
+
+  .watch-details dd:last-child {
+    margin-bottom: 0;
+  }
 }
 
 /* A narrow card puts its picture above its words, across the whole card. */
