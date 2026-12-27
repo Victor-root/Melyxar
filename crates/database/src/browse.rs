@@ -674,6 +674,50 @@ impl Database {
         Ok(WorkPage { cards, next })
     }
 
+    /// Every work met on its own that a condition keeps, newest first, as
+    /// cards for the one looking: what somebody or some studio has here.
+    ///
+    /// The condition speaks of the work as `w`, and its question marks are
+    /// bound in order.
+    pub(crate) async fn everything_that(
+        &self,
+        condition: &str,
+        bound: &[String],
+        viewer: UserId,
+        within: Option<&[LibraryId]>,
+        held: &HeldBack,
+    ) -> Result<Vec<WorkCard>> {
+        let Some(inside) = kept_inside(within, "w.library_id") else {
+            return Ok(Vec::new());
+        };
+        let mut query = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {WHAT_A_CARD_IS}
+               FROM works w
+              WHERE ({condition}) AND {}{inside}{}
+              ORDER BY w.release_year IS NULL, w.release_year DESC, w.sort_title",
+            met_on_its_own("w."),
+            held.work_shown("w")
+        )));
+        for value in bound {
+            query = query.bind(value);
+        }
+        for granted in within.iter().copied().flatten() {
+            query = query.bind(granted.to_db_string());
+        }
+        if let Some(held) = held.bound() {
+            query = query.bind(held);
+        }
+        let mut cards = query
+            .fetch_all(self.reader())
+            .await?
+            .iter()
+            .map(card_from_row)
+            .collect::<Result<Vec<_>>>()?;
+        self.attach_posters(&mut cards).await?;
+        self.attach_viewer_state(viewer, &mut cards, held).await?;
+        Ok(cards)
+    }
+
     /// One work as its card, with what this viewer has made of it.
     ///
     /// What the page of a work carries for the marks it shares with every

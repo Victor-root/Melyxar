@@ -12,7 +12,7 @@ use melyxar_core::time::{now, Millis, Timestamp};
 use melyxar_core::work::{IdentificationNote, IdentificationState, SeriesStatus};
 use sqlx::{AssertSqlSafe, Row, Sqlite, Transaction};
 
-use crate::convert::{int_to_bool, timestamp_to_text};
+use crate::convert::{int_to_bool, parse_id, timestamp_to_text};
 use crate::{Database, DatabaseError, Result};
 
 /// A work that still carries the name read off where it sits on disk.
@@ -1088,20 +1088,32 @@ impl Database {
 
     /// Genres of a work, in order.
     pub async fn work_genres(&self, work_id: WorkId) -> Result<Vec<String>> {
-        self.linked_names(work_id, &GENRES).await
+        let genres = self.linked_names(work_id, &GENRES).await?;
+        Ok(genres.into_iter().map(|genre| genre.name).collect())
     }
 
     /// Studios of a work, in order.
-    pub async fn work_studios(&self, work_id: WorkId) -> Result<Vec<String>> {
+    pub async fn work_studios(&self, work_id: WorkId) -> Result<Vec<Named<NameId>>> {
         self.linked_names(work_id, &STUDIOS).await
     }
 
-    async fn linked_names(&self, work_id: WorkId, link: &LinkStatements) -> Result<Vec<String>> {
+    async fn linked_names(
+        &self,
+        work_id: WorkId,
+        link: &LinkStatements,
+    ) -> Result<Vec<Named<NameId>>> {
         let rows = sqlx::query(link.list)
             .bind(work_id.to_db_string())
             .fetch_all(self.reader())
             .await?;
-        rows.iter().map(|row| Ok(row.try_get("name")?)).collect()
+        rows.iter()
+            .map(|row| {
+                Ok(Named {
+                    id: parse_id(row.try_get("id")?)?,
+                    name: row.try_get("name")?,
+                })
+            })
+            .collect()
     }
 
     /// Who is credited on a work, leads first.
@@ -1150,17 +1162,25 @@ impl Database {
             .collect()
     }
 
-    /// The collection a work belongs to, if any.
-    pub async fn work_collection(&self, work_id: WorkId) -> Result<Option<String>> {
+    /// The collection a work belongs to, if any: its saga, before one it was
+    /// put in by hand.
+    pub async fn work_collection(&self, work_id: WorkId) -> Result<Option<Named<CollectionId>>> {
         let row = sqlx::query(
-            "SELECT collections.name FROM collections
+            "SELECT collections.id, collections.name FROM collections
              JOIN collection_items ON collection_items.collection_id = collections.id
-             WHERE collection_items.work_id = ? LIMIT 1",
+             WHERE collection_items.work_id = ?
+             ORDER BY collections.origin = 'provider' DESC, collections.sort_name LIMIT 1",
         )
         .bind(work_id.to_db_string())
         .fetch_optional(self.reader())
         .await?;
-        row.map(|row| Ok(row.try_get("name")?)).transpose()
+        row.map(|row| {
+            Ok(Named {
+                id: parse_id(row.try_get("id")?)?,
+                name: row.try_get("name")?,
+            })
+        })
+        .transpose()
     }
 }
 
@@ -1182,6 +1202,14 @@ async fn set_external_id(
     Ok(())
 }
 
+/// Something a work belongs to that is shared with others, a studio or a
+/// saga: its name, and what its own page is opened by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named<I> {
+    pub id: I,
+    pub name: String,
+}
+
 /// The statements behind one of the shared name tables.
 ///
 /// Written out rather than built, so no statement here is ever assembled from
@@ -1199,7 +1227,7 @@ pub(crate) const GENRES: LinkStatements = LinkStatements {
     insert: "INSERT INTO genres (id, name) VALUES (?, ?)",
     clear: "DELETE FROM work_genres WHERE work_id = ?",
     link: "INSERT INTO work_genres (work_id, genre_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-    list: "SELECT genres.name FROM genres
+    list: "SELECT genres.id, genres.name FROM genres
            JOIN work_genres ON work_genres.genre_id = genres.id
            WHERE work_genres.work_id = ? ORDER BY genres.name",
 };
@@ -1209,7 +1237,7 @@ pub(crate) const STUDIOS: LinkStatements = LinkStatements {
     insert: "INSERT INTO studios (id, name) VALUES (?, ?)",
     clear: "DELETE FROM work_studios WHERE work_id = ?",
     link: "INSERT INTO work_studios (work_id, studio_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-    list: "SELECT studios.name FROM studios
+    list: "SELECT studios.id, studios.name FROM studios
            JOIN work_studios ON work_studios.studio_id = studios.id
            WHERE work_studios.work_id = ? ORDER BY studios.name",
 };
@@ -1717,8 +1745,9 @@ mod tests {
             database.work_genres(work.id).await.expect("read"),
             vec!["Drame", "Thriller"]
         );
+        let studios = database.work_studios(work.id).await.expect("read");
         assert_eq!(
-            database.work_studios(work.id).await.expect("read"),
+            studios.iter().map(|studio| studio.name.as_str()).collect::<Vec<_>>(),
             vec!["Invented Pictures"]
         );
         assert_eq!(
@@ -1726,6 +1755,7 @@ mod tests {
                 .work_collection(work.id)
                 .await
                 .expect("read")
+                .map(|saga| saga.name)
                 .as_deref(),
             Some("Harbour Trilogy")
         );

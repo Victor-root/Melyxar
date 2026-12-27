@@ -5,7 +5,7 @@
 //! so the wording a client sees does not depend on which route it knocked at.
 
 use melyxar_core::id::{
-    CollectionId, DeviceId, LibraryId, MediaSourceId, NotificationId, PasskeyId, PersonId,
+    CollectionId, DeviceId, LibraryId, MediaSourceId, NameId, NotificationId, PasskeyId, PersonId,
     PlaybackClientId, PlaylistId, RequestId, TrackId, UserId, WorkId,
 };
 
@@ -38,6 +38,10 @@ pub(crate) fn parse_works(values: &[String]) -> Result<Vec<WorkId>> {
 
 pub(crate) fn parse_person(value: &str) -> Result<PersonId> {
     parse(value, "person")
+}
+
+pub(crate) fn parse_studio(value: &str) -> Result<NameId> {
+    parse(value, "studio")
 }
 
 pub(crate) fn parse_library(value: &str) -> Result<LibraryId> {

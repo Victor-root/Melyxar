@@ -379,6 +379,17 @@
   color: var(--text);
 }
 
+/* The colour of the text around it: a list of names, not a row of links. */
+.work-credit-name {
+  color: inherit;
+  text-decoration: none;
+}
+
+.work-credit-name:hover,
+.work-credit-name:focus-visible {
+  text-decoration: underline;
+}
+
 .work-links {
   display: flex;
   flex-wrap: wrap;

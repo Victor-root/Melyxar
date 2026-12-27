@@ -6,7 +6,7 @@
 //! each is ten times the weight for text nobody reads there.
 
 use crate::account::Viewer;
-use crate::identifiers::{parse_library, parse_person, parse_work};
+use crate::identifiers::{parse_library, parse_person, parse_studio, parse_work};
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::Request;
@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use melyxar_app::catalogue::UpNext;
 use melyxar_app::browse::{BrowseRequest, Initial, WorkCard, WorkOrder, DEFAULT_PAGE};
-use melyxar_app::detail::{CarryOn, ChildWork, Credit, Version, WorkDetail};
+use melyxar_app::detail::{CarryOn, ChildWork, Credit, Named, Version, WorkDetail};
 use melyxar_app::folder_watch::WatchState;
 use melyxar_app::picture::StoredImage;
 use melyxar_app::AppState;
@@ -56,6 +56,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/works/{id}/photo", axum::routing::get(photo))
         .route("/api/v1/people/{id}", axum::routing::get(person))
+        .route("/api/v1/studios/{id}", axum::routing::get(studio))
         .route("/api/v1/home", axum::routing::get(home))
         .route("/api/v1/home/new-episodes", axum::routing::get(new_episodes))
 }
@@ -858,6 +859,33 @@ async fn person(
 }
 
 // ---------------------------------------------------------------------------
+// One studio
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+struct StudioView {
+    id: String,
+    name: String,
+    /// What of its making this viewer can open, newest first.
+    works: Vec<CardView>,
+}
+
+async fn studio(
+    State(state): State<AppState>,
+    Viewer(who): Viewer,
+    Path(id): Path<String>,
+) -> Result<Json<StudioView>> {
+    let page = melyxar_app::studios::studio_page(&state, &who, parse_studio(&id)?)
+        .await?
+        .ok_or_else(|| ServerError::not_found("no studio with that identifier"))?;
+    Ok(Json(StudioView {
+        id: page.id.to_string(),
+        name: page.name,
+        works: page.works.iter().map(card_view).collect(),
+    }))
+}
+
+// ---------------------------------------------------------------------------
 // One work
 // ---------------------------------------------------------------------------
 
@@ -888,8 +916,8 @@ struct WorkView {
     /// a scan could only number is drawn in the language it is being read in.
     has_own_name: bool,
     genres: Vec<String>,
-    studios: Vec<String>,
-    collection: Option<String>,
+    studios: Vec<NamedView>,
+    collection: Option<NamedView>,
     cast: Vec<CreditView>,
     /// Who plays in this episode alone. Empty for anything else.
     guest_stars: Vec<CreditView>,
@@ -998,6 +1026,20 @@ struct AncestorView {
     /// The series' own mark, drawn as it draws its title. Empty for anything
     /// that is not a series.
     logo: Vec<ImageView>,
+}
+
+/// A studio or a saga, and what its own page is opened by.
+#[derive(Debug, Serialize)]
+struct NamedView {
+    id: String,
+    name: String,
+}
+
+fn named_view<I: ToString>(named: &Named<I>) -> NamedView {
+    NamedView {
+        id: named.id.to_string(),
+        name: named.name.clone(),
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -1281,8 +1323,8 @@ fn work_view(detail: &WorkDetail) -> WorkView {
         has_own_name: its_own_name(detail.work.kind, detail.work.ordinal, &detail.work.title)
             .is_some(),
         genres: detail.genres.clone(),
-        studios: detail.studios.clone(),
-        collection: detail.collection.clone(),
+        studios: detail.studios.iter().map(named_view).collect(),
+        collection: detail.collection.as_ref().map(named_view),
         cast: detail
             .credits
             .iter()

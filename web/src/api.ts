@@ -993,6 +993,12 @@ export interface Ancestor {
 /** Whether a series is still made. */
 export type SeriesStatus = "continuing" | "ended" | "canceled";
 
+/** A studio or a saga, and what its own page is opened by. */
+export interface Named {
+  id: string;
+  name: string;
+}
+
 export interface Work {
   id: string;
   library_id: string;
@@ -1021,8 +1027,8 @@ export interface Work {
    *  the language the page is being read in. */
   has_own_name: boolean;
   genres: string[];
-  studios: string[];
-  collection: string | null;
+  studios: Named[];
+  collection: Named | null;
   cast: Credit[];
   /** Who plays in this episode alone. Empty for anything else. */
   guest_stars: Credit[];
@@ -1081,6 +1087,11 @@ export interface Person {
   birthplace: string | null;
   photo: Picture[];
   /** What of theirs this account can open, newest first. */
+  works: Card[];
+}
+
+/** One studio, and what of its making this account can open, newest first. */
+export interface Studio extends Named {
   works: Card[];
 }
 
@@ -2436,6 +2447,7 @@ export const api = {
     return get<EpisodeCard[]>(`/api/v1/episodes?${parameters}`, signal);
   },
   person: (id: string, signal?: AbortSignal) => get<Person>(`/api/v1/people/${id}`, signal),
+  studio: (id: string, signal?: AbortSignal) => get<Studio>(`/api/v1/studios/${id}`, signal),
   jobs: (signal?: AbortSignal) => get<Jobs>("/api/v1/jobs", signal),
   /* The mode says how much to go over. Left out, the server does what it has
      always done, which is to fill in what is missing. */

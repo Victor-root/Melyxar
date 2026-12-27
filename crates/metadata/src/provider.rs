@@ -276,6 +276,7 @@ pub struct PersonDetails {
     pub born_on: Option<String>,
     pub died_on: Option<String>,
     pub birthplace: Option<String>,
+    pub photo_path: Option<String>,
 }
 
 /// A series of films the provider groups together.

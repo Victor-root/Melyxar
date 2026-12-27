@@ -106,14 +106,14 @@ const CREW_ORDER = ["director", "writer", "composer", "producer"];
  * Groups the crew so one person credited three times is read once per part,
  * and puts the parts in that order.
  */
-export function groupCrew(crew: { name: string; role: string }[]): [string, string[]][] {
-  const grouped = new Map<string, string[]>();
+export function groupCrew<C extends { name: string; role: string }>(crew: C[]): [string, C[]][] {
+  const grouped = new Map<string, C[]>();
   for (const credit of crew) {
-    const names = grouped.get(credit.role) ?? [];
-    if (!names.includes(credit.name)) {
-      names.push(credit.name);
+    const people = grouped.get(credit.role) ?? [];
+    if (!people.some((one) => one.name === credit.name)) {
+      people.push(credit);
     }
-    grouped.set(credit.role, names);
+    grouped.set(credit.role, people);
   }
 
   return Array.from(grouped.entries()).sort(([left], [right]) => {

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use melyxar_core::fingerprint;
-use melyxar_core::id::WorkId;
+use melyxar_core::id::{PersonId, WorkId};
 use melyxar_core::orientation::Orientation;
 use melyxar_core::time::Millis;
 use melyxar_database::images::StoredImage;
@@ -555,6 +555,28 @@ where
     .await;
 
     prepared.iter().sum()
+}
+
+/// Fetches the face of one person, for a page about them that has none yet.
+///
+/// The cast gets theirs as a film is identified. Whoever made the film is
+/// only a name on its page, so their face waits until somebody opens theirs.
+pub async fn store_the_photo_of(
+    state: &AppState,
+    provider: &impl MetadataProvider,
+    person: PersonId,
+    path: &str,
+) {
+    let Some(tools) = state.tools() else {
+        return;
+    };
+    let owner = person.to_db_string();
+    if let Err(error) = store_one(state, provider, tools, Kind::Photo, &owner, path).await {
+        tracing::warn!(
+            error = %error,
+            "a face could not be prepared; the page shows an initial instead"
+        );
+    }
 }
 
 /// What preparing one picture left behind.

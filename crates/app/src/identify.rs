@@ -1970,7 +1970,10 @@ mod tests {
             _external_id: &str,
             _language: &str,
         ) -> melyxar_metadata::provider::Result<melyxar_metadata::PersonDetails> {
-            Ok(melyxar_metadata::PersonDetails::default())
+            Ok(melyxar_metadata::PersonDetails {
+                photo_path: Some("/behind-the-camera.jpg".to_string()),
+                ..Default::default()
+            })
         }
 
         async fn search(
@@ -3104,6 +3107,7 @@ mod tests {
                 .work_collection(work.id)
                 .await
                 .expect("read")
+                .map(|saga| saga.name)
                 .as_deref(),
             Some("Harbour Trilogy")
         );
@@ -4517,8 +4521,18 @@ mod tests {
             .expect("a director was credited");
         assert!(
             director.photo.is_empty(),
-            "a page reads the crew as names, so their faces are never fetched"
+            "the page of a film reads the crew as names, so it fetches no face of theirs"
         );
+        let theirs = crate::people::person_page_asking(
+            &state,
+            &crate::a_viewer(&state).await,
+            director.person_id,
+            Some(provider.as_ref()),
+        )
+        .await
+        .expect("read")
+        .expect("present");
+        assert_eq!(theirs.photo.len(), 2, "their own page is what brings their face");
     }
 
     #[tokio::test]

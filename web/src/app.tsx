@@ -49,6 +49,7 @@ import { SearchPage } from "./pages/search";
 import { CollectionPage, CollectionsPage } from "./pages/collections";
 import { LinkPage } from "./pages/link";
 import { PersonPage } from "./pages/person";
+import { StudioPage } from "./pages/studio";
 import { PlaylistPage, PlaylistsPage } from "./pages/playlists";
 import { KeptPlaces } from "./scrolling";
 import { WorkPage } from "./pages/work";
@@ -282,6 +283,7 @@ function BehindTheDoor() {
                 <Route path="/watch-later" element={<LibraryPage libraries={libraries.all} />} />
                 <Route path="/work/:id" element={<WorkPage />} />
                 <Route path="/person/:id" element={<PersonPage />} />
+                <Route path="/studio/:id" element={<StudioPage />} />
                 <Route path="/collections" element={<CollectionsPage />} />
                 <Route path="/collection/:id" element={<CollectionPage />} />
                 <Route path="/playlists" element={<PlaylistsPage />} />

@@ -5,7 +5,7 @@
 //! opens with one, and on a television that is the difference between a page
 //! that appears and a page that assembles itself in front of you.
 
-use melyxar_core::id::{MediaSourceId, PersonId, WorkId};
+use melyxar_core::id::{CollectionId, MediaSourceId, NameId, PersonId, WorkId};
 use melyxar_core::media::{Chapter, Track};
 use melyxar_core::time::{Millis, Timestamp};
 use melyxar_core::work::{SeriesStatus, Work, WorkKind};
@@ -19,6 +19,8 @@ use crate::{AppState, Result};
 
 /// One work hanging under another, as a page carries it.
 pub use melyxar_database::catalogue::ChildWork;
+/// A studio or a saga, by its name and what its page is opened by.
+pub use melyxar_database::metadata::Named;
 
 /// How many works the row of alike ones holds: a few screens of it, and
 /// never the whole genre.
@@ -38,14 +40,14 @@ pub struct WorkDetail {
     /// Whether a series is still made. Nothing for anything else.
     pub series_status: Option<SeriesStatus>,
     pub genres: Vec<String>,
-    pub studios: Vec<String>,
+    pub studios: Vec<Named<NameId>>,
     /// Who is credited, leads first, then the parts behind the camera. For an
     /// episode, its series' cast and its own crew.
     pub credits: Vec<Credit>,
     /// Who plays in this episode alone. Empty for anything else.
     pub guest_stars: Vec<Credit>,
     /// The saga this film belongs to, when it belongs to one.
-    pub collection: Option<String>,
+    pub collection: Option<Named<CollectionId>>,
     pub images: Vec<StoredImage>,
     /// Every copy on disk, so a page can offer a choice between them.
     pub versions: Vec<Version>,

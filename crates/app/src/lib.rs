@@ -58,6 +58,7 @@ pub mod schedule;
 pub mod segments;
 pub mod server;
 pub mod startup;
+pub mod studios;
 pub mod state;
 pub mod speech;
 pub mod subtitles;

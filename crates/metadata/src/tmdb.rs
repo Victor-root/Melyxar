@@ -831,6 +831,8 @@ struct RawPerson {
     #[serde(default)]
     place_of_birth: Option<String>,
     #[serde(default)]
+    profile_path: Option<String>,
+    #[serde(default)]
     translations: Option<RawPersonTranslations>,
 }
 
@@ -870,6 +872,7 @@ fn person_from(raw: RawPerson) -> PersonDetails {
         born_on: written(raw.birthday),
         died_on: written(raw.deathday),
         birthplace: written(raw.place_of_birth),
+        photo_path: written(raw.profile_path),
     }
 }
 
@@ -1285,7 +1288,7 @@ mod tests {
     fn a_life_not_written_in_the_language_asked_for_is_read_in_english() {
         let raw: RawPerson = serde_json::from_str(
             r#"{"biography": "", "birthday": "1970-04-02", "deathday": null,
-                "place_of_birth": "Harbourtown",
+                "place_of_birth": "Harbourtown", "profile_path": "/face.jpg",
                 "translations": {"translations": [
                     {"iso_639_1": "de", "data": {"biography": "Am Meer geboren."}},
                     {"iso_639_1": "en", "data": {"biography": "Born by the sea. "}}
@@ -1299,6 +1302,7 @@ mod tests {
                 born_on: Some("1970-04-02".to_string()),
                 died_on: None,
                 birthplace: Some("Harbourtown".to_string()),
+                photo_path: Some("/face.jpg".to_string()),
             }
         );
 

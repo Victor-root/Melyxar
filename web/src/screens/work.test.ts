@@ -1,9 +1,10 @@
 /*
- * Where a work is described elsewhere, in the order the page shows it.
+ * Who made a work and where it is described elsewhere, in the order the page
+ * shows them.
  */
 
 import { describe, expect, it } from "vitest";
-import { linksOf, playingAddress } from "./work";
+import { groupCrew, linksOf, playingAddress } from "./work";
 
 describe("linksOf", () => {
   it("puts the site most of the page comes from first", () => {
@@ -21,6 +22,22 @@ describe("linksOf", () => {
     ];
     expect(linksOf(ids, "movie").map((entry) => entry.provider)).toEqual(["tmdb"]);
     expect(linksOf(ids, "episode")).toEqual([]);
+  });
+});
+
+describe("groupCrew", () => {
+  it("reads one person once per part, whoever made the film first", () => {
+    const crew = [
+      { person_id: "p2", name: "Ben Oak", role: "producer" },
+      { person_id: "p1", name: "Ada Moss", role: "writer" },
+      { person_id: "p1", name: "Ada Moss", role: "writer" },
+      { person_id: "p1", name: "Ada Moss", role: "director" },
+    ];
+    expect(groupCrew(crew).map(([role, people]) => [role, people.map((one) => one.person_id)])).toEqual([
+      ["director", ["p1"]],
+      ["writer", ["p1"]],
+      ["producer", ["p2"]],
+    ]);
   });
 });
 

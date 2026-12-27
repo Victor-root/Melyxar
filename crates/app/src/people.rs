@@ -40,7 +40,7 @@ pub async fn person_page(state: &AppState, who: &User, id: PersonId) -> Result<O
     person_page_asking(state, who, id, provider.as_deref()).await
 }
 
-async fn person_page_asking(
+pub(crate) async fn person_page_asking(
     state: &AppState,
     who: &User,
     id: PersonId,
@@ -80,6 +80,9 @@ async fn person_page_asking(
                     died_on: said.died_on,
                     birthplace: said.birthplace,
                 };
+                if let (Some(path), true) = (&said.photo_path, face_of(state, id).await?.is_empty()) {
+                    crate::images::store_the_photo_of(state, provider, id, path).await;
+                }
                 database.describe_person(id, &description).await?;
                 if let Some(described) = database.person(id).await? {
                     person = described;
@@ -94,18 +97,23 @@ async fn person_page_asking(
         }
     }
 
-    let photo = database
-        .images_of("person", &id.to_db_string())
-        .await?
-        .into_iter()
-        .filter(|image| image.image_kind == "photo")
-        .collect();
-
     Ok(Some(PersonPage {
         person,
-        photo,
+        photo: face_of(state, id).await?,
         works,
     }))
+}
+
+/// Every size of a person's face, largest first. Empty while none was fetched.
+async fn face_of(state: &AppState, id: PersonId) -> Result<Vec<StoredImage>> {
+    let images = state
+        .database()
+        .images_of("person", &id.to_db_string())
+        .await?;
+    Ok(images
+        .into_iter()
+        .filter(|image| image.image_kind == "photo")
+        .collect())
 }
 
 #[cfg(test)]
@@ -150,6 +158,7 @@ mod tests {
                 born_on: Some("1970-04-02".to_string()),
                 died_on: None,
                 birthplace: Some("Harbourtown".to_string()),
+                photo_path: Some("/face.jpg".to_string()),
             })
         }
 

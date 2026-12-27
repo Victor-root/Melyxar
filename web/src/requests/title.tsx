@@ -168,10 +168,10 @@ export function RequestTitlePage() {
           )}
 
           <dl className="work-credits">
-            {groupCrew(page.crew).map(([role, names]) => (
+            {groupCrew(page.crew).map(([role, people]) => (
               <div key={role} className="work-credit">
                 <dt>{t(`credit.${role}`)}</dt>
-                <dd>{names.join(", ")}</dd>
+                <dd>{people.map((one) => one.name).join(", ")}</dd>
               </div>
             ))}
             {page.studios.length > 0 && (

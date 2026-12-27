@@ -7,9 +7,9 @@
 
 use melyxar_core::id::{LibraryId, PersonId, UserId};
 use melyxar_core::time::{now, Timestamp};
-use sqlx::{AssertSqlSafe, Row};
+use sqlx::Row;
 
-use crate::browse::{kept_inside, met_on_its_own, WorkCard, WHAT_A_CARD_IS};
+use crate::browse::WorkCard;
 use crate::held_back::HeldBack;
 use crate::convert::{parse_optional_timestamp, timestamp_to_text};
 use crate::{Database, Result};
@@ -107,40 +107,20 @@ impl Database {
         within: Option<&[LibraryId]>,
         held: &HeldBack,
     ) -> Result<Vec<WorkCard>> {
-        let Some(inside) = kept_inside(within, "w.library_id") else {
-            return Ok(Vec::new());
-        };
-        let mut query = sqlx::query(AssertSqlSafe(format!(
-            "SELECT {WHAT_A_CARD_IS}
-               FROM works w
-              WHERE (w.id IN (SELECT work_id FROM credits WHERE person_id = ?)
-                     OR w.id IN (SELECT season.parent_id
-                                   FROM credits c
-                                   JOIN works episode ON episode.id = c.work_id
-                                   JOIN works season ON season.id = episode.parent_id
-                                  WHERE c.person_id = ? AND episode.kind = 'episode'))
-                AND {}{inside}{}
-              ORDER BY w.release_year IS NULL, w.release_year DESC, w.sort_title",
-            met_on_its_own("w."),
-            held.work_shown("w")
-        )))
-        .bind(person.to_db_string())
-        .bind(person.to_db_string());
-        for granted in within.iter().copied().flatten() {
-            query = query.bind(granted.to_db_string());
-        }
-        if let Some(held) = held.bound() {
-            query = query.bind(held);
-        }
-        let rows = query.fetch_all(self.reader()).await?;
-
-        let mut cards = rows
-            .iter()
-            .map(crate::browse::card_from_row)
-            .collect::<Result<Vec<_>>>()?;
-        self.attach_posters(&mut cards).await?;
-        self.attach_viewer_state(viewer, &mut cards, held).await?;
-        Ok(cards)
+        let person = person.to_db_string();
+        self.everything_that(
+            "w.id IN (SELECT work_id FROM credits WHERE person_id = ?)
+             OR w.id IN (SELECT season.parent_id
+                           FROM credits c
+                           JOIN works episode ON episode.id = c.work_id
+                           JOIN works season ON season.id = episode.parent_id
+                          WHERE c.person_id = ? AND episode.kind = 'episode')",
+            &[person.clone(), person],
+            viewer,
+            within,
+            held,
+        )
+        .await
     }
 }
 

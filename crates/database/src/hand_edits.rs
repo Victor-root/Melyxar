@@ -93,7 +93,12 @@ impl Database {
             community_rating: row.try_get("community_rating")?,
             age_rating_label: row.try_get("age_rating_label")?,
             genres: self.work_genres(work_id).await?,
-            studios: self.work_studios(work_id).await?,
+            studios: self
+                .work_studios(work_id)
+                .await?
+                .into_iter()
+                .map(|studio| studio.name)
+                .collect(),
             credits: self
                 .work_credits(work_id)
                 .await?

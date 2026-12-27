@@ -426,5 +426,13 @@ mod tests {
         assert!(!database.rename_collection(saga.id, "Other", "other").await.expect("refused"));
         assert!(!database.delete_collection(saga.id).await.expect("refused"));
         assert!(database.hand_made_collections_of(first).await.expect("read").is_empty());
+
+        let by_hand = database.create_collection("A list", "a list").await.expect("created");
+        assert!(database.add_to_collection(by_hand, &[first]).await.expect("added"));
+        assert_eq!(
+            database.work_collection(first).await.expect("read").map(|one| one.id),
+            Some(saga.id),
+            "the page of a film names its saga before a list somebody made"
+        );
     }
 }

@@ -10,10 +10,10 @@
  * like it, and at the very end what the files hold.
  */
 
-import { memo, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import type { Card as CardData, Child, PlaybackPlan, RemoteOrder, Version, Work } from "../api";
+import type { Card as CardData, Child, Named, PlaybackPlan, RemoteOrder, Version, Work } from "../api";
 import { useAccount } from "../account";
 import { useTold } from "../asking";
 import { WayBackUp } from "../components/ancestry";
@@ -731,22 +731,22 @@ function Credits({ work }: { work: Work }) {
   }
   return (
     <dl className="work-credits">
-      {groupCrew(work.crew).map(([role, names]) => (
+      {groupCrew(work.crew).map(([role, people]) => (
         <div key={role} className="work-credit">
           <dt>{t(`credit.${role}`)}</dt>
-          <dd>{names.join(", ")}</dd>
+          <CreditNames of="person" named={people.map((one) => ({ id: one.person_id, name: one.name }))} />
         </div>
       ))}
       {work.studios.length > 0 && (
         <div className="work-credit">
           <dt>{t("media.studios")}</dt>
-          <dd>{work.studios.join(", ")}</dd>
+          <CreditNames of="studio" named={work.studios} />
         </div>
       )}
       {work.collection && (
         <div className="work-credit">
           <dt>{t("work.saga")}</dt>
-          <dd>{work.collection}</dd>
+          <CreditNames of="collection" named={[work.collection]} />
         </div>
       )}
       {/* Only the ones that really lead somewhere: a season and an episode
@@ -771,6 +771,22 @@ function Credits({ work }: { work: Work }) {
         </div>
       )}
     </dl>
+  );
+}
+
+/** Names in a row, each opening the page of whoever or whatever it names. */
+function CreditNames({ of, named }: { of: "person" | "studio" | "collection"; named: Named[] }) {
+  return (
+    <dd>
+      {named.map((one, index) => (
+        <Fragment key={one.id}>
+          {index > 0 && ", "}
+          <Link className="work-credit-name" to={`/${of}/${one.id}`}>
+            {one.name}
+          </Link>
+        </Fragment>
+      ))}
+    </dd>
   );
 }
 
