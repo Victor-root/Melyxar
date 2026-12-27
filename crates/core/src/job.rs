@@ -67,11 +67,11 @@ pub enum JobKind {
     /// Downloads one of the models that listen. Kept as a job so the page
     /// shows how far it has got, and the person who started it can stop it.
     DownloadSpeechModel,
-    /// Translates into French the subtitles that listening wrote in English.
-    /// A task of its own, after the listening and never during it.
+    /// Translates the subtitles that listening wrote. A task of its own, after
+    /// the listening and never during it.
     TranslateSubtitles,
-    /// Downloads the model that translates. Kept as a job for the same reason
-    /// as the ones that listen.
+    /// Downloads a model that translates. Kept as a job for the same reason as
+    /// the ones that listen.
     DownloadTranslationModel,
     /// Listens to a song to line the lines of its lyrics up with the words
     /// sung. Asked for by an administrator for one song, and a task of its own
@@ -208,17 +208,19 @@ pub enum JobStep {
     ListeningToSpeech,
     /// Downloading a model that listens.
     DownloadingSpeechModel,
-    /// Translating the subtitle of each video into French.
+    /// Translating the subtitle heard in each video.
     TranslatingSubtitles,
-    /// Downloading the model that translates.
+    /// Downloading a model that translates.
     DownloadingTranslationModel,
     /// Listening to a song for the words sung in it.
     ListeningToSong,
+    /// Waiting for a film being converted to be over, the machine left to it.
+    GivingWayToPlayback,
 }
 
 impl JobStep {
     /// Every step there is, for the same reason as the kinds above.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::WalkingFolders,
         Self::ReadingNamesAgain,
         Self::AnalysingFiles,
@@ -241,6 +243,7 @@ impl JobStep {
         Self::TranslatingSubtitles,
         Self::DownloadingTranslationModel,
         Self::ListeningToSong,
+        Self::GivingWayToPlayback,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -267,6 +270,7 @@ impl JobStep {
             Self::TranslatingSubtitles => "translating_subtitles",
             Self::DownloadingTranslationModel => "downloading_translation_model",
             Self::ListeningToSong => "listening_to_song",
+            Self::GivingWayToPlayback => "giving_way_to_playback",
         }
     }
 
@@ -294,6 +298,7 @@ impl JobStep {
             "translating_subtitles" => Some(Self::TranslatingSubtitles),
             "downloading_translation_model" => Some(Self::DownloadingTranslationModel),
             "listening_to_song" => Some(Self::ListeningToSong),
+            "giving_way_to_playback" => Some(Self::GivingWayToPlayback),
             _ => None,
         }
     }

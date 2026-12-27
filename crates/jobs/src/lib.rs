@@ -146,6 +146,15 @@ impl JobHandle {
         }
     }
 
+    /// Says what the job is at while it waits, or that it is back at its work,
+    /// with everything counted so far kept.
+    pub async fn shown_at(&self, step: JobStep) {
+        tracing::debug!(job = %self.id, step = step.as_str(), "a job is shown at a step, its count kept");
+        if let Err(error) = self.database.show_job_at(self.id, step).await {
+            tracing::warn!(job = %self.id, error = %error, "the step of a job could not be recorded");
+        }
+    }
+
     /// Says how much work there turned out to be.
     ///
     /// Called once the job has sized its work up, which is usually after its
@@ -478,6 +487,25 @@ mod tests {
 
     async fn runner() -> JobRunner {
         JobRunner::new(Database::open_in_memory().await.expect("database opens"))
+    }
+
+    #[tokio::test]
+    async fn a_job_that_waits_says_so_and_keeps_its_count() {
+        let runner = runner().await;
+        let started = runner
+            .start(JobKind::TranslateSubtitles, JobPriority::REQUESTED, None, |handle| async move {
+                handle.at_step(JobStep::TranslatingSubtitles).await;
+                handle.size_up(0, 5).await;
+                handle.advance(3).await;
+                handle.shown_at(JobStep::GivingWayToPlayback).await;
+                Ok(())
+            })
+            .await
+            .expect("job started");
+        started.completion.await.expect("the task ran");
+        let stored = runner.database().job(started.id).await.expect("read").expect("present");
+        assert_eq!(stored.step, Some(JobStep::GivingWayToPlayback));
+        assert_eq!((stored.progress_done, stored.progress_total), (3, Some(5)));
     }
 
     #[tokio::test]

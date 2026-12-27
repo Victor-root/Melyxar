@@ -172,6 +172,17 @@ impl Database {
         Ok(())
     }
 
+    /// Says what a job is at without its count starting over: a wait in the
+    /// middle of a pass, which goes on afterwards from where it was.
+    pub async fn show_job_at(&self, id: JobId, step: JobStep) -> Result<()> {
+        sqlx::query("UPDATE jobs SET step = ? WHERE id = ?")
+            .bind(step.as_str())
+            .bind(id.to_db_string())
+            .execute(self.writer())
+            .await?;
+        Ok(())
+    }
+
     /// Says what a job is on at this very moment, or that it is on nothing.
     ///
     /// Written straight away rather than at the next beat, like the pass it
