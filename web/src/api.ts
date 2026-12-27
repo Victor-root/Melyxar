@@ -2380,6 +2380,8 @@ export interface BrowseOptions {
   favourites?: boolean;
   /** Only what this account put aside to watch later, a narrowing too. */
   watchLater?: boolean;
+  /** Only what this account never started, started or watched. */
+  seen?: Seen;
   /** Only the libraries of one kind, whichever libraries those are. */
   kind?: LibraryKind;
   /** Cards laid down, which want a wide picture beside their poster. */
@@ -2401,6 +2403,7 @@ export function browseQuery(options: BrowseOptions): string {
   if (options.initial) parameters.set("initial", options.initial);
   if (options.favourites) parameters.set("favourites", "true");
   if (options.watchLater) parameters.set("watch_later", "true");
+  if (options.seen) parameters.set("seen", options.seen);
   if (options.kind) parameters.set("kind", options.kind);
   if (options.wide) parameters.set("wide", "true");
   return parameters.toString();

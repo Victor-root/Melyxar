@@ -345,7 +345,7 @@ export function Picker<T extends string>({
   /** Drawn ahead of the value, for a field standing alone with no label. */
   icon?: ReactNode;
   /** What the shut field reads, when shorter than the line in the list. */
-  fieldWording?: string;
+  fieldWording?: ReactNode;
   /** Opens from the foot of the screen on a phone rather than under the field. */
   sheetOnAPhone?: boolean;
   /** Drawn as a button wearing this class with this mark alone, the value
@@ -431,7 +431,10 @@ export function Picker<T extends string>({
     };
   }, [open]);
 
-  const shown = fieldWording ?? options.find(([option]) => option === value)?.[1] ?? "";
+  const chosen = options.find(([option]) => option === value)?.[1] ?? "";
+  const shown = fieldWording ?? chosen;
+  /** The same, read aloud. */
+  const said = typeof shown === "string" ? shown : chosen;
 
   /* Up and down walk the lines, the way every list anybody has used does. */
   const walk = (event: React.KeyboardEvent) => {
@@ -488,7 +491,7 @@ export function Picker<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-label={`${label}: ${shown}`}
+        aria-label={`${label}: ${said}`}
         disabled={disabled}
         onClick={() => setOpen((was) => !was)}
       >

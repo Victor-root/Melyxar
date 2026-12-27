@@ -16,7 +16,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import type { Card, Filters, LibraryKind } from "../api";
+import type { Card, Filters, LibraryKind, Seen } from "../api";
 import { useAsked, wasAbandoned } from "../asking";
 import { keep, recall } from "../kept";
 import { KINDS } from "../libraries";
@@ -37,6 +37,9 @@ const READ_AHEAD = 2000;
 /** The orderings a library can be read in. */
 export const ORDERS = ["title", "added_at", "release_year", "community_rating", "runtime"] as const;
 
+/** Where somebody can be in a work, as a grid is narrowed by it. */
+export const SEEN = ["not_started", "in_progress", "watched"] as const satisfies readonly Seen[];
+
 /** What the viewer has narrowed the library down to, as the address holds it. */
 export interface Narrowing {
   library: string | undefined;
@@ -46,6 +49,8 @@ export interface Narrowing {
   decade: number | undefined;
   search: string | undefined;
   unidentified: boolean;
+  /** Only what this account never started, started or watched. */
+  seen: Seen | undefined;
   /** Only what this account marked. A view rather than a library, so it
       sorts, filters and pages like everything else. */
   favourites: boolean;
@@ -147,6 +152,7 @@ export function useBrowsing(wide: boolean): Browsing {
   const decade = parameters.get("decade") ? Number(parameters.get("decade")) : undefined;
   const search = parameters.get("search") ?? undefined;
   const unidentified = parameters.get("unidentified") === "true";
+  const seen = SEEN.find((one) => one === parameters.get("seen"));
   /* Read from the path rather than from a parameter: the favourites are a
      place somebody goes to, and a place is an address. */
   const favourites = pathname === "/favourites";
@@ -165,12 +171,13 @@ export function useBrowsing(wide: boolean): Browsing {
       decade,
       search,
       unidentified,
+      seen,
       favourites,
       watchLater,
       kind: asked.kind,
       wide,
     };
-  }, [id, order, descending, genre, decade, search, unidentified, favourites, watchLater, scope, wide]);
+  }, [id, order, descending, genre, decade, search, unidentified, seen, favourites, watchLater, scope, wide]);
 
   /* The cards gathered so far, with the choices they answer. Kept under
      those choices as they grow, so a grid walked back to is drawn again

@@ -26,7 +26,7 @@ import { landOn, onceMade, scrollerOf } from "../landing";
 import { firstBlockReaching, letterOfTheTopRow } from "../letters";
 import { cardShapeOf, nameOfKind } from "../libraries";
 import { LIBRARY_VIEWS, layoutOf } from "../library-views";
-import { ORDERS, useBrowsing } from "../screens/browsing";
+import { ORDERS, SEEN, useBrowsing } from "../screens/browsing";
 import { useSettings } from "../settings";
 import { useTabPage } from "../tab-page";
 
@@ -50,7 +50,7 @@ export function LibraryPage({
   const view = (opened && libraryViews[opened]) || "posters";
   const { narrowing, choose, cards: read, more, loadMore, reach, loading, failed, filters } =
     useBrowsing(view === "thumbnails");
-  const { order, descending, genre, decade, search, unidentified, favourites, watchLater } =
+  const { order, descending, genre, decade, search, unidentified, seen, favourites, watchLater } =
     narrowing;
   /* A view of what this account marked holds what is marked now, not what
      was marked when the server was asked: a card taken off it here, or by
@@ -58,14 +58,21 @@ export function LibraryPage({
      other grid holds what the server read, whatever its marks. */
   const marks = useMarks();
   const keeps = favourites ? marks.favouriteOf : watchLater ? marks.watchLaterOf : null;
+  /* The same for a grid of what was never watched, begun or watched. What was
+     sent is kept as long as nothing was said since: a series begun by half an
+     episode is among those begun, though its card counts none watched. */
+  const { seenOf } = marks;
   /* A card deleted from here leaves at once as well, and leaves the grid
      rather than a hole in it. The same list when nothing left, so the grid
      is not drawn again for a mark that took nothing out of it. */
   const { goneOf } = marks;
   const cards = useMemo(() => {
-    const kept = read.filter((card) => !goneOf(card.id) && (keeps === null || keeps(card)));
+    const kept = read.filter((card) => {
+      const stillThere = seen === undefined || seenOf(card) === card.seen || seenOf(card) === seen;
+      return !goneOf(card.id) && (keeps === null || keeps(card)) && stillThere;
+    });
     return kept.length === read.length ? read : kept;
-  }, [read, keeps, goneOf]);
+  }, [read, keeps, goneOf, seen, seenOf]);
   const library = libraries.find((entry) => entry.id === narrowing.library);
   const layout = layoutOf(view, cardShapeOf(library?.kind ?? narrowing.kind));
   useTabPage(
@@ -84,6 +91,11 @@ export function LibraryPage({
   /* What somebody filmed themselves is never waiting for a name, so there is
      nothing to narrow to. */
   const awaitsNames = library?.kind !== "home_media" && narrowing.kind !== "home_media";
+  /* Not where the account's marks are not kept, nor over what somebody filmed
+     themselves, whose folders are never watched. A search and what is put
+     aside for later are short enough as they are. */
+  const offersSeen =
+    awaitsNames && (library ? opened !== undefined && library.keeps_watched_marks : favourites);
   /* In a library, offered only while something there still waits for a
      name, and kept while it is on, so the last one named does not take the
      way back out with it. A grid over several libraries has no count. */
@@ -111,7 +123,7 @@ export function LibraryPage({
   const [starts, setStarts] = useState<{ work: string; letter: string } | null>(null);
   useEffect(
     () => setStarts(null),
-    [order, descending, genre, decade, search, unidentified, narrowing.library, narrowing.kind],
+    [order, descending, genre, decade, search, unidentified, seen, narrowing.library, narrowing.kind],
   );
   /* The letter of the titles at the top of the screen, lit on the rail. */
   const [reading, setReading] = useState<string | null>(null);
@@ -284,7 +296,7 @@ export function LibraryPage({
       </span>
 
       {opened && (
-        <span className="browse-field">
+        <span className="browse-field browse-field-view">
           <span className="browse-label">{t("library.view")}</span>
           <Picker
             value={view}
@@ -295,6 +307,15 @@ export function LibraryPage({
             label={t("library.view")}
           />
         </span>
+      )}
+
+      {offersSeen && (
+        <Narrower
+          label={t("library.filter.seen")}
+          value={seen ?? ""}
+          options={SEEN.map((value) => [value, t(`library.seen.${value}`)])}
+          onPick={(value) => choose("seen", value || null)}
+        />
       )}
 
       {filters && filters.genres.length > 0 && (
@@ -372,7 +393,7 @@ export function LibraryPage({
           {/* What the library holds, not what has been scrolled to so far: a
               grid that counts its own loaded cards tells the viewer how far
               they have scrolled, which nobody asked. */}
-          {library && !search && !genre && decade === undefined && !unidentified && !favourites && !watchLater && (
+          {library && !search && !genre && decade === undefined && !unidentified && !seen && !favourites && !watchLater && (
             <span className="count">{t("library.count", { count: library.works })}</span>
           )}
         </div>
@@ -389,7 +410,7 @@ export function LibraryPage({
           <div className="browse-bar">
             {/* Putting files in and the files nobody named stand in the same
                 piece as the choices, each set apart by the same hairline. */}
-            <div className="browse-piece">
+            <div className={`browse-piece${opened ? " browse-piece-long" : ""}`}>
               {fields}
               {library && account?.may_upload && (
                 <span className="browse-field">
@@ -524,6 +545,18 @@ function Narrower({
         options={[["", t("library.filter.any")], ...options]}
         onPick={onPick}
         label={label}
+        /* Where the bar is too short for the names of its choices, one set to
+           nothing says its name in the place of "Any". */
+        fieldWording={
+          value ? undefined : (
+            <>
+              <span className="browse-any">{t("library.filter.any")}</span>
+              <span className="browse-any-name" aria-hidden="true">
+                {label}
+              </span>
+            </>
+          )
+        }
       />
       {value && (
         <button

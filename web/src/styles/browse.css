@@ -91,6 +91,11 @@
   white-space: nowrap;
 }
 
+/* Said in the place of "Any" by a filter whose name has given way. */
+.browse-any-name {
+  display: none;
+}
+
 /* The name and what it is set to stand on one line of writing. Each centred
    in a box of its own height, the bigger letters of the value sat a pixel or
    two lower than the name. */
@@ -282,9 +287,8 @@
 
   /* The presses give way first, keeping their icons: they matter less than
      the names of the choices, without which a bar of values reads as a row
-     of "Any". Measured on the longest piece, in French: three choices,
-     putting files in and the files nobody named want 805 points whole, 575
-     with the presses down to their icons. */
+     of "Any". The piece of an opened library, the longest by far, has steps
+     of its own further down. */
   @container (max-width: 840px) {
     .browse-press .press-words {
       display: none;
@@ -302,6 +306,57 @@
 
     .browse-field + .browse-field::before {
       margin-right: 4px;
+    }
+  }
+
+  /* Measured in French on the piece of an opened library: five choices,
+     putting files in and the files nobody named want 1170 points whole, 915
+     with the presses down to their icons, and 640 without the names, those
+     of the filters standing in the place of "Any". */
+  @container (max-width: 1180px) {
+    .browse-piece-long .browse-press .press-words {
+      display: none;
+    }
+
+    .browse-piece-long .browse-press {
+      padding: 0 9px;
+    }
+  }
+
+  @container (max-width: 925px) {
+    .browse-piece-long .browse-label,
+    .browse-piece-long .browse-any {
+      display: none;
+    }
+
+    .browse-piece-long .browse-any-name {
+      display: inline;
+    }
+
+    .browse-piece-long .browse-field + .browse-field::before {
+      margin-right: 4px;
+    }
+  }
+
+  @container (max-width: 680px) {
+    .browse-piece-long .browse-field + .browse-field::before {
+      margin: 0 1px;
+    }
+
+    .browse-piece-long .browse-field .picker,
+    .browse-piece-long .browse-field .picker:hover:not(:disabled),
+    .browse-piece-long .browse-field .picker-open {
+      --picker-side: 6px;
+    }
+  }
+
+  /* The search open beside it: what sorts and narrows stays, and the rest is
+     back as soon as the search is shut. A filter is taken off from its list. */
+  @container (max-width: 540px) {
+    .browse-piece-long .browse-field-view,
+    .browse-piece-long .browse-field:has(.browse-press),
+    .browse-piece-long .browse-clear {
+      display: none;
     }
   }
 
