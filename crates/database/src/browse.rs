@@ -134,6 +134,52 @@ struct OrderStatements {
     descending_after: &'static str,
 }
 
+/// The works a viewer has begun, a series by any of its episodes, in the
+/// libraries that keep such marks. Read once from what the account has played
+/// rather than for each work of the grid.
+const BEGUN_BY_THE_VIEWER: &str =
+    "w.id IN (WITH begun AS (
+                 SELECT e.id AS itself, e.parent_id AS season, above.parent_id AS series
+                   FROM playback_progress p
+                   JOIN works e ON e.id = p.work_id
+                   JOIN libraries l ON l.id = e.library_id AND l.keeps_watched_marks
+                   LEFT JOIN works above ON above.id = e.parent_id
+                  WHERE p.user_id = ? AND p.state <> 'not_started')
+               SELECT itself FROM begun
+               UNION SELECT season FROM begun WHERE season IS NOT NULL
+               UNION SELECT series FROM begun WHERE series IS NOT NULL)";
+
+/// Whether a work begun is watched: a series once no episode of it is left.
+const WATCHED_BY_THE_VIEWER: &str =
+    "CASE WHEN w.kind = 'series'
+          THEN NOT EXISTS (SELECT 1 FROM works e
+                             LEFT JOIN playback_progress p
+                                    ON p.work_id = e.id AND p.user_id = ?
+                            WHERE e.kind = 'episode'
+                              AND coalesce(p.state, 'not_started') <> 'watched'
+                              AND e.parent_id IN (SELECT w.id
+                                                  UNION ALL
+                                                  SELECT id FROM works WHERE parent_id = w.id))
+          ELSE EXISTS (SELECT 1 FROM playback_progress p
+                        WHERE p.work_id = w.id AND p.user_id = ? AND p.state = 'watched')
+          END";
+
+/// What keeps the works a viewer is there in, the viewer bound at every place
+/// it holds.
+///
+/// A series one episode was left partway through in is begun, though its card
+/// counts watched episodes alone: whoever asks for what they never opened has
+/// opened that one.
+fn seen_by_the_viewer(seen: PlaybackState) -> String {
+    match seen {
+        PlaybackState::NotStarted => format!("NOT {BEGUN_BY_THE_VIEWER}"),
+        PlaybackState::InProgress => {
+            format!("{BEGUN_BY_THE_VIEWER} AND NOT ({WATCHED_BY_THE_VIEWER})")
+        }
+        PlaybackState::Watched => format!("{BEGUN_BY_THE_VIEWER} AND ({WATCHED_BY_THE_VIEWER})"),
+    }
+}
+
 /// What a grid is being asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowseRequest {
@@ -171,6 +217,9 @@ pub struct BrowseRequest {
     /// Only the works this viewer put aside to watch later. Needs a viewer
     /// in the same way.
     pub watch_later_only: bool,
+    /// Only the works this viewer is there in: never started, started, or
+    /// watched. Needs a viewer in the same way.
+    pub seen: Option<PlaybackState>,
     /// Only the works of libraries of one kind, whichever libraries those are.
     ///
     /// Searching among the films means every film on the server, whatever
@@ -324,6 +373,7 @@ impl Default for BrowseRequest {
             identified_only: false,
             favourites_only: false,
             watch_later_only: false,
+            seen: None,
             library_kind: None,
             catalogued_only: false,
             wide: false,
@@ -498,6 +548,10 @@ impl Database {
                                WHERE later.work_id = w.id AND later.user_id = ?)",
             );
         }
+        if let Some(seen) = request.seen {
+            sql.push_str(" AND ");
+            sql.push_str(&seen_by_the_viewer(seen));
+        }
         // Asked the same way and for the same reason: a join would sit ahead
         // of the where clause and shift every bound value after it.
         if request.library_kind.is_some() {
@@ -581,6 +635,11 @@ impl Database {
         }
         if request.watch_later_only {
             query = query.bind(request.viewer.map(|viewer| viewer.to_db_string()));
+        }
+        if let Some(seen) = request.seen {
+            for _ in seen_by_the_viewer(seen).matches('?') {
+                query = query.bind(request.viewer.map(|viewer| viewer.to_db_string()));
+            }
         }
         if let Some(kind) = request.library_kind {
             query = query.bind(kind.as_str());
@@ -1742,6 +1801,91 @@ mod tests {
             what_is_left(&database, library.id, who).await,
             (3, 0, PlaybackState::NotStarted),
             "in a library keeping no marks, nothing is left and nothing is watched"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_grid_is_narrowed_to_what_a_viewer_never_opened_began_or_watched() {
+        let (database, films) =
+            library_of(&[("Amber Field", 2001, 7.0), ("Blue Hour", 2002, 7.0), ("Cold Bay", 2003, 7.0)])
+                .await;
+        let who = somebody(&database, "vera").await;
+        let other = somebody(&database, "omar").await;
+        let played = |work, state| {
+            database.record_playback_progress(who, work, Millis::new(90_000), state, now())
+        };
+        let film = |name: &str| {
+            let database = &database;
+            let name = name.to_string();
+            async move {
+                let cards = grid_of(database, films, who).await;
+                cards.iter().find(|card| card.title == name).expect("in the grid").id
+            }
+        };
+        played(film("Blue Hour").await, PlaybackState::InProgress).await.expect("begun");
+        played(film("Cold Bay").await, PlaybackState::Watched).await.expect("watched");
+
+        // Four series of two episodes: untouched, one episode left partway,
+        // one episode watched, both watched.
+        for (name, states) in [
+            ("Quiet Row", vec![]),
+            ("Red Mill", vec![PlaybackState::InProgress]),
+            ("Salt Road", vec![PlaybackState::Watched]),
+            ("Tall Grass", vec![PlaybackState::Watched, PlaybackState::Watched]),
+        ] {
+            let series = database
+                .create_work(films, WorkKind::Series, name, &name.to_lowercase(), Some(2010))
+                .await
+                .expect("series created");
+            let season = database
+                .create_child_work(films, series.id, 1, WorkKind::Season, "Season 1", "season 1")
+                .await
+                .expect("season created");
+            for number in 0..2 {
+                let episode = database
+                    .create_child_work(films, season.id, number + 1, WorkKind::Episode, "Part", "part")
+                    .await
+                    .expect("episode created");
+                if let Some(state) = states.get(number as usize) {
+                    played(episode.id, *state).await.expect("played");
+                }
+            }
+        }
+
+        let kept = |viewer, seen| {
+            let database = &database;
+            async move {
+                let page = database
+                    .browse_works(&BrowseRequest {
+                        library_id: Some(films),
+                        viewer: Some(viewer),
+                        seen: Some(seen),
+                        // Another narrowing bound on each side of it.
+                        library_kind: Some(LibraryKind::Movies),
+                        ..Default::default()
+                    })
+                    .await
+                    .expect("page read");
+                titles(&page)
+            }
+        };
+        assert_eq!(kept(who, PlaybackState::NotStarted).await, ["Amber Field", "Quiet Row"]);
+        assert_eq!(kept(who, PlaybackState::InProgress).await, ["Blue Hour", "Red Mill", "Salt Road"]);
+        assert_eq!(kept(who, PlaybackState::Watched).await, ["Cold Bay", "Tall Grass"]);
+        assert_eq!(kept(other, PlaybackState::NotStarted).await.len(), 7, "marks are one account's own");
+        assert!(kept(other, PlaybackState::Watched).await.is_empty());
+
+        database
+            .set_library_options(
+                films,
+                melyxar_core::library::LibraryOptions { keeps_watched_marks: false, ..Default::default() },
+            )
+            .await
+            .expect("switched");
+        assert_eq!(
+            kept(who, PlaybackState::NotStarted).await.len(),
+            7,
+            "a library keeping no marks has nothing begun, as its cards say"
         );
     }
 

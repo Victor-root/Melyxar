@@ -365,6 +365,8 @@ struct BrowseParams {
     /// way.
     #[serde(default)]
     watch_later: bool,
+    /// Only what this account never started, started or watched.
+    seen: Option<PlaybackState>,
     /// Only the libraries of one kind, whichever libraries those are. What
     /// the search's scope filter narrows by, and what a row of one kind is
     /// read from: a collection of films spread over four disks is four
@@ -465,6 +467,7 @@ async fn works(
         identified_only: false,
         favourites_only: params.favourites,
         watch_later_only: params.watch_later,
+        seen: params.seen,
         library_kind: params.kind,
         catalogued_only: false,
         wide: params.wide,
