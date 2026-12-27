@@ -20,6 +20,9 @@ data class Browse(
     val search: String? = null,
     val favourites: Boolean = false,
     val watchLater: Boolean = false,
+    /** Only what the account never started, started or watched: not_started,
+     *  in_progress or watched. */
+    val seen: String? = null,
     /** Whether the cards come with a wide picture, for a grid laid out with
      *  them lying. */
     val wide: Boolean = false,

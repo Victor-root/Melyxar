@@ -71,7 +71,10 @@ import kotlinx.serialization.json.putJsonObject
 private val ORDERS = listOf("title", "added_at", "release_year", "community_rating", "runtime")
 
 /** Which list of choices is open over the grid. */
-private enum class Picking { Order, Layout, Genre, Decade }
+private enum class Picking { Order, Layout, Seen, Genre, Decade }
+
+/** Where the account can be in a work, as the server says it. */
+private val SEEN = listOf("not_started", "in_progress", "watched")
 
 /**
  * A library, its works in a grid as the web shows them, with the web's sort
@@ -84,12 +87,14 @@ fun LibraryScreen(library: Library, comebacks: Int) {
     val palette = LocalPalette.current
     val api = LocalServer.current
     val preferences = LocalAccountPreferences.current
+    val marks = LocalMarks.current
     val layout = LibraryLayout.of(preferences.now?.libraryViews?.get(library.id))
     val scope = rememberCoroutineScope()
     val memory = rememberFocusMemory()
     val first = remember { FocusRequester() }
     var order by rememberSaveable(library.id) { mutableStateOf("title") }
     var descending by rememberSaveable(library.id) { mutableStateOf(false) }
+    var seen by rememberSaveable(library.id) { mutableStateOf<String?>(null) }
     var genre by rememberSaveable(library.id) { mutableStateOf<String?>(null) }
     var decade by rememberSaveable(library.id) { mutableStateOf<Int?>(null) }
     var picking by remember { mutableStateOf<Picking?>(null) }
@@ -99,6 +104,7 @@ fun LibraryScreen(library: Library, comebacks: Int) {
         descending = descending,
         genre = genre,
         decade = decade,
+        seen = seen,
         wide = layout == LibraryLayout.Thumbnails,
     )
     val works = rememberWorks(browse, comebacks)
@@ -191,6 +197,10 @@ fun LibraryScreen(library: Library, comebacks: Int) {
                 firstCard = first,
                 onReach = { card -> at = card.initial },
                 startsAt = starts,
+                // What is marked from here leaves at once, as on the web.
+                belongs = seen?.let { asked ->
+                    { card -> marks.whereabouts(card).seen.let { it == card.seen || it == asked } }
+                },
             ) {
                 Column {
                     // The grid keeps the page's margin already.
@@ -199,6 +209,10 @@ fun LibraryScreen(library: Library, comebacks: Int) {
                         order = order,
                         descending = descending,
                         layout = layout,
+                        // Not where the account's marks are not kept, nor over
+                        // what somebody filmed themselves.
+                        offersSeen = library.keepsWatchedMarks && library.kind != "home_media",
+                        seen = seen,
                         genre = genre,
                         decade = decade,
                         filters = filters,
@@ -226,6 +240,14 @@ fun LibraryScreen(library: Library, comebacks: Int) {
                 choices = LibraryLayout.entries.map { layoutName(it) },
                 chosen = LibraryLayout.entries.indexOf(layout),
                 onChoose = { layOut(LibraryLayout.entries[it]) },
+                onClose = ::closePicking,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            Picking.Seen -> ChoiceList(
+                title = stringResource(R.string.tv_seen),
+                choices = listOf(stringResource(R.string.tv_filter_any)) + SEEN.map { seenName(it) },
+                chosen = SEEN.indexOf(seen) + 1,
+                onChoose = { seen = if (it == 0) null else SEEN[it - 1] },
                 onClose = ::closePicking,
                 modifier = Modifier.align(Alignment.Center),
             )
@@ -264,6 +286,8 @@ private fun SortAndFilters(
     order: String,
     descending: Boolean,
     layout: LibraryLayout,
+    offersSeen: Boolean,
+    seen: String?,
     genre: String?,
     decade: Int?,
     filters: Filters?,
@@ -282,6 +306,16 @@ private fun SortAndFilters(
                 onClick = { onPick(Picking.Layout) },
                 modifier = Modifier.remembered(memory, "layout"),
             )
+            if (offersSeen) {
+                GlassRule()
+                GlassField(
+                    stringResource(R.string.tv_seen),
+                    seen?.let { seenName(it) } ?: any,
+                    onClick = { onPick(Picking.Seen) },
+                    modifier = Modifier.remembered(memory, "seen"),
+                    narrows = seen != null,
+                )
+            }
             if (filters != null && filters.genres.isNotEmpty()) {
                 GlassRule()
                 GlassField(
@@ -314,6 +348,15 @@ private fun orderName(order: String): String = stringResource(
         "community_rating" -> R.string.tv_sort_community_rating
         "runtime" -> R.string.tv_sort_runtime
         else -> R.string.tv_sort_title
+    },
+)
+
+@Composable
+private fun seenName(seen: String): String = stringResource(
+    when (seen) {
+        "in_progress" -> R.string.tv_seen_in_progress
+        "watched" -> R.string.tv_seen_watched
+        else -> R.string.tv_seen_not_started
     },
 )
 

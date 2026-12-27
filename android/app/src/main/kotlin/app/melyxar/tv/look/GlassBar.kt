@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -37,6 +39,9 @@ import androidx.compose.ui.unit.sp
 
 /** The height of what is pressed on a piece of glass. */
 private val PRESS = 38.dp
+
+/** How wide what a choice is on may grow, the longest genre cut there. */
+private val VALUE_WIDEST = 170.dp
 
 /** A piece of glass holding presses side by side. */
 @Composable
@@ -79,7 +84,8 @@ private fun Modifier.glassPress(
 
 /** A choice of the piece: its name, faint, and what it is on, opening the
  *  list of what it can be; in the accent when [narrows] says it narrows
- *  what is shown. */
+ *  what is shown, and then without its name, so a bar with every filter set
+ *  still fits the screen. */
 @Composable
 fun GlassField(name: String, value: String, onClick: () -> Unit, modifier: Modifier = Modifier, narrows: Boolean = false) {
     val palette = LocalPalette.current
@@ -90,9 +96,19 @@ fun GlassField(name: String, value: String, onClick: () -> Unit, modifier: Modif
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(name, fontSize = 13.sp, color = palette.textFaint)
+        if (!narrows) {
+            Text(name, fontSize = 13.sp, color = palette.textFaint)
+        }
         val strong = if (narrows) palette.accentBright else palette.text
-        Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = strong, maxLines = 1)
+        Text(
+            value,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = strong,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = VALUE_WIDEST).semantics { if (narrows) contentDescription = "$name, $value" },
+        )
         Glyph(Icons.ChevronDown, strong, 16.dp)
     }
 }

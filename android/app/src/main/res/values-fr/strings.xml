@@ -177,6 +177,10 @@
     <string name="tv_sort_runtime">Durée</string>
     <string name="tv_ascending">Ordre croissant</string>
     <string name="tv_descending">Ordre décroissant</string>
+    <string name="tv_seen">Visionnage</string>
+    <string name="tv_seen_not_started">Jamais vus</string>
+    <string name="tv_seen_in_progress">Commencés</string>
+    <string name="tv_seen_watched">Vus</string>
     <string name="tv_genre">Genre</string>
     <string name="tv_decade">Décennie</string>
     <string name="tv_decade_name">Années %1$d</string>

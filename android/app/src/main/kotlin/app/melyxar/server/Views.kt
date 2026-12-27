@@ -205,6 +205,8 @@ data class Library(
     val works: Int = 0,
     val version: Long = 0,
     val hidden: Boolean = false,
+    /** Whether it keeps which works each account has watched. */
+    val keepsWatchedMarks: Boolean = true,
 )
 
 /** A camera of a library of cameras, as an account granted it sees it. */
