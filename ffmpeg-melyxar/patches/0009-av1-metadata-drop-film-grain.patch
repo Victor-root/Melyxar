@@ -1,0 +1,55 @@
+av1_metadata: an option that stops asking the player to add film grain
+
+An AV1 film can be written without its grain, each picture then telling the
+player what to add while it shows it. Dropping that call takes the grain off
+without decoding anything: what a player shows of the copy is, to the last
+bit, what the film decodes to with its grain left out.
+
+--- a/libavcodec/bsf/av1_metadata.c
++++ b/libavcodec/bsf/av1_metadata.c
+@@ -42,6 +42,7 @@ typedef struct AV1MetadataContext {
+     int num_ticks_per_picture;
+ 
+     int delete_padding;
++    int drop_grain;
+ } AV1MetadataContext;
+ 
+ 
+@@ -105,6 +106,17 @@ static int av1_metadata_update_sequence_header(AVBSFContext *bsf,
+     return 0;
+ }
+ 
++static void av1_metadata_drop_grain(CodedBitstreamUnit *unit)
++{
++    AV1RawOBU *obu = unit->content;
++
++    if (unit->type == AV1_OBU_FRAME)
++        obu->obu.frame.header.film_grain.apply_grain = 0;
++    else if (unit->type == AV1_OBU_FRAME_HEADER ||
++             unit->type == AV1_OBU_REDUNDANT_FRAME_HEADER)
++        obu->obu.frame_header.film_grain.apply_grain = 0;
++}
++
+ static int av1_metadata_update_fragment(AVBSFContext *bsf, AVPacket *pkt,
+                                         CodedBitstreamFragment *frag)
+ {
+@@ -117,6 +129,8 @@ static int av1_metadata_update_fragment(AVBSFContext *bsf, AVPacket *pkt,
+             err = av1_metadata_update_sequence_header(bsf, &obu->obu.sequence_header);
+             if (err < 0)
+                 return err;
++        } else if (ctx->drop_grain) {
++            av1_metadata_drop_grain(&frag->units[i]);
+         }
+     }
+ 
+@@ -206,6 +220,10 @@ static const AVOption av1_metadata_options[] = {
+         OFFSET(delete_padding), AV_OPT_TYPE_BOOL,
+         { .i64 = 0 }, 0, 1, FLAGS},
+ 
++    { "drop_grain", "Stop asking the player to add film grain",
++        OFFSET(drop_grain), AV_OPT_TYPE_BOOL,
++        { .i64 = 0 }, 0, 1, FLAGS},
++
+     { NULL }
+ };
+ 

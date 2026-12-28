@@ -20,9 +20,10 @@ Vérifié avant de le garder : à part ces 52 décodeurs, tout est identique à 
 
 ## Ce que l'officiel ne sait pas faire du tout
 
-Une correction ajoute quelque chose au lieu de réparer :
+Deux corrections ajoutent quelque chose au lieu de réparer :
 
 - **`degrain_vulkan`** (0008) enlève le grain d'un film sur la carte, Intel, AMD ou NVIDIA. Il compare chaque image aux deux d'avant et aux deux d'après, remises en place en suivant le mouvement, et mesure le grain dans le film lui-même. Options : `strength` (1 enlève à peu près tout le grain), `quality` (`full`, ou `light`, une fois et demie à deux fois plus rapide) et `format` (`nv12` ou `p010`, pour sortir en dix bits un film qui en a huit). Ses programmes sont dans `libavfilter/vulkan/degrain_*.glsl`, compilés avec FFmpeg.
+- **`drop_grain`** (0009), une option de `av1_metadata`, retire d'un film AV1 la consigne qui fait ajouter du grain par le lecteur, sans rien décoder.
 
 Vérifié : fidélité mesurée sur des films propres à qui un grain connu a été ajouté, en SDR comme en HDR10 ; image identique à un arrondi près sur une carte Intel et une carte AMD ; mêmes images qu'un film soit lu par la carte ou par le processeur ; débuts dans le noir, coupures de scène, tailles impaires ; aucune infraction propre au filtre relevée par l’outil de validation de Vulkan. Pas vérifié : une carte NVIDIA, une puce graphique intégrée.
 
