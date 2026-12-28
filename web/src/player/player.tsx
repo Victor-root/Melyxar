@@ -224,6 +224,7 @@ function Film({
     video,
     holdThePicture,
     plan,
+    changing,
     stream,
     rebuilt,
     failed,
@@ -430,12 +431,16 @@ function Film({
       {/* The words take as long as reading the film takes, and until they
           are there the picture plays with nothing on it, which is exactly
           what a subtitle that does not work looks like. Said at the top, out
-          of the way of the picture it is playing over. */}
-      {words && !failed && (
+          of the way of the picture it is playing over. A choice slow to be
+          worked out is said there too. */}
+      {(words || changing) && !failed && (
         <div className="player-notices player-notices-top">
-          <p className="player-notice player-notice-faint">
-            {t(words === "coming" ? "player.words_coming" : "player.words_refused")}
-          </p>
+          {changing && <p className="player-notice player-notice-faint">{t("player.changing")}</p>}
+          {words && (
+            <p className="player-notice player-notice-faint">
+              {t(words === "coming" ? "player.words_coming" : "player.words_refused")}
+            </p>
+          )}
         </div>
       )}
 

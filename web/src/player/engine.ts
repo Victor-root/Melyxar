@@ -113,6 +113,13 @@ const LOOKED_FOR_A_HOLE_EVERY = 500;
  */
 const STILL_HERE_EVERY = 30_000;
 
+/** How long a choice made while a film plays is worked out before the page
+ *  says so. Answered in a few hundredths of a second nearly always; the first
+ *  time a server is asked to take the grain off a film, it times its card,
+ *  which takes seconds, and saying nothing then looked like a choice that did
+ *  nothing. */
+const CHANGE_SAID_AFTER = 600;
+
 /**
  * How wide a gap in the film the library hops over rather than waiting on.
  *
@@ -189,6 +196,9 @@ export interface Playback {
   holdThePicture: (element: Picture | null) => void;
   /** What the server decided, once it has answered. */
   plan: PlaybackPlan | null;
+  /** Whether a choice made while the film plays is taking time to be worked
+   *  out, the film going on as it was meanwhile. */
+  changing: boolean;
   /** The session a rebuilt film is fed from, when there is one. */
   stream: PlaybackSession | null;
   /** Whether this film has to be rebuilt rather than handed over as it is. */
@@ -427,6 +437,7 @@ export function usePlayback({
   /* How much of its grain is taken off, over the account's own choice, for
      this film alone as well: one film can be shot grainier than the rest. */
   const [grainReduction, setGrainReduction] = useState<GrainReduction | null>(null);
+  const [changing, setChanging] = useState(false);
   /* Which picture the browser has actually opened. Null until it has: the
      words are hung on the picture, and only once it is there. */
   const [readyPicture, setReadyPicture] = useState<string | null>(null);
@@ -493,6 +504,11 @@ export function usePlayback({
       return;
     }
     const controller = new AbortController();
+    const said = opened.current ? window.setTimeout(() => setChanging(true), CHANGE_SAID_AFTER) : undefined;
+    const answered = () => {
+      window.clearTimeout(said);
+      setChanging(false);
+    };
     /* The profile is measured rather than read off a list, which takes a
        moment the first time and nothing at all afterwards. */
     clientProfile(asked)
@@ -523,6 +539,7 @@ export function usePlayback({
           resumeAt.current =
             startAt ?? (fromTheStart ? null : answer.resume_from_seconds);
         }
+        answered();
         // Together, always: what is produced is decided on the three of them.
         setPlan(answer);
         setWatchedOnTheServer(workId);
@@ -535,10 +552,14 @@ export function usePlayback({
         // it, and that is one rule for the whole interface rather than one
         // this file keeps its own copy of.
         if (!wasAbandoned(error)) {
+          answered();
           setFailed(wording(error));
         }
       });
-    return () => controller.abort();
+    return () => {
+      answered();
+      controller.abort();
+    };
   }, [sourceId, workId, audioId, subtitleId, fromTheStart, startAt, asked, codec, wideGamut, wideGamutBrightness, wideGamutCustomLevel, grainReduction, choiceSerial, askedSoundOffset]);
 
   const rebuilt = plan !== null && !canBePlayedAsItIs(plan);
@@ -579,12 +600,24 @@ export function usePlayback({
     pictureKey,
   );
 
+  const closeTheSession = useCallback(() => {
+    if (session.current) {
+      api.closeSession(session.current);
+      session.current = null;
+    }
+  }, []);
+
   /* A film this browser cannot open is rebuilt by the server, which needs a
      session to rebuild it into. The session is closed on the way out, and by
      the server itself if that never arrives: a viewer who closes a tab says
-     nothing, and a tool left running is a core spent on nobody. */
+     nothing, and a tool left running is a core spent on nobody.
+
+     One opened over another is not closed here: the film goes on from the one
+     it has until the next is there, and the server gives the first up as it
+     opens the second. */
   useEffect(() => {
     if (!beingProduced) {
+      closeTheSession();
       setStream(null);
       return;
     }
@@ -640,16 +673,13 @@ export function usePlayback({
       .catch((error) => {
         // A viewer who has moved on is not told about a film they left.
         if (!gone) {
+          closeTheSession();
           setFailed(wording(error));
         }
       });
 
     return () => {
       gone = true;
-      if (session.current) {
-        api.closeSession(session.current);
-        session.current = null;
-      }
     };
     /* What is being produced, and which film. Nothing else, and the other
        four that used to sit here were the other half of the double opening:
@@ -659,7 +689,9 @@ export function usePlayback({
        the answer is what says whether a new session is needed at all. Woken
        by the rung itself, this ran once on the old answer and once on the
        new, and the film played by neither. */
-  }, [beingProduced, sourceId]);
+  }, [beingProduced, sourceId, closeTheSession]);
+
+  useEffect(() => closeTheSession, [closeTheSession]);
 
   /* A session is kept alive by being asked for something, which a film playing
      does every few seconds and a film paused never does. Without this, pausing
@@ -1675,6 +1707,7 @@ export function usePlayback({
     video,
     holdThePicture,
     plan,
+    changing,
     stream,
     rebuilt,
     failed,

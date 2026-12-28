@@ -518,7 +518,7 @@ function sheetFor(
                 value={t(
                   plan.grain.outcome === "stays"
                     ? "player.grain.kept"
-                    : `grain_reduction.${plan.grain.reduction}`,
+                    : `grain_reduction.${playback.grainReduction ?? plan.grain.reduction}`,
                 )}
                 changed={playback.grainReduction !== null}
                 into
