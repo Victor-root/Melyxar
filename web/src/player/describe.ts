@@ -8,7 +8,7 @@
  * wrong.
  */
 
-import type { FilmHolds, PictureRebuild, PlaybackTrack, Producing } from "../api";
+import type { FilmHolds, GrainHandling, PictureRebuild, PlaybackTrack, Producing, SoundAction } from "../api";
 import { languageName } from "../languages";
 import { soundName, speakersName } from "../readable";
 
@@ -88,11 +88,46 @@ export function pictureDone(rebuild: PictureRebuild | null, t: Wording): string 
         t(`player.rebuilt_by.${rebuild.by}`),
         rebuild.codec.toUpperCase(),
         rebuild.height !== null ? `${rebuild.height}p` : null,
+        rebuild.bit_depth > 8 ? `${rebuild.bit_depth}\u00a0bit` : null,
+        rebuild.hdr ? t(`facts.hdr.${rebuild.hdr}`) : null,
         asRate(rebuild.bitrate),
       ]
         .filter(Boolean)
         .join(" · ")
     : t("facts.carried_over");
+}
+
+/** What becomes of the grain, beside the rest of what is done to the picture:
+ *  nothing to say where nobody asked for it to go. */
+export function grainDone(grain: GrainHandling | null, t: Wording): string | null {
+  switch (grain?.outcome) {
+    case "taken_off":
+      return t(`facts.grain.${grain.taken_off_by}`);
+    case "no_longer_added":
+      return t("facts.grain.no_longer_added");
+    case "stays":
+      return t(`facts.grain.stays.${grain.stays_because}`);
+    default:
+      return null;
+  }
+}
+
+/** The same for whoever is choosing how much of it goes: why it stays, what
+ *  taking it off changed, or what choosing does. */
+export function whatBecomesOfTheGrain(
+  grain: GrainHandling,
+  rebuild: PictureRebuild | null,
+  t: Wording,
+): string {
+  if (grain.outcome === "stays") {
+    return t(`grain.stays.${grain.stays_because}`);
+  }
+  if (grain.outcome === "no_longer_added") {
+    return t("player.grain.no_longer_added");
+  }
+  return grain.made_smaller_for_it && rebuild?.height
+    ? t("player.grain.made_smaller", { height: rebuild.height })
+    : t("player.grain.why");
 }
 
 /** The soundtrack being played, as the file holds it. */
@@ -107,11 +142,15 @@ export function soundHeld(sound: NonNullable<FilmHolds["sound"]>, t: Wording): s
     .join(" · ");
 }
 
-/** What becomes of the sound on its way, from the way the film is played. */
-export function soundDone(method: string, t: Wording): string {
-  return method === "full_transcode" || method === "transcode_audio"
-    ? t("facts.rebuilt_sound")
-    : t("facts.carried_over");
+const SOUND_DONE: Record<SoundAction, string> = {
+  copy: "facts.carried_over",
+  transcode: "facts.rebuilt_sound",
+  drop: "facts.sound_dropped",
+};
+
+/** What becomes of the sound on its way. */
+export function soundDone(sound: SoundAction, t: Wording): string {
+  return t(SOUND_DONE[sound]);
 }
 
 /**

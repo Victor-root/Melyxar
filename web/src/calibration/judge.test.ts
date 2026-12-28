@@ -47,8 +47,9 @@ describe("the tallest height a codec held up at", () => {
 
 describe("what the server is told", () => {
   const predicted = [
-    { codec: "h264", max_height: 2160, power_efficient: true },
-    { codec: "vp9", max_height: 2160, power_efficient: true },
+    { codec: "h264", max_height: 2160, power_efficient: true, ten_bits: false },
+    { codec: "vp9", max_height: 2160, power_efficient: true, ten_bits: true },
+    { codec: "hevc", max_height: 2160, power_efficient: true, ten_bits: true },
   ];
   const takes = () => true;
 
@@ -66,7 +67,22 @@ describe("what the server is told", () => {
       ],
     };
     expect(whatToTellTheServer(predicted, calibration, takes)).toEqual([
-      { codec: "h264", max_height: 1080, power_efficient: true },
+      { codec: "h264", max_height: 1080, power_efficient: true, ten_bits: false },
+    ]);
+  });
+
+  it("keeps what the browser says of ten bits, which no clip measures", () => {
+    const calibration: DeviceCalibration = {
+      calibration_version: 5,
+      measured_at: "2026-10-03T12:00:00Z",
+      codecs: [
+        { codec: "hevc", smooth_height: 1440, measurements: [] },
+        { codec: "av1", smooth_height: 1080, measurements: [] },
+      ],
+    };
+    expect(whatToTellTheServer(predicted, calibration, takes)).toEqual([
+      { codec: "hevc", max_height: 1440, power_efficient: true, ten_bits: true },
+      { codec: "av1", max_height: 1080, power_efficient: true, ten_bits: false },
     ]);
   });
 

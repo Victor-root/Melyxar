@@ -41,6 +41,7 @@ function decided(method: string, expensive: boolean): WatchedDecision {
     sound: "copy",
     subtitles: "none",
     tone_map: false,
+    grain: null,
   };
 }
 

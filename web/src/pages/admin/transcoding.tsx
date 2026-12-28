@@ -431,5 +431,6 @@ function whatItDoes(
     ...(card.paints_picture_subtitles
       ? [t("admin.card_paints_subtitles")]
       : []),
+    ...(card.takes_grain_off ? [t("admin.card_takes_grain_off")] : []),
   ].join(" · ");
 }

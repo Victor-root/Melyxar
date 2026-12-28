@@ -725,6 +725,9 @@ export interface CardOffered {
   reads: string[];
   converts_wide_gamut: boolean;
   paints_picture_subtitles: boolean;
+  /** Whether it takes the grain off films. Null until somebody wants it gone:
+   *  the card is only asked then. */
+  takes_grain_off: boolean | null;
   /** Whether the machine lets it fall asleep when idle. */
   left_to_sleep: boolean;
 }
@@ -1892,6 +1895,9 @@ export interface PlaybackPlan {
   chosen_subtitle_id: string | null;
   /** direct_play, remux, transcode_audio or full_transcode. */
   method: string;
+  /** What becomes of the sound, which the method does not say of a picture
+   *  made again. */
+  sound: SoundAction;
   expensive: boolean;
   /** Codes with their values, which this interface turns into sentences. */
   reasons: { code: string; [key: string]: unknown }[];
@@ -1914,12 +1920,17 @@ export interface PlaybackPlan {
   film: FilmHolds;
   /** What is done with the film's wide gamut colour, when it has any. */
   wide_gamut: WideGamutHandling | null;
+  /** What is done about its grain, when it holds a picture. */
+  grain: GrainHandling | null;
   /** How far the sound is moved against the picture in this answer, and how
    *  far this account keeps the subtitles of this file moved, in seconds,
    *  later when positive. */
   sound_offset_seconds: number;
   words_offset_seconds: number;
 }
+
+/** What becomes of the sound of a film on its way. */
+export type SoundAction = "copy" | "transcode" | "drop";
 
 /** What is done with a film's wide gamut colour. */
 export interface WideGamutHandling {
@@ -1942,6 +1953,29 @@ export interface WideGamutHandling {
 
 /** What a viewer wants done with a film of wide gamut colour. */
 export type WideGamutChoice = "automatic" | "always_convert" | "never_convert";
+
+/** What is done about the grain of a film. */
+export interface GrainHandling {
+  /** How much of it was asked to go, and the steps offered, off first. */
+  reduction: GrainReduction;
+  choices: GrainReduction[];
+  outcome: "left_alone" | "taken_off" | "no_longer_added" | "stays";
+  /** Why it stays although it was asked to go. */
+  stays_because:
+    | "nothing_takes_it_off"
+    | "taken_by_other_films"
+    | "would_lose_wide_gamut"
+    | "interlaced"
+    | null;
+  /** What takes it off, where something does. */
+  taken_off_by: "card" | "card_lightly" | "processor" | null;
+  /** Whether the picture is made smaller than was asked, for what takes the
+   *  grain off to keep up. */
+  made_smaller_for_it: boolean;
+}
+
+/** How much of the grain of films a viewer wants taken off. */
+export type GrainReduction = "off" | "light" | "normal" | "strong";
 
 /** How bright a film of wide gamut colour comes out once converted. */
 export type WideGamutBrightness = "low" | "standard" | "bright" | "brighter" | "custom";
@@ -2062,6 +2096,10 @@ export interface PictureRebuild {
   height: number | null;
   /** Rate the picture is held to, in bits per second. */
   bitrate: number | null;
+  bit_depth: number;
+  /** The wide gamut colour of the film, when the picture made again keeps it:
+   *  hdr10, hlg or dolby_vision. */
+  hdr: string | null;
 }
 
 /** A film being converted as it is watched. */
@@ -2173,6 +2211,9 @@ export interface ViewerPreferences {
   wide_gamut_custom_level: number;
   wide_gamut_lowest_level: number;
   wide_gamut_highest_level: number;
+  /** How much of the grain of films is taken off. */
+  grain_reduction: GrainReduction;
+  grain_reduction_choices: GrainReduction[];
   /** How each library this account laid out anew is laid out, by library.
    *  One not named shows its posters. */
   library_views: Record<string, LibraryView>;
@@ -2379,9 +2420,10 @@ export interface WatchedDecision {
   card: string | null;
   /** Whether that card reads the film as well as writing it. */
   card_reads_the_film: boolean;
-  sound: "copy" | "transcode" | "drop";
+  sound: SoundAction;
   subtitles: "none" | "external" | "burn_in";
   tone_map: boolean;
+  grain: GrainHandling | null;
 }
 
 export interface BrowseOptions {

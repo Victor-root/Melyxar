@@ -28,7 +28,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 
 import { api, ApiError } from "../api";
 import { wasAbandoned } from "../asking";
-import type { HowItMoved, PlaybackPlan, PlaybackSession, Reading, WideGamutBrightness, WideGamutChoice } from "../api";
+import type {
+  GrainReduction,
+  HowItMoved,
+  PlaybackPlan,
+  PlaybackSession,
+  Reading,
+  WideGamutBrightness,
+  WideGamutChoice,
+} from "../api";
 import { qualityCalled } from "./quality";
 import type { Quality } from "./quality";
 import { codecCalled, rememberCodec, requestedCodec, storedCodec } from "./codec";
@@ -216,6 +224,9 @@ export interface Playback {
   /** Where a custom brightness stands for this film alone, null when that
    *  is left to the account's own. */
   wideGamutCustomLevel: number | null;
+  /** How much of the film's grain is taken off for this film alone, and null
+   *  when that is left to the account's own choice. */
+  grainReduction: GrainReduction | null;
   speed: number;
   /** Chooses a soundtrack and a subtitle, and remembers the choice. */
   choose: (audio: string | null, subtitle: string | null) => void;
@@ -224,6 +235,7 @@ export interface Playback {
   setWideGamut: (choice: WideGamutChoice | null) => void;
   setWideGamutBrightness: (step: WideGamutBrightness) => void;
   setWideGamutCustomLevel: (level: number) => void;
+  setGrainReduction: (step: GrainReduction) => void;
   setSpeed: (value: number) => void;
   /** A hand landing on the bar, and coming off it, saying what it did. */
   viewerMoving: () => void;
@@ -412,6 +424,9 @@ export function usePlayback({
      for the same reason and with the same reach. */
   const [wideGamutBrightness, setWideGamutBrightness] = useState<WideGamutBrightness | null>(null);
   const [wideGamutCustomLevel, setWideGamutCustomLevel] = useState<number | null>(null);
+  /* How much of its grain is taken off, over the account's own choice, for
+     this film alone as well: one film can be shot grainier than the rest. */
+  const [grainReduction, setGrainReduction] = useState<GrainReduction | null>(null);
   /* Which picture the browser has actually opened. Null until it has: the
      words are hung on the picture, and only once it is there. */
   const [readyPicture, setReadyPicture] = useState<string | null>(null);
@@ -493,6 +508,7 @@ export function usePlayback({
             wide_gamut: wideGamut,
             wide_gamut_brightness: wideGamutBrightness,
             wide_gamut_custom_level: wideGamutCustomLevel,
+            grain_reduction: grainReduction,
             sound_offset_seconds: askedSoundOffset,
             // This is the player about to show the film, which is what makes
             // it one being watched.
@@ -523,7 +539,7 @@ export function usePlayback({
         }
       });
     return () => controller.abort();
-  }, [sourceId, workId, audioId, subtitleId, fromTheStart, startAt, asked, codec, wideGamut, wideGamutBrightness, wideGamutCustomLevel, choiceSerial, askedSoundOffset]);
+  }, [sourceId, workId, audioId, subtitleId, fromTheStart, startAt, asked, codec, wideGamut, wideGamutBrightness, wideGamutCustomLevel, grainReduction, choiceSerial, askedSoundOffset]);
 
   const rebuilt = plan !== null && !canBePlayedAsItIs(plan);
   /* A subtitle made of pictures has to be painted into the picture, so the one
@@ -547,8 +563,11 @@ export function usePlayback({
   const convertedBrightness = plan?.wide_gamut?.converted
     ? `${plan.wide_gamut.brightness}${plan.wide_gamut.brightness === "custom" ? plan.wide_gamut.custom_level : ""}`
     : "";
+  /* And how much of the grain goes, where any does: one step more is a film
+     converted again. */
+  const cleaned = plan?.grain?.outcome === "taken_off" ? plan.grain.reduction : (plan?.grain?.outcome ?? "");
   const beingProduced = rebuilt
-    ? `${plan.method}:${audioId ?? ""}:${paintedIn ?? ""}:${plan.wide_gamut?.converted ?? ""}:${convertedBrightness}:${planFor ?? ""}:${codecFor ?? ""}:${plan.sound_offset_seconds}:${afresh}`
+    ? `${plan.method}:${audioId ?? ""}:${paintedIn ?? ""}:${plan.wide_gamut?.converted ?? ""}:${convertedBrightness}:${cleaned}:${planFor ?? ""}:${codecFor ?? ""}:${plan.sound_offset_seconds}:${afresh}`
     : null;
   /* Which picture is on screen: the file itself, or one session of segments.
      A change here means a fresh element rather than a new address on the old
@@ -604,6 +623,7 @@ export function usePlayback({
           wide_gamut: wideGamut,
           wide_gamut_brightness: wideGamutBrightness,
           wide_gamut_custom_level: wideGamutCustomLevel,
+          grain_reduction: grainReduction,
           sound_offset_seconds: plan?.sound_offset_seconds,
           start_at_seconds: openedAt.current,
         }),
@@ -1671,6 +1691,7 @@ export function usePlayback({
     wideGamut,
     wideGamutBrightness,
     wideGamutCustomLevel,
+    grainReduction,
     speed,
     choose,
     setQuality,
@@ -1678,6 +1699,7 @@ export function usePlayback({
     setWideGamut,
     setWideGamutBrightness,
     setWideGamutCustomLevel,
+    setGrainReduction,
     setSpeed,
     viewerMoving,
     viewerMoved,

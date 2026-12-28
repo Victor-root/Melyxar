@@ -34,11 +34,13 @@ import {
   asRate,
   asSize,
   asWork,
+  grainDone,
   KEEPING_UP,
   pictureDone,
   pictureHeld,
   reasonsListed,
   reasonsSaid,
+  soundDone,
   soundHeld,
 } from "../../player/describe";
 import { PauseIcon } from "../../player/icons";
@@ -60,13 +62,6 @@ type Wording = (
 
 /** The history below the list is the journal of what was watched. */
 const WATCHED: ActivityFamily[] = ["playback"];
-
-/** What becomes of the soundtrack, in the words the player's own panel uses. */
-const SOUND_DONE: Record<WatchedDecision["sound"], string> = {
-  copy: "facts.carried_over",
-  transcode: "facts.rebuilt_sound",
-  drop: "admin.sound_dropped",
-};
 
 export function AdminPlayback() {
   const { t } = useSettings();
@@ -477,6 +472,7 @@ function WatchDetails({ watched, t }: { watched: Watched; t: Wording }) {
               name={t("admin.tone_map")}
               is={decision.tone_map ? t("admin.tone_map_on") : null}
             />
+            <Fact name={t("player.grain")} is={grainDone(decision.grain, t)} />
           </dl>
         </section>
       )}
@@ -486,7 +482,7 @@ function WatchDetails({ watched, t }: { watched: Watched; t: Wording }) {
           <h4>{t("facts.sound")}</h4>
           <dl>
             <Fact name={t("facts.held")} is={sound && soundHeld(sound, t)} />
-            <Fact name={t("facts.done")} is={t(SOUND_DONE[decision.sound])} />
+            <Fact name={t("facts.done")} is={soundDone(decision.sound, t)} />
             <Fact
               name={t("admin.subtitles")}
               is={t(`admin.subtitles.${decision.subtitles}`)}

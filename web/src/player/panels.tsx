@@ -16,7 +16,7 @@ import type { SheetName } from "./drawer";
 import { SPEEDS } from "./engine";
 import { LIGHTS, lightName, lightsThePicture } from "./picture-light";
 import type { Playback } from "./engine";
-import { reasonsInASentence } from "./describe";
+import { reasonsInASentence, whatBecomesOfTheGrain } from "./describe";
 import { Line, Menu, MenuSlider, OffsetSlider, offsetSaid } from "./menu";
 import type { Surroundings } from "./overlay";
 import { ADAPTIVE, AS_IT_IS, QUALITIES, qualityName, rungShortName } from "./quality";
@@ -45,6 +45,7 @@ export type Panel =
   | "settings.quality"
   | "settings.codec"
   | "settings.wide_gamut"
+  | "settings.grain"
   | "settings.brightness"
   | "settings.contrast"
   | "settings.shape"
@@ -511,6 +512,19 @@ function sheetFor(
                 onPick={() => onPanel("settings.wide_gamut")}
               />
             )}
+            {plan.grain && (
+              <Line
+                label={t("player.grain")}
+                value={t(
+                  plan.grain.outcome === "stays"
+                    ? "player.grain.kept"
+                    : `grain_reduction.${plan.grain.reduction}`,
+                )}
+                changed={playback.grainReduction !== null}
+                into
+                onPick={() => onPanel("settings.grain")}
+              />
+            )}
             {/* Only while the picture is shown in standard range: a film
                 shown in HDR is the screen's to light. */}
             {lightsThePicture(plan) && (
@@ -720,6 +734,27 @@ function sheetFor(
                 )}
               </>
             )}
+          </>
+        ),
+      };
+    }
+
+    case "settings.grain": {
+      const grain = plan.grain;
+      return {
+        title: t("player.grain"),
+        from: "settings",
+        lines: grain && (
+          <>
+            <p className="player-menu-why">{whatBecomesOfTheGrain(grain, plan.rebuild, t)}</p>
+            {grain.choices.map((step) => (
+              <Line
+                key={step}
+                label={t(`grain_reduction.${step}`)}
+                chosen={(playback.grainReduction ?? grain.reduction) === step}
+                onPick={() => playback.setGrainReduction(step)}
+              />
+            ))}
           </>
         ),
       };

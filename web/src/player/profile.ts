@@ -62,8 +62,8 @@ const AUDIO_IN_PIECES: Probe[] = [
   { type: 'audio/mp4; codecs="ac-3"', name: "ac3" },
 ];
 
-/** The codecs a wide gamut film comes in, each asked at ten bits. */
-const WIDE_GAMUT: Probe[] = [
+/** The codecs that carry ten bits, asked with them. */
+const TEN_BITS: Probe[] = [
   { type: 'video/mp4; codecs="hvc1.2.4.L153.B0"', name: "hevc" },
   { type: 'video/webm; codecs="vp09.02.10.10"', name: "vp9" },
   { type: 'video/mp4; codecs="av01.0.12M.10"', name: "av1" },
@@ -94,6 +94,9 @@ export interface RebuiltCapability {
    *  never answered the question, which counts against nothing: most
    *  browsers do not answer it at all. */
   power_efficient: boolean | null;
+  /** Whether it is decoded as well in ten bits as in eight, which keeps the
+   *  shades of a sky apart. */
+  ten_bits: boolean;
 }
 
 export type Curve = "pq" | "hlg";
@@ -214,11 +217,15 @@ let measured: Promise<RebuiltCapability[]> | null = null;
 
 function whatItTakesInPieces(): Promise<RebuiltCapability[]> {
   measured ??= Promise.all(
-    VIDEO.map(async (entry) => ({
-      name: entry.name,
-      takes: takesInPieces(entry.type),
-      answered: await tallestSmoothly(entry.type),
-    })),
+    VIDEO.map(async (entry) => {
+      const answered = await tallestSmoothly(entry.type);
+      return {
+        name: entry.name,
+        takes: takesInPieces(entry.type),
+        answered,
+        tenBits: await takesTenBits(entry.name, answered),
+      };
+    }),
   ).then((answers) =>
     answers
       // A codec the browser was asked about and never called smooth is one it
@@ -229,9 +236,21 @@ function whatItTakesInPieces(): Promise<RebuiltCapability[]> {
         codec: answer.name,
         max_height: answer.answered.tallest,
         power_efficient: answer.answered.efficient,
+        ten_bits: answer.tenBits,
       })),
   );
   return measured;
+}
+
+/** Whether a codec is taken in ten bits as tall as it is in eight. A browser
+ *  that cannot be asked is taken not to: eight bits show everywhere. */
+async function takesTenBits(codec: string, inEight: Answered): Promise<boolean> {
+  const probe = TEN_BITS.find((entry) => entry.name === codec);
+  if (!probe || inEight.tallest === null || !takesInPieces(probe.type)) {
+    return false;
+  }
+  const { tallest } = await tallestSmoothly(probe.type);
+  return tallest !== null && tallest >= inEight.tallest;
 }
 
 /** Whether this browser takes a codec fed to it piece by piece at all. */
@@ -276,7 +295,7 @@ let wideGamutDecoded: Promise<WideGamutCapability[]> | null = null;
 
 function wideGamutItDecodes(): Promise<WideGamutCapability[]> {
   wideGamutDecoded ??= Promise.all(
-    WIDE_GAMUT.flatMap((entry) =>
+    TEN_BITS.flatMap((entry) =>
       CURVES.map(async (curve) => ({
         capability: { codec: entry.name, curve: curve.name },
         decodes: await decodesAsItIs(entry.type, curve),

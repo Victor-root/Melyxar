@@ -79,9 +79,18 @@ export function whatToTellTheServer(
   if (!calibration) {
     return predicted;
   }
+  // Ten bits are never measured: what the browser says of them stands.
+  const inTenBits = new Set(predicted.filter((one) => one.ten_bits).map((one) => one.codec));
   return calibration.codecs.flatMap((result) =>
     result.smooth_height !== null && takesInPieces(result.codec)
-      ? [{ codec: result.codec, max_height: result.smooth_height, power_efficient: true }]
+      ? [
+          {
+            codec: result.codec,
+            max_height: result.smooth_height,
+            power_efficient: true,
+            ten_bits: inTenBits.has(result.codec),
+          },
+        ]
       : [],
   );
 }

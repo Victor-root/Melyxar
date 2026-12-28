@@ -1,12 +1,13 @@
 /*
  * How films reach this viewer: the sound folded for their speakers, what is
- * done with HDR, the language they would rather hear, how far the player's
- * buttons step, and how a film left partway is picked up again. Subtitles
- * have a page of their own.
+ * done with HDR and with grain, the language they would rather hear, how far
+ * the player's buttons step, and how a film left partway is picked up again.
+ * Subtitles have a page of their own.
  *
  * All of it is kept by the server. The fold to stereo turns a copy into a
- * rebuild, so does converting HDR, a preferred language decides which
- * soundtrack starts, and where a film starts again is worked out there.
+ * rebuild, so do converting HDR and taking the grain off, a preferred language
+ * decides which soundtrack starts, and where a film starts again is worked out
+ * there.
  */
 
 import type { ResumeRules } from "../../api";
@@ -122,6 +123,19 @@ export function MyPlayback() {
               />
             </Setting>
           )}
+          <Setting
+            label={t("settings.grain_reduction")}
+            why={t(`grain_reduction.${kept.grain_reduction}_why`)}
+          >
+            <Picker
+              label={t("settings.grain_reduction")}
+              value={kept.grain_reduction}
+              options={kept.grain_reduction_choices.map(
+                (step) => [step, t(`grain_reduction.${step}`)] as const,
+              )}
+              onPick={(grain_reduction) => change({ grain_reduction })}
+            />
+          </Setting>
         </Panel>
       )}
 

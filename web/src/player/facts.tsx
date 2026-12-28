@@ -22,6 +22,7 @@ import {
   asRate,
   asSize,
   asWork,
+  grainDone,
   KEEPING_UP,
   pictureDone,
   pictureHeld,
@@ -206,6 +207,7 @@ export function PlaybackFacts({ plan, video, session, t, onClose }: Props) {
             <Line name={t("facts.held")} is={pictureHeld(picture, t)} />
             <Line name={t("facts.frame")} is={frame} />
             <Line name={t("facts.done")} is={pictureDone(rebuild, t)} />
+            <Line name={t("player.grain")} is={grainDone(plan.grain, t)} />
             {says && (
               <>
                 <Line name={t("facts.arrived")} is={`${says.across}x${says.down}`} />
@@ -236,7 +238,7 @@ export function PlaybackFacts({ plan, video, session, t, onClose }: Props) {
           <section className="facts-block">
             <h3>{t("facts.sound")}</h3>
             <Line name={t("facts.held")} is={soundHeld(sound, t)} />
-            <Line name={t("facts.done")} is={soundDone(plan.method, t)} />
+            <Line name={t("facts.done")} is={soundDone(plan.sound, t)} />
           </section>
         )}
 
