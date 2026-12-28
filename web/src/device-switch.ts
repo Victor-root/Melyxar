@@ -1,11 +1,18 @@
 /*
- * A yes or no kept on this device alone, in its browser's storage rather than
- * with the account: what suits one screen says nothing of the others the
- * same person uses.
+ * What is chosen for this device alone, a yes or no or one of a few, kept in
+ * its browser's storage rather than with the account: what suits one screen
+ * says nothing of the others the same person uses.
  */
 
 import { useSyncExternalStore } from "react";
 import { safeRead, safeWrite } from "./i18n";
+
+export interface DeviceChoice<Choice> {
+  /** What is chosen now, read outside a component. */
+  current: () => Choice;
+  /** What is chosen, read where it is shown, and the way to choose. */
+  useChoice: () => [Choice, (choice: Choice) => void];
+}
 
 export interface DeviceSwitch {
   /** Where it is now, read outside a component. */
@@ -14,9 +21,15 @@ export interface DeviceSwitch {
   useSwitch: () => [boolean, (on: boolean) => void];
 }
 
-/** The switch kept under that name, with what to do each time it is moved. */
-export function deviceSwitch(kept: string, moved?: (on: boolean) => void): DeviceSwitch {
-  let on = safeRead(kept) === "yes";
+/** The choice kept under that name, the first of `choices` until one is made,
+ *  with what to do each time another is. */
+export function deviceChoice<Choice extends string>(
+  kept: string,
+  choices: readonly [Choice, ...Choice[]],
+  moved?: (choice: Choice) => void,
+): DeviceChoice<Choice> {
+  const read = safeRead(kept);
+  let chosen = choices.find((choice) => choice === read) ?? choices[0];
   const listeners = new Set<() => void>();
   const follow = (listener: () => void) => {
     listeners.add(listener);
@@ -24,14 +37,26 @@ export function deviceSwitch(kept: string, moved?: (on: boolean) => void): Devic
       listeners.delete(listener);
     };
   };
-  const move = (next: boolean) => {
-    on = next;
-    safeWrite(kept, next ? "yes" : "no");
+  const move = (next: Choice) => {
+    chosen = next;
+    safeWrite(kept, next);
     moved?.(next);
     listeners.forEach((listener) => listener());
   };
   return {
-    isOn: () => on,
-    useSwitch: () => [useSyncExternalStore(follow, () => on), move],
+    current: () => chosen,
+    useChoice: () => [useSyncExternalStore(follow, () => chosen), move],
+  };
+}
+
+/** The switch kept under that name, with what to do each time it is moved. */
+export function deviceSwitch(kept: string, moved?: (on: boolean) => void): DeviceSwitch {
+  const choice = deviceChoice(kept, ["no", "yes"], (chosen) => moved?.(chosen === "yes"));
+  return {
+    isOn: () => choice.current() === "yes",
+    useSwitch: () => {
+      const [chosen, choose] = choice.useChoice();
+      return [chosen === "yes", (on) => choose(on ? "yes" : "no")];
+    },
   };
 }
