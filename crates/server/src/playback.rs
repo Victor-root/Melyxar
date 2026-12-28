@@ -962,6 +962,7 @@ async fn open_session(
     RoutePath(id): RoutePath<String>,
     body: Option<Json<OpenBody>>,
 ) -> Result<Json<SessionView>> {
+    let asked = melyxar_app::playback::Turn::now();
     let source_id = parse_source(&id)?;
     let body = body.map(|Json(body)| body).unwrap_or_default();
 
@@ -982,6 +983,7 @@ async fn open_session(
         body.start_at_seconds
             .filter(|seconds| seconds.is_finite())
             .map(melyxar_core::time::Millis::from_seconds_f64),
+        asked,
     )
     .await?;
     // A session is only ever opened to be watched, whatever the plan before

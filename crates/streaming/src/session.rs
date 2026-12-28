@@ -535,6 +535,11 @@ impl Session {
         self.recipe.taken_of_a_card.as_ref()
     }
 
+    /// Whether the picture is made again, rather than sent as the file has it.
+    pub fn rebuilds_the_picture(&self) -> bool {
+        !self.recipe.video.is_a_copy()
+    }
+
     /// Opens a session and prepares its folder. Nothing is produced yet: the
     /// first segment asked for is what starts the tool.
     pub async fn open(

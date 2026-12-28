@@ -8,10 +8,10 @@
 //! opened before that is over waits for it.
 
 use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use melyxar_ffmpeg::{Card, GrainSearch};
-use tokio::sync::Mutex;
 
 use crate::AppState;
 
@@ -21,7 +21,12 @@ const WATCHED_EVERY: Duration = Duration::from_millis(250);
 
 /// What each card was found to do, by what it is chosen by.
 #[derive(Default)]
-pub struct GrainProofs(Mutex<BTreeMap<String, Found>>);
+pub struct GrainProofs {
+    known: Mutex<BTreeMap<String, Found>>,
+    /// Held while a card is asked: what is timed is how fast it goes left to
+    /// itself, so one at a time.
+    asking: tokio::sync::Mutex<()>,
+}
 
 struct Found {
     search: GrainSearch,
@@ -30,68 +35,102 @@ struct Found {
     among_other_work: bool,
 }
 
+impl GrainProofs {
+    fn all(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Found>> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// The card, with what it does about grain.
 ///
-/// One card at a time, since what is timed is how fast it goes left to itself:
-/// whoever asks meanwhile waits for the answer.
+/// Waited for the first time only. Whatever was found then is answered from
+/// there on, even seen among other work: a viewer is in front of the film,
+/// and the card is asked again on the side (see [`look_again`]).
 pub(crate) async fn proved(state: &AppState, card: Card) -> Card {
-    let (Some(tools), Some(capabilities)) = (state.tools(), state.capabilities()) else {
+    if state.tools().is_none() || state.capabilities().is_none() {
         return card;
-    };
-    let mut known = state.grain_proofs().0.lock().await;
-    let mut among_other_work = have_other_work(state).await;
-    let stands = known
-        .get(&card.key)
-        .is_some_and(|found| !found.among_other_work || among_other_work);
-    if !stands {
-        let mut asking = std::pin::pin!(GrainSearch::run(tools, &card, &capabilities.encoders));
-        let search = loop {
-            tokio::select! {
-                search = &mut asking => break search,
-                () = tokio::time::sleep(WATCHED_EVERY) => {
-                    among_other_work = among_other_work || have_other_work(state).await;
-                }
-            }
-        };
-        among_other_work = among_other_work || have_other_work(state).await;
-        crate::startup::report_the_trials(&search.trials);
-        tracing::info!(
-            card = card.name,
-            how = ?search.removal,
-            among_other_work,
-            "a card was asked what it does about the grain of films"
-        );
-        known.insert(card.key.clone(), Found { search, among_other_work });
     }
-    let removal = known.get(&card.key).and_then(|found| found.search.removal.clone());
+    if known(state, &card.key).is_none() {
+        // Apart from whoever asked: a viewer who changes their mind takes
+        // their request back, and the next one would wait from the start.
+        let (state, card) = (state.clone(), card.clone());
+        let asked = tokio::spawn(async move {
+            let _asking = state.grain_proofs().asking.lock().await;
+            // Whoever asked meanwhile may have had the answer.
+            if known(&state, &card.key).is_none() {
+                ask(&state, &card).await;
+            }
+        });
+        if let Err(error) = asked.await {
+            tracing::warn!(%error, "a card could not be asked what it does about the grain of films");
+        }
+    }
+    let removal = known(state, &card.key).and_then(|search| search.removal);
     Card { grain: removal, ..card }
 }
 
-/// Whether the cards work at something else right now.
+/// Asks the card, and keeps what it answers over what was known of it.
+async fn ask(state: &AppState, card: &Card) {
+    let (Some(tools), Some(capabilities)) = (state.tools(), state.capabilities()) else {
+        return;
+    };
+    let mut among_other_work = have_other_work(state).await;
+    let mut asking = std::pin::pin!(GrainSearch::run(tools, card, &capabilities.encoders));
+    let search = loop {
+        tokio::select! {
+            search = &mut asking => break search,
+            () = tokio::time::sleep(WATCHED_EVERY) => {
+                among_other_work = among_other_work || have_other_work(state).await;
+            }
+        }
+    };
+    among_other_work = among_other_work || have_other_work(state).await;
+    crate::startup::report_the_trials(&search.trials);
+    tracing::info!(
+        card = card.name,
+        how = ?search.removal,
+        among_other_work,
+        "a card was asked what it does about the grain of films"
+    );
+    state
+        .grain_proofs()
+        .all()
+        .insert(card.key.clone(), Found { search, among_other_work });
+}
+
+/// Whether the cards work at something else right now. A film whose picture is
+/// sent as it is asks nothing of them, even with its sound rebuilt.
 async fn have_other_work(state: &AppState) -> bool {
-    crate::giving_way::is_a_film_being_converted(state).await
-        || crate::room_on_cards::holds_a_model()
+    let rebuilding = match state.sessions() {
+        Some(sessions) => sessions.pictures_rebuilt().await > 0,
+        None => false,
+    };
+    rebuilding || crate::room_on_cards::holds_a_model()
 }
 
 /// Asks again, on the side and once nothing else works on them, the cards that
-/// were seen sharing their time: the next film finds the answer waiting.
+/// were seen sharing their time: the next film finds the answer waiting, and
+/// one opened meanwhile goes by what was known before.
 pub(crate) async fn look_again(state: &AppState) {
-    let shared: Vec<String> = match state.grain_proofs().0.try_lock() {
-        Ok(known) => known
-            .iter()
-            .filter(|(_, found)| found.among_other_work)
-            .map(|(key, _)| key.clone())
-            .collect(),
-        Err(_) => return,
-    };
-    if shared.is_empty() || have_other_work(state).await {
+    let shared: Vec<String> = state
+        .grain_proofs()
+        .all()
+        .iter()
+        .filter(|(_, found)| found.among_other_work)
+        .map(|(key, _)| key.clone())
+        .collect();
+    if shared.is_empty()
+        || state.grain_proofs().asking.try_lock().is_err()
+        || have_other_work(state).await
+    {
         return;
     }
     let state = state.clone();
     tokio::spawn(async move {
+        let _asking = state.grain_proofs().asking.lock().await;
         for card in cards_of(&state) {
             if shared.contains(&card.key) {
-                proved(&state, card).await;
+                ask(&state, &card).await;
             }
         }
     });
@@ -130,11 +169,9 @@ pub async fn prove_every_card(state: &AppState) {
     }
 }
 
-/// What was found of one card, when it was asked already. Nothing while a card
-/// is being asked, rather than a wait.
+/// What was found of one card, when it was asked already.
 pub(crate) fn known(state: &AppState, card: &str) -> Option<GrainSearch> {
-    let known = state.grain_proofs().0.try_lock().ok()?;
-    known.get(card).map(|found| found.search.clone())
+    state.grain_proofs().all().get(card).map(|found| found.search.clone())
 }
 
 #[cfg(test)]
@@ -195,35 +232,59 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_card_is_asked_once_unless_it_was_seen_among_other_work() {
+    async fn a_card_seen_among_other_work_is_asked_again_on_the_side_and_never_by_a_film() {
         let (_directory, state) = carrying(a_card_nowhere()).await;
         let shared = GrainSearch {
             removal: None,
             trials: Vec::new(),
         };
-        let found = |among_other_work| Found {
-            search: shared.clone(),
-            among_other_work,
-        };
-        let keep = |found: Found| async {
-            state.grain_proofs().0.lock().await.insert("nowhere".to_string(), found);
+        for among_other_work in [false, true] {
+            let found = Found { search: shared.clone(), among_other_work };
+            state.grain_proofs().all().insert("nowhere".to_string(), found);
             proved(&state, a_card_nowhere()).await;
-            known(&state, "nowhere").expect("asked")
-        };
-        assert_eq!(keep(found(false)).await, shared, "seen with the card to itself, it stands");
-        assert_ne!(keep(found(true)).await, shared, "asked again");
+            assert_eq!(known(&state, "nowhere"), Some(shared.clone()), "nobody waits twice");
+        }
 
-        // Without waiting for the next film.
-        state.grain_proofs().0.lock().await.insert("nowhere".to_string(), found(true));
         look_again(&state).await;
         let asked_again = async {
-            while known(&state, "nowhere").is_none_or(|found| found == shared) {
+            while known(&state, "nowhere") == Some(shared.clone()) {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         };
         tokio::time::timeout(Duration::from_secs(20), asked_again)
             .await
             .expect("asked again on the side");
+    }
+
+    #[tokio::test]
+    async fn a_card_asked_for_a_viewer_who_changed_their_mind_answers_all_the_same() {
+        let (_directory, state) = carrying(a_card_nowhere()).await;
+        let taken_back = tokio::time::timeout(Duration::ZERO, proved(&state, a_card_nowhere())).await;
+        assert!(taken_back.is_err(), "the request is gone before the answer");
+
+        let answered = async {
+            while known(&state, "nowhere").is_none() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), answered)
+            .await
+            .expect("the answer is kept for the next one");
+    }
+
+    #[tokio::test]
+    async fn a_film_opened_while_a_card_is_asked_again_does_not_wait_for_it() {
+        let (_directory, state) = carrying(a_card_nowhere()).await;
+        let found = Found {
+            search: GrainSearch { removal: None, trials: Vec::new() },
+            among_other_work: true,
+        };
+        state.grain_proofs().all().insert("nowhere".to_string(), found);
+        let _asked_again = state.grain_proofs().asking.lock().await;
+
+        tokio::time::timeout(Duration::from_secs(1), proved(&state, a_card_nowhere()))
+            .await
+            .expect("answered from what is known");
     }
 
     #[tokio::test]

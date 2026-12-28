@@ -46,6 +46,7 @@ pub use melyxar_streaming::playlist::SEGMENT_DURATION;
 ///
 /// Re-exported for the same reason as the decision: the HTTP layer talks to
 /// one crate, and where a session really lives stays this crate's business.
+pub use melyxar_streaming::registry::Turn;
 pub use melyxar_streaming::session::{
     Preparation, PreparationStep, Producing, Recipe, Session, SessionId,
 };
@@ -819,6 +820,7 @@ pub async fn open_session(
     device: melyxar_core::id::DeviceId,
     plan: &PlayPlan,
     starting_at: Option<Millis>,
+    asked: Turn,
 ) -> Result<Arc<Session>> {
     let no_tools = || {
         AppError::Domain(melyxar_core::Error::dependency_missing(
@@ -859,7 +861,7 @@ pub async fn open_session(
         ..session_limits(state).await?
     };
     let session = sessions
-        .open(who.id, device, recipe, expensive, limits)
+        .open(who.id, device, recipe, expensive, limits, asked)
         .await?;
     // Both sides of where it begins named, because they disagreeing is the
     // whole failure mode: the server producing one part of the film while the
@@ -3083,6 +3085,7 @@ mod tests {
                 a_film_copied_as_it_is(),
                 false,
                 melyxar_streaming::registry::Limits::default(),
+                Turn::now(),
             )
             .await
             .expect("a session");
@@ -3117,6 +3120,7 @@ mod tests {
                         a_film_copied_as_it_is(),
                         false,
                         melyxar_streaming::registry::Limits::default(),
+                        Turn::now(),
                     )
                     .await
                     .expect("a session")
@@ -3152,6 +3156,7 @@ mod tests {
                 a_film_copied_as_it_is(),
                 false,
                 melyxar_streaming::registry::Limits::default(),
+                Turn::now(),
             )
             .await
             .expect("a session");

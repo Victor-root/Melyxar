@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use melyxar_core::id::{DeviceId, UserId};
@@ -91,6 +92,22 @@ struct Live {
     session: Arc<Session>,
     device: DeviceId,
     expensive: bool,
+    asked: Turn,
+}
+
+/// When a session was asked for, against every other.
+///
+/// Taken as the request arrives: working out what to produce can take seconds
+/// the first time a card is asked something, and the answer to a choice made
+/// since is ready first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Turn(u64);
+
+impl Turn {
+    pub fn now() -> Self {
+        static BEFORE: AtomicU64 = AtomicU64::new(0);
+        Self(BEFORE.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 /// What the films being watched already take, for one more to be weighed
@@ -137,7 +154,8 @@ impl Sessions {
     /// its place: a player changing track closes the old one and opens the
     /// new one at the same moment, and the new one may well arrive first.
     /// Closed only once the new one is open, so a refusal leaves the film
-    /// that was playing as it was.
+    /// that was playing as it was. And refused when the one it held was asked
+    /// for later than this one: the viewer has moved on from what this is.
     pub async fn open(
         &self,
         watcher: UserId,
@@ -145,6 +163,7 @@ impl Sessions {
         recipe: Recipe,
         expensive: bool,
         limits: Limits,
+        asked: Turn,
     ) -> Result<Arc<Session>> {
         // Room is made first, since it walks every session, and refused only
         // when nothing more may go: the last resort, after everything watched
@@ -157,6 +176,9 @@ impl Sessions {
 
         let mut live = self.live.lock().await;
         let replaced = |kept: &Live| kept.device == device && kept.session.watcher == watcher;
+        if live.values().any(|kept| replaced(kept) && kept.asked > asked) {
+            return Err(StreamingError::AskedAgainSince);
+        }
 
         let converting = live
             .values()
@@ -204,6 +226,7 @@ impl Sessions {
                 session: Arc::clone(&session),
                 device,
                 expensive,
+                asked,
             },
         );
         tracing::info!(session = %id, live = live.len(), "playback session opened");
@@ -215,7 +238,9 @@ impl Sessions {
                 by = %id,
                 "a session gave way to the next one its device opened"
             );
-            session.close().await;
+            // On the side: a tool can take a third of a second to stop, and
+            // the viewer waits for the answer.
+            tokio::spawn(async move { session.close().await });
         }
         Ok(session)
     }
@@ -352,6 +377,16 @@ impl Sessions {
         self.live.lock().await.len()
     }
 
+    /// How many films have their picture made again right now.
+    pub async fn pictures_rebuilt(&self) -> usize {
+        self.live
+            .lock()
+            .await
+            .values()
+            .filter(|kept| kept.session.rebuilds_the_picture())
+            .count()
+    }
+
     /// Sweeps away what nobody is watching any more.
     ///
     /// Answers how many were swept, which is what a log line says.
@@ -465,6 +500,7 @@ mod tests {
                 recipe(directory.join("film.mkv")),
                 false,
                 Limits::default(),
+                Turn::now(),
             )
             .await
             .expect("a session");
@@ -528,6 +564,7 @@ mod tests {
                     room: Some(room(1500)),
                     ..Limits::default()
                 },
+                Turn::now(),
             )
             .await;
 
@@ -559,7 +596,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let sessions = sessions(directory.path().to_path_buf());
         let mine = sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default())
+            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default(), Turn::now())
             .await
             .expect("session opened");
 
@@ -589,12 +626,12 @@ mod tests {
         let sessions = sessions(directory.path().to_path_buf());
         let film = || recipe(directory.path().join("film.mkv"));
         let mine = sessions
-            .open(a_watcher(), a_device(), film(), false, Limits::default())
+            .open(a_watcher(), a_device(), film(), false, Limits::default(), Turn::now())
             .await
             .expect("session opened");
         let somebody_else = melyxar_core::id::UserId::new();
         sessions
-            .open(somebody_else, a_device(), film(), false, Limits::default())
+            .open(somebody_else, a_device(), film(), false, Limits::default(), Turn::now())
             .await
             .expect("session opened");
 
@@ -623,13 +660,13 @@ mod tests {
         let (mine, theirs) = (a_device(), a_device());
         for (device, share) in [(mine, 0.5), (theirs, 0.25)] {
             sessions
-                .open(a_watcher(), device, film(share), true, Limits::default())
+                .open(a_watcher(), device, film(share), true, Limits::default(), Turn::now())
                 .await
                 .expect("a session");
         }
         // One copied, which weighs on no card and converts nothing.
         sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default())
+            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default(), Turn::now())
             .await
             .expect("a session");
 
@@ -651,7 +688,7 @@ mod tests {
         let sessions = sessions(directory.path().join("sessions"));
 
         let session = sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default())
+            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default(), Turn::now())
             .await
             .expect("a session");
         assert_eq!(sessions.live_count().await, 1);
@@ -674,13 +711,13 @@ mod tests {
         let sessions = sessions(directory.path().join("sessions"));
 
         sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("one.mkv")), true, at_most(1))
+            .open(a_watcher(), a_device(), recipe(directory.path().join("one.mkv")), true, at_most(1), Turn::now())
             .await
             .expect("the first fits");
         assert!(
             matches!(
                 sessions
-                    .open(a_watcher(), a_device(), recipe(directory.path().join("two.mkv")), true, at_most(1))
+                    .open(a_watcher(), a_device(), recipe(directory.path().join("two.mkv")), true, at_most(1), Turn::now())
                     .await,
                 Err(StreamingError::TooManyAtOnce)
             ),
@@ -697,11 +734,11 @@ mod tests {
         let device = a_device();
 
         let before = sessions
-            .open(a_watcher(), device, recipe(directory.path().join("film.mkv")), true, Limits::default())
+            .open(a_watcher(), device, recipe(directory.path().join("film.mkv")), true, Limits::default(), Turn::now())
             .await
             .expect("a session");
         let after = sessions
-            .open(a_watcher(), device, recipe(directory.path().join("film.mkv")), true, Limits::default())
+            .open(a_watcher(), device, recipe(directory.path().join("film.mkv")), true, Limits::default(), Turn::now())
             .await
             .expect("its place taken");
 
@@ -711,7 +748,59 @@ mod tests {
             Err(StreamingError::NoSuchSession)
         ));
         assert!(sessions.get(after.id, a_watcher()).await.is_ok());
-        assert!(!before.folder().exists(), "its tool stopped and its segments gone");
+        let gone = async {
+            while before.folder().exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), gone)
+            .await
+            .expect("its tool stopped and its segments gone");
+    }
+
+    #[tokio::test]
+    async fn a_session_asked_for_first_and_ready_last_does_not_take_the_place_of_the_next() {
+        // Two choices made in a row, the first one slower to work out: seen
+        // closing the film the second had just opened, which stopped once
+        // what the browser held had run out.
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let sessions = sessions(directory.path().join("sessions"));
+        let device = a_device();
+        let film = || recipe(directory.path().join("film.mkv"));
+
+        let (first, second) = (Turn::now(), Turn::now());
+        let watched = sessions
+            .open(a_watcher(), device, film(), true, Limits::default(), second)
+            .await
+            .expect("a session");
+        assert!(matches!(
+            sessions.open(a_watcher(), device, film(), true, Limits::default(), first).await,
+            Err(StreamingError::AskedAgainSince)
+        ));
+        assert!(sessions.get(watched.id, a_watcher()).await.is_ok(), "the film goes on");
+
+        sessions
+            .open(a_watcher(), a_device(), film(), true, Limits::default(), first)
+            .await
+            .expect("another device is not in the way");
+    }
+
+    #[tokio::test]
+    async fn only_a_picture_made_again_counts_as_one() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let sessions = sessions(directory.path().join("sessions"));
+        let copied = recipe(directory.path().join("film.mkv"));
+        let made_again = Recipe {
+            video: VideoOutput::Encode(melyxar_ffmpeg::command::VideoEncode::software_h264()),
+            ..copied.clone()
+        };
+        for (film, counted) in [(copied, 0), (made_again, 1)] {
+            sessions
+                .open(a_watcher(), a_device(), film, true, Limits::default(), Turn::now())
+                .await
+                .expect("a session");
+            assert_eq!(sessions.pictures_rebuilt().await, counted);
+        }
     }
 
     #[tokio::test]
@@ -724,16 +813,16 @@ mod tests {
         let device = a_device();
 
         sessions
-            .open(a_watcher(), device, recipe(directory.path().join("film.mkv")), true, at_most(1))
+            .open(a_watcher(), device, recipe(directory.path().join("film.mkv")), true, at_most(1), Turn::now())
             .await
             .expect("the first fits");
         sessions
-            .open(a_watcher(), device, recipe(directory.path().join("film.mkv")), true, at_most(1))
+            .open(a_watcher(), device, recipe(directory.path().join("film.mkv")), true, at_most(1), Turn::now())
             .await
             .expect("the same device taking its own place");
         assert!(matches!(
             sessions
-                .open(a_watcher(), a_device(), recipe(directory.path().join("other.mkv")), true, at_most(1))
+                .open(a_watcher(), a_device(), recipe(directory.path().join("other.mkv")), true, at_most(1), Turn::now())
                 .await,
             Err(StreamingError::TooManyAtOnce)
         ));
@@ -752,16 +841,16 @@ mod tests {
         };
 
         let first = sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("one.mkv")), true, two_each)
+            .open(a_watcher(), a_device(), recipe(directory.path().join("one.mkv")), true, two_each, Turn::now())
             .await
             .expect("the first");
         sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("two.mkv")), false, two_each)
+            .open(a_watcher(), a_device(), recipe(directory.path().join("two.mkv")), false, two_each, Turn::now())
             .await
             .expect("the second, a copy, counted all the same");
         assert!(matches!(
             sessions
-                .open(a_watcher(), a_device(), recipe(directory.path().join("three.mkv")), false, two_each)
+                .open(a_watcher(), a_device(), recipe(directory.path().join("three.mkv")), false, two_each, Turn::now())
                 .await,
             Err(StreamingError::TooManyOfOneAccount)
         ));
@@ -772,7 +861,7 @@ mod tests {
 
         let somebody_else = UserId::new();
         sessions
-            .open(somebody_else, a_device(), recipe(directory.path().join("four.mkv")), true, two_each)
+            .open(somebody_else, a_device(), recipe(directory.path().join("four.mkv")), true, two_each, Turn::now())
             .await
             .expect("another account has places of its own");
     }
@@ -784,7 +873,7 @@ mod tests {
 
         for name in ["one.mkv", "two.mkv", "three.mkv"] {
             sessions
-                .open(a_watcher(), a_device(), recipe(directory.path().join(name)), true, Limits::default())
+                .open(a_watcher(), a_device(), recipe(directory.path().join(name)), true, Limits::default(), Turn::now())
                 .await
                 .expect("nobody set a ceiling");
         }
@@ -799,15 +888,15 @@ mod tests {
         let sessions = sessions(directory.path().join("sessions"));
 
         sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("one.mkv")), false, at_most(1))
+            .open(a_watcher(), a_device(), recipe(directory.path().join("one.mkv")), false, at_most(1), Turn::now())
             .await
             .expect("a copy is welcome");
         sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("two.mkv")), true, at_most(1))
+            .open(a_watcher(), a_device(), recipe(directory.path().join("two.mkv")), true, at_most(1), Turn::now())
             .await
             .expect("the copy holds no place a conversion needs");
         sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("three.mkv")), false, at_most(1))
+            .open(a_watcher(), a_device(), recipe(directory.path().join("three.mkv")), false, at_most(1), Turn::now())
             .await
             .expect("a copy is welcome all the same");
         assert_eq!(sessions.live_count().await, 3);
@@ -819,7 +908,7 @@ mod tests {
         let sessions = sessions(directory.path().join("sessions"));
 
         let session = sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default())
+            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default(), Turn::now())
             .await
             .expect("a session");
         let folder = session.folder().to_path_buf();
@@ -842,7 +931,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let sessions = sessions(directory.path().join("sessions"));
         let session = sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default())
+            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default(), Turn::now())
             .await
             .expect("a session");
 
@@ -868,7 +957,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let sessions = sessions(directory.path().join("sessions"));
         let session = sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default())
+            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default(), Turn::now())
             .await
             .expect("a session");
 
@@ -903,11 +992,11 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let sessions = sessions(directory.path().join("sessions"));
         sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("one.mkv")), false, Limits::default())
+            .open(a_watcher(), a_device(), recipe(directory.path().join("one.mkv")), false, Limits::default(), Turn::now())
             .await
             .expect("a session");
         sessions
-            .open(a_watcher(), a_device(), recipe(directory.path().join("two.mkv")), false, Limits::default())
+            .open(a_watcher(), a_device(), recipe(directory.path().join("two.mkv")), false, Limits::default(), Turn::now())
             .await
             .expect("another");
 

@@ -359,6 +359,11 @@ impl From<melyxar_app::playback::StreamingError> for ServerError {
                 ErrorCode::NoRoomLeft,
                 "the transcode cache is full of what the films being watched still need",
             ),
+            Failure::AskedAgainSince => Self::new(
+                StatusCode::CONFLICT,
+                ErrorCode::Conflict,
+                "this device has asked for something else since",
+            ),
             other => Self::internal(other.to_string()),
         }
     }
