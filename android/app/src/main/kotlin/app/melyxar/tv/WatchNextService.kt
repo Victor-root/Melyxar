@@ -234,6 +234,12 @@ class WatchNextService : Service() {
  *  application was updated, which stops it. */
 class WatchNextStarts : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        WatchNextService.start(context)
+        try {
+            WatchNextService.start(context)
+        } catch (_: IllegalStateException) {
+            // From Android 15, an application opened after it was stopped is
+            // told that the television starts too, and is refused a service
+            // before its first screen shows. The home page sets it going then.
+        }
     }
 }
