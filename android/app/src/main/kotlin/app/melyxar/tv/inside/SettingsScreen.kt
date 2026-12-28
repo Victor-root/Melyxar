@@ -72,6 +72,7 @@ import app.melyxar.tv.play.WordsSample
 import app.melyxar.tv.play.WordsSize
 import app.melyxar.tv.play.named
 import app.melyxar.tv.play.passSoundOn
+import app.melyxar.tv.play.grainStepName
 import app.melyxar.tv.play.wideGamutBrightnessName
 import app.melyxar.tv.play.soundPassedOn
 import app.melyxar.tv.probe.Part
@@ -136,6 +137,7 @@ private class Asked(
     val names: List<String>,
     val chosen: Int?,
     val swatches: List<Color>,
+    val note: String? = null,
     val onChoose: (Int) -> Unit,
 )
 
@@ -219,9 +221,17 @@ fun SettingsScreen(sessions: Sessions) {
     }
 
     /** Opens the list of [values], said as [names], under [title], [now]
-     *  ticked when it is one of them. */
-    fun <T> ask(title: String, values: List<T>, names: List<String>, now: T, swatches: List<Color> = emptyList(), choose: (T) -> Unit) {
-        asked = Asked(title, names, values.indexOf(now).takeIf { it >= 0 }, swatches) { choose(values[it]) }
+     *  ticked when it is one of them and [note] said under them. */
+    fun <T> ask(
+        title: String,
+        values: List<T>,
+        names: List<String>,
+        now: T,
+        swatches: List<Color> = emptyList(),
+        note: String? = null,
+        choose: (T) -> Unit,
+    ) {
+        asked = Asked(title, names, values.indexOf(now).takeIf { it >= 0 }, swatches, note) { choose(values[it]) }
     }
 
     fun seconds(count: Int) = resources.getQuantityString(R.plurals.tv_seconds, count, count)
@@ -376,6 +386,17 @@ fun SettingsScreen(sessions: Sessions) {
                                         buildJsonObject { put("wide_gamut_custom_level", level) },
                                     )
                                 }
+                            }
+                        }
+                    }
+                    group("grain", null, null) {
+                        val title = stringResource(R.string.tv_grain)
+                        val note = stringResource(R.string.tv_setting_grain_why)
+                        val steps = chosen.grainReductionChoices
+                        val names = steps.map { stringResource(grainStepName(it)) }
+                        Line("grain", title, stringResource(grainStepName(chosen.grainReduction)), memory) {
+                            ask(title, steps, names, chosen.grainReduction, note = note) { step ->
+                                preferences.change({ it.copy(grainReduction = step) }, buildJsonObject { put("grain_reduction", step) })
                             }
                         }
                     }
@@ -623,6 +644,7 @@ fun SettingsScreen(sessions: Sessions) {
                 onChoose = it.onChoose,
                 onClose = ::close,
                 swatches = it.swatches,
+                note = it.note,
             )
         }
     }

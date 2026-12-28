@@ -3,6 +3,7 @@ package app.melyxar.player
 import android.media.MediaCodecInfo.CodecProfileLevel
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -89,7 +90,7 @@ class ProfileTest {
             profile.video,
         )
         assertEquals(
-            listOf(RebuiltCapability("av1", 1080, false), RebuiltCapability("hevc", 1080, true)),
+            listOf(RebuiltCapability("av1", 1080, false, tenBits = false), RebuiltCapability("hevc", 1080, true, tenBits = false)),
             profile.rebuiltVideo,
         )
     }
@@ -112,6 +113,19 @@ class ProfileTest {
                 VideoCapability("mpeg2video"),
             ),
             profile.video,
+        )
+    }
+
+    @Test
+    fun takesTenBitsWhereTheDecoderThatReachesTheTallestNamesThem() {
+        val main10 = arrayOf(CodecProfileLevel.HEVCProfileMain10 to CodecProfileLevel.HEVCMainTierLevel51)
+        val main = arrayOf(CodecProfileLevel.HEVCProfileMain to CodecProfileLevel.HEVCMainTierLevel51)
+        fun tenBits(vararg decoders: Decoder) =
+            profileOf(decoders.toList(), emptySet(), emptySet()).rebuiltVideo.single().tenBits
+        assertTrue(tenBits(decoder("video/hevc", profiles = main10)))
+        assertFalse(tenBits(decoder("video/hevc", profiles = main)))
+        assertFalse(
+            tenBits(decoder("video/hevc", tallest = 2160, profiles = main), decoder("video/hevc", tallest = 1080, profiles = main10)),
         )
     }
 
@@ -151,7 +165,7 @@ class ProfileTest {
         assertEquals(
             """{"containers":["mp4","mov","matroska","webm","mpegts","avi","flv"],""" +
                 """"video":[{"codec":"h264"}],""" +
-                """"rebuilt_video":[{"codec":"h264","max_height":1080,"power_efficient":true}],""" +
+                """"rebuilt_video":[{"codec":"h264","max_height":1080,"power_efficient":true,"ten_bits":false}],""" +
                 """"audio_codecs":["aac","eac3","pcm_s16le","pcm_s24le"],"max_audio_channels":null,""" +
                 """"subtitle_formats":["webvtt"],"wide_gamut":[],"can_switch_tracks_in_container":false}""",
             Json.encodeToString(profile),

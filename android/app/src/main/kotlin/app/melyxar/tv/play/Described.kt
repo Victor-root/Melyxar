@@ -73,7 +73,14 @@ fun pictureDone(rebuild: PictureRebuild?, byWhom: String, carriedOver: String): 
     if (rebuild == null) {
         carriedOver
     } else {
-        listOfNotNull(byWhom, rebuild.codec.uppercase(), rebuild.height?.let { "${it}p" }, asRate(rebuild.bitrate)).joinToString(" · ")
+        listOfNotNull(
+            byWhom,
+            rebuild.codec.uppercase(),
+            rebuild.height?.let { "${it}p" },
+            rebuild.bitDepth.takeIf { it > 8 }?.let { "$it bit" },
+            rebuild.hdr?.let(::hdrName),
+            asRate(rebuild.bitrate),
+        ).joinToString(" · ")
     }
 
 /** The soundtrack being played, as the file holds it; [channels] words how
@@ -84,9 +91,6 @@ fun soundHeld(sound: SoundHeld, channels: (Int) -> String): String = listOfNotNu
     sound.sampleRate?.let { String.format(Locale.ROOT, "%.1f kHz", it / 1000.0) },
     asRate(sound.bitrate),
 ).joinToString(" · ")
-
-/** Whether the sound is rebuilt on its way, by the way the film is played. */
-fun soundRebuilt(method: String): Boolean = method == "full_transcode" || method == "transcode_audio"
 
 /** The codes of the reasons behind a plan, in its order. */
 fun reasonCodes(reasons: List<JsonElement>): List<String> =

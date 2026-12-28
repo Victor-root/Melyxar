@@ -87,6 +87,9 @@ data class Preferences(
     val wideGamutCustomLevel: Int = 6,
     val wideGamutLowestLevel: Int = 1,
     val wideGamutHighestLevel: Int = 10,
+    /** How much of the grain of films is taken off, and every step. */
+    val grainReduction: String = "off",
+    val grainReductionChoices: List<String> = emptyList(),
     /** The languages the libraries hold, which are what is offered. */
     val audioLanguages: List<String> = emptyList(),
     val subtitleLanguages: List<String> = emptyList(),
@@ -420,6 +423,8 @@ data class Plan(
     val url: String,
     /** direct_play, remux, transcode_audio or full_transcode. */
     val method: String,
+    /** What becomes of the sound: copy, transcode or drop. */
+    val sound: String = "copy",
     val chosenAudioId: String? = null,
     val chosenSubtitleId: String? = null,
     val resumeFromSeconds: Double? = null,
@@ -434,6 +439,8 @@ data class Plan(
     val chapters: List<Chapter> = emptyList(),
     /** What is done with the film's HDR, when it has any. */
     val wideGamut: WideGamutHandling? = null,
+    /** What is done about its grain, when it holds a picture. */
+    val grain: GrainHandling? = null,
     /** Why the server plays it this way, as codes. */
     val reasons: List<JsonElement> = emptyList(),
     /** What is rebuilding the picture, when something is. */
@@ -449,7 +456,16 @@ data class Plan(
 
 /** What rebuilds the picture: card or processor. */
 @Serializable
-data class PictureRebuild(val by: String, val codec: String, val height: Int? = null, val bitrate: Long? = null)
+data class PictureRebuild(
+    val by: String,
+    val codec: String,
+    val height: Int? = null,
+    val bitrate: Long? = null,
+    val bitDepth: Int = 8,
+    /** The film's HDR, when the picture made again keeps it: hdr10, hlg or
+     *  dolby_vision. */
+    val hdr: String? = null,
+)
 
 /** What the file holds, as the server's analyser read it. */
 @Serializable
@@ -524,6 +540,23 @@ data class WideGamutHandling(
     val highestLevel: Int = 10,
     /** Why the picture is rebuilt whatever is chosen, when it is. */
     val rebuiltFor: List<JsonElement> = emptyList(),
+)
+
+@Serializable
+data class GrainHandling(
+    /** How much of it was asked to go, and the steps offered, off first. */
+    val reduction: String,
+    val choices: List<String> = emptyList(),
+    /** left_alone, taken_off, no_longer_added or stays. */
+    val outcome: String,
+    /** Why it stays although it was asked to go: nothing_takes_it_off,
+     *  taken_by_other_films, would_lose_wide_gamut or interlaced. */
+    val staysBecause: String? = null,
+    /** What takes it off: card, card_lightly or processor. */
+    val takenOffBy: String? = null,
+    /** Whether the picture is made smaller than was asked, for what takes the
+     *  grain off to keep up. */
+    val madeSmallerForIt: Boolean = false,
 )
 
 /** A film the server rebuilds as it is watched, and where to read it. */

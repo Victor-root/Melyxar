@@ -291,9 +291,10 @@ fun ChoiceWindow(
     onChoose: (Int) -> Unit,
     onClose: () -> Unit,
     swatches: List<Color> = emptyList(),
+    note: String? = null,
 ) {
     val palette = LocalPalette.current
     Box(Modifier.fillMaxSize().background(palette.ground.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
-        ChoiceList(title, choices, chosen, onChoose, onClose, swatches = swatches, large = true)
+        ChoiceList(title, choices, chosen, onChoose, onClose, note = note, swatches = swatches, large = true)
     }
 }

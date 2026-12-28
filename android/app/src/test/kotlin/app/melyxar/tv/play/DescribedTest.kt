@@ -6,9 +6,7 @@ import app.melyxar.server.SoundHeld
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class DescribedTest {
@@ -48,13 +46,10 @@ class DescribedTest {
     fun whatBecomesOfThePictureSaysWhoRebuildsIt() {
         assertEquals("as it is", pictureDone(null, "by the card", "as it is"))
         assertEquals("by the card · H264 · 1080p · 8.0 Mb/s", pictureDone(PictureRebuild("card", "h264", 1080, 8_000_000), "by the card", "as it is"))
-    }
-
-    @Test
-    fun theSoundIsRebuiltOnlyWhenTheWayItIsPlayedSaysSo() {
-        assertTrue(soundRebuilt("transcode_audio"))
-        assertTrue(soundRebuilt("full_transcode"))
-        assertFalse(soundRebuilt("remux"))
+        assertEquals(
+            "by the card · HEVC · 10 bit · HDR10 · 26 Mb/s",
+            pictureDone(PictureRebuild("card", "hevc", null, 26_000_000, bitDepth = 10, hdr = "hdr10"), "by the card", "as it is"),
+        )
     }
 
     @Test

@@ -50,6 +50,8 @@ data class RebuiltCapability(
     val codec: String,
     @SerialName("max_height") val maxHeight: Int,
     @SerialName("power_efficient") val powerEfficient: Boolean,
+    /** Whether it is taken in ten bits to a channel as well as in eight. */
+    @SerialName("ten_bits") val tenBits: Boolean,
 )
 
 @Serializable
@@ -90,6 +92,8 @@ private class VideoCodec(
     val levels: Map<Int, Int> = emptyMap(),
     /** The profiles a decoder has to name to show each curve as it is. */
     val curves: Map<Curve, Set<Int>> = emptyMap(),
+    /** The profiles of ten bits a decoder names one of when it reads them. */
+    val tenBits: Set<Int> = emptySet(),
 )
 
 private val H264 = VideoCodec(
@@ -172,6 +176,11 @@ private val HEVC = VideoCodec(
         Curve.Pq to setOf(CodecProfileLevel.HEVCProfileMain10HDR10, CodecProfileLevel.HEVCProfileMain10HDR10Plus),
         Curve.Hlg to setOf(CodecProfileLevel.HEVCProfileMain10),
     ),
+    tenBits = setOf(
+        CodecProfileLevel.HEVCProfileMain10,
+        CodecProfileLevel.HEVCProfileMain10HDR10,
+        CodecProfileLevel.HEVCProfileMain10HDR10Plus,
+    ),
 )
 
 /** The analyser rarely gives this codec a level, so none is compared. */
@@ -218,6 +227,11 @@ private val AV1 = VideoCodec(
     curves = mapOf(
         Curve.Pq to setOf(CodecProfileLevel.AV1ProfileMain10HDR10, CodecProfileLevel.AV1ProfileMain10HDR10Plus),
         Curve.Hlg to setOf(CodecProfileLevel.AV1ProfileMain10),
+    ),
+    tenBits = setOf(
+        CodecProfileLevel.AV1ProfileMain10,
+        CodecProfileLevel.AV1ProfileMain10HDR10,
+        CodecProfileLevel.AV1ProfileMain10HDR10Plus,
     ),
 )
 
@@ -323,5 +337,12 @@ private fun capabilitiesOf(codec: VideoCodec, playing: List<Decoder>): List<Vide
 
 private fun rebuiltOf(codec: VideoCodec, playing: List<Decoder>): RebuiltCapability? {
     val tallest = playing.mapNotNull { it.tallest }.maxOrNull() ?: return null
-    return RebuiltCapability(codec.name, tallest, powerEfficient = playing.any { it.hardware })
+    return RebuiltCapability(
+        codec.name,
+        tallest,
+        powerEfficient = playing.any { it.hardware },
+        tenBits = playing.any { decoder ->
+            decoder.tallest == tallest && decoder.profiles.any { it.profile in codec.tenBits }
+        },
+    )
 }

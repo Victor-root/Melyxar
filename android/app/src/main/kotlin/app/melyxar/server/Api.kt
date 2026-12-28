@@ -110,8 +110,8 @@ sealed interface TrackChoice {
 }
 
 /** What a player asks of a film: what the device plays, within the limits
- *  chosen, the tracks chosen, and what to do with its HDR for this film
- *  alone, the account's own choice when nothing is said. */
+ *  chosen, the tracks chosen, and what to do with its HDR and its grain for
+ *  this film alone, the account's own choice when nothing is said. */
 data class Asked(
     val profile: JsonElement,
     val audio: String?,
@@ -122,6 +122,8 @@ data class Asked(
     val wideGamutBrightness: String?,
     /** Where a custom brightness stands, for this film alone. */
     val wideGamutCustomLevel: Int?,
+    /** off, light, normal or strong, for this film alone. */
+    val grainReduction: String?,
     /** How far to move the sound against the picture, later when positive;
      *  null leaves it where this account last put it for this file. */
     val soundOffset: Float? = null,
@@ -501,6 +503,7 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
             asked.wideGamut?.let { put("wide_gamut", it) }
             asked.wideGamutBrightness?.let { put("wide_gamut_brightness", it) }
             asked.wideGamutCustomLevel?.let { put("wide_gamut_custom_level", it) }
+            asked.grainReduction?.let { put("grain_reduction", it) }
             asked.soundOffset?.let { put("sound_offset_seconds", it) }
         }
 

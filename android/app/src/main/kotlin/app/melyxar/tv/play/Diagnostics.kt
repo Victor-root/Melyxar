@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import app.melyxar.R
+import app.melyxar.server.GrainHandling
 import app.melyxar.server.Producing
 import app.melyxar.server.Refusal
 import app.melyxar.tv.look.LocalPalette
@@ -153,6 +154,7 @@ fun Diagnostics(playback: Playback, onClose: () -> Unit, modifier: Modifier) {
                         stringResource(R.string.tv_facts_carried_over),
                     ),
                 )
+                plan.grain?.let { Line(stringResource(R.string.tv_grain), grainDone(it)) }
                 Line(stringResource(R.string.tv_facts_arrived), seen.arrived)
                 Line(stringResource(R.string.tv_facts_decoder), playback.videoDecoder)
                 if (seen.shown != null && seen.dropped != null) {
@@ -171,7 +173,7 @@ fun Diagnostics(playback: Playback, onClose: () -> Unit, modifier: Modifier) {
                 Line(stringResource(R.string.tv_facts_held), soundHeld(sound) { channels })
                 Line(
                     stringResource(R.string.tv_facts_done),
-                    stringResource(if (soundRebuilt(plan.method)) R.string.tv_facts_rebuilt_sound else R.string.tv_facts_carried_over),
+                    stringResource(if (plan.sound == "transcode") R.string.tv_facts_rebuilt_sound else R.string.tv_facts_carried_over),
                 )
                 Line(stringResource(R.string.tv_facts_decoder), playback.audioDecoder ?: stringResource(R.string.tv_facts_passed_through))
             }
@@ -223,6 +225,28 @@ private fun methodName(method: String): String = stringResource(
     },
 )
 
+/** What becomes of the grain, nothing where nobody asked for it to go. */
+@Composable
+private fun grainDone(grain: GrainHandling): String? = when (grain.outcome) {
+    "taken_off" -> stringResource(
+        when (grain.takenOffBy) {
+            "card" -> R.string.tv_facts_grain_card
+            "card_lightly" -> R.string.tv_facts_grain_card_lightly
+            else -> R.string.tv_facts_grain_processor
+        },
+    )
+    "no_longer_added" -> stringResource(R.string.tv_facts_grain_no_longer_added)
+    "stays" -> stringResource(
+        when (grain.staysBecause) {
+            "taken_by_other_films" -> R.string.tv_facts_grain_stays_taken_by_other_films
+            "would_lose_wide_gamut" -> R.string.tv_facts_grain_stays_would_lose_wide_gamut
+            "interlaced" -> R.string.tv_facts_grain_stays_interlaced
+            else -> R.string.tv_facts_grain_stays_nothing_takes_it_off
+        },
+    )
+    else -> null
+}
+
 /** A reason in words; one this device has no words for, by its code. */
 @Composable
 internal fun reasonName(code: String): String = when (code) {
@@ -235,6 +259,7 @@ internal fun reasonName(code: String): String = when (code) {
     "wide_gamut_not_supported" -> stringResource(R.string.tv_reason_wide_gamut_not_supported)
     "wide_gamut_conversion_chosen" -> stringResource(R.string.tv_reason_wide_gamut_conversion_chosen)
     "wide_gamut_rebuilt_as_standard" -> stringResource(R.string.tv_reason_wide_gamut_rebuilt_as_standard)
+    "grain_reduction_chosen" -> stringResource(R.string.tv_reason_grain_reduction_chosen)
     "dolby_vision_without_base_layer" -> stringResource(R.string.tv_reason_dolby_vision_without_base_layer)
     "interlaced_picture" -> stringResource(R.string.tv_reason_interlaced_picture)
     "bitrate_too_high" -> stringResource(R.string.tv_reason_bitrate_too_high)

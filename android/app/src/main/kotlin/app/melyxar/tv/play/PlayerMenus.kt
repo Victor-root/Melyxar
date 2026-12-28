@@ -34,6 +34,7 @@ enum class Menu(val from: Menu? = null) {
     Speed(Settings),
     Quality(Settings),
     WideGamut(Settings),
+    Grain(Settings),
     Brightness(Settings),
     Contrast(Settings),
     WordsOffset(Settings),
@@ -221,6 +222,9 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
                         false -> stringResource(R.string.tv_wide_gamut_kept)
                     }
                 },
+                plan.grain?.let {
+                    Menu.Grain to stringResource(if (it.outcome == "stays") R.string.tv_grain_kept else grainStepName(it.reduction))
+                },
                 (Menu.Brightness to lightName(playback.brightness)).takeIf { playback.lightsThePicture },
                 (Menu.Contrast to lightName(playback.contrast)).takeIf { playback.lightsThePicture },
                 Menu.WordsOffset to offsetName(playback.wordsOffset),
@@ -321,6 +325,24 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
                 },
             )
         }
+        Menu.Grain -> {
+            val grain = plan.grain ?: return
+            val height = plan.rebuild?.height
+            ChoiceList(
+                title = settingName(menu),
+                choices = grain.choices.map { stringResource(grainStepName(it)) },
+                chosen = grain.choices.indexOf(playback.grainReduction ?: grain.reduction).takeIf { it >= 0 },
+                onChoose = { playback.chooseGrainReduction(grain.choices[it]) },
+                onClose = back,
+                modifier = placed,
+                note = when {
+                    grain.outcome == "stays" -> stringResource(whyGrainStays(grain.staysBecause))
+                    grain.outcome == "no_longer_added" -> stringResource(R.string.tv_grain_no_longer_added)
+                    grain.madeSmallerForIt && height != null -> stringResource(R.string.tv_grain_made_smaller, height)
+                    else -> stringResource(R.string.tv_grain_why)
+                },
+            )
+        }
     }
 }
 
@@ -375,6 +397,7 @@ private fun settingName(menu: Menu): String = stringResource(
     when (menu) {
         Menu.Quality -> R.string.tv_quality
         Menu.WideGamut -> R.string.tv_wide_gamut
+        Menu.Grain -> R.string.tv_grain
         Menu.WordsOffset -> R.string.tv_words_offset
         Menu.Brightness -> R.string.tv_brightness
         Menu.Contrast -> R.string.tv_contrast
@@ -401,6 +424,23 @@ internal fun wideGamutBrightnessName(step: String): Int = when (step) {
     "brighter" -> R.string.tv_wide_gamut_brightness_brighter
     "custom" -> R.string.tv_wide_gamut_brightness_custom
     else -> R.string.tv_wide_gamut_brightness_standard
+}
+
+/** What a step of the reduction of grain is called, in the player and in the
+ *  settings alike. */
+internal fun grainStepName(step: String): Int = when (step) {
+    "light" -> R.string.tv_grain_light
+    "normal" -> R.string.tv_grain_normal
+    "strong" -> R.string.tv_grain_strong
+    else -> R.string.tv_grain_off
+}
+
+/** Why a film keeps its grain although it was asked to go. */
+private fun whyGrainStays(why: String?): Int = when (why) {
+    "taken_by_other_films" -> R.string.tv_grain_stays_taken_by_other_films
+    "would_lose_wide_gamut" -> R.string.tv_grain_stays_would_lose_wide_gamut
+    "interlaced" -> R.string.tv_grain_stays_interlaced
+    else -> R.string.tv_grain_stays_nothing_takes_it_off
 }
 
 /** A track as a viewer tells it apart: its language, then what the sound is

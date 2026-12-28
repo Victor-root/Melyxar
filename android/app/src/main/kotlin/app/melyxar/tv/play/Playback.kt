@@ -213,6 +213,11 @@ class Playback(
     var wideGamutCustomLevel by mutableStateOf<Int?>(null)
         private set
 
+    /** How much of the film's grain is taken off for this film alone, or the
+     *  account's own choice when null. */
+    var grainReduction by mutableStateOf<String?>(null)
+        private set
+
     private var levelSettling: Job? = null
 
     var speed by mutableFloatStateOf(1f)
@@ -399,7 +404,16 @@ class Playback(
     /** The subtitle the server paints into the film, if any. */
     private val paintedChoice: TrackChoice get() = painted?.let { TrackChoice.Painted(it.id) } ?: TrackChoice.Unsaid
 
-    private suspend fun asked(subtitle: TrackChoice) = Asked(profileOf(context, held), audio, subtitle, wideGamut, wideGamutBrightness, wideGamutCustomLevel, soundAsked)
+    private suspend fun asked(subtitle: TrackChoice) = Asked(
+        profileOf(context, held),
+        audio,
+        subtitle,
+        wideGamut,
+        wideGamutBrightness,
+        wideGamutCustomLevel,
+        grainReduction,
+        soundAsked,
+    )
 
     /** Plays a plan from [at] seconds: the file itself, or a film rebuilt
      *  from there, paused unless [going]. */
@@ -556,6 +570,14 @@ class Playback(
             return
         }
         wideGamutBrightness = step
+        again(paintedChoice)
+    }
+
+    fun chooseGrainReduction(step: String) {
+        if (step == grainReduction) {
+            return
+        }
+        grainReduction = step
         again(paintedChoice)
     }
 
