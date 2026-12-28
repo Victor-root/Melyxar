@@ -1,0 +1,22 @@
+hwcontext_vulkan: let the card bring a picture down when its memory is not cached
+
+Where the whole memory of a card can be reached from the processor, a picture
+is copied straight between the two. Going up that is the fastest way. Coming
+down, the processor reads memory it does not cache, a few bytes at a time:
+measured on an Arc A380, two seconds for one converted picture of 3840 by 2160,
+where the card copying it into ordinary memory first takes a few hundredths.
+
+--- a/libavutil/hwcontext_vulkan.c
++++ b/libavutil/hwcontext_vulkan.c
+@@ -5302,6 +5302,11 @@ static int vulkan_transfer_frame(AVHWFramesContext *hwfc,
+         if (swf->linesize[i] < 0)
+             host_copy = host_map = 0;
+ 
++    /* Memory the processor does not cache, as that of a discrete card, is read
++     * by it a few bytes at a time: seconds for a large picture. */
++    if (!upload && !(hwf_vk->flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT))
++        host_copy = 0;
++
+     /* Host layout transitions may only originate from a host-copyable layout */
+     if (!upload && host_copy) {
+         for (int i = 0; i < nb_images; i++) {
