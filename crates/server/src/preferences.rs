@@ -10,8 +10,9 @@ use melyxar_app::AppState;
 use melyxar_core::id::LibraryId;
 use melyxar_core::library::LibraryKind;
 use melyxar_core::user::{
-    Backdrop, DownmixMethod, HeaderButton, HomeSection, LibraryView, PlaybackQuality, Preferences,
-    SubtitleMode, ThemeMode, WideGamutBrightness, WideGamutChoice, WideGamutLevel,
+    Backdrop, DownmixMethod, GrainReduction, HeaderButton, HomeSection, LibraryView,
+    PlaybackQuality, Preferences, SubtitleMode, ThemeMode, WideGamutBrightness, WideGamutChoice,
+    WideGamutLevel,
 };
 use melyxar_core::work::{ResumeRules, LEAST_MAX_PERCENT, MOST_MIN_PERCENT, MOST_MIN_SECONDS};
 use serde::{Deserialize, Serialize};
@@ -122,6 +123,10 @@ struct PreferencesView {
     wide_gamut_custom_level: u8,
     wide_gamut_lowest_level: u8,
     wide_gamut_highest_level: u8,
+    /// How much of the grain of a film is taken off, and every step offered,
+    /// from none to the most.
+    grain_reduction: &'static str,
+    grain_reduction_choices: Vec<&'static str>,
     /// What the picture of a film is held to, the player's name for it, on
     /// every device this person plays on.
     playback_quality: &'static str,
@@ -215,6 +220,8 @@ struct PreferencesBody {
     /// Brought onto the scale when kept.
     #[serde(default)]
     wide_gamut_custom_level: Option<i64>,
+    #[serde(default)]
+    grain_reduction: Option<String>,
     #[serde(default)]
     playback_quality: Option<String>,
     /// One library laid out anew, the others left as they were: two screens
@@ -374,6 +381,10 @@ async fn write(
     }
     if let Some(level) = body.wide_gamut_custom_level {
         chosen.wide_gamut_custom_level = WideGamutLevel::new(level);
+    }
+    if let Some(step) = body.grain_reduction {
+        chosen.grain_reduction = GrainReduction::parse(&step)
+            .ok_or_else(|| ServerError::invalid_input("no reduction of grain goes by that name"))?;
     }
     if let Some(choice) = body.playback_quality {
         chosen.playback_quality = PlaybackQuality::parse(&choice)
@@ -578,6 +589,8 @@ async fn view(
         wide_gamut_custom_level: chosen.wide_gamut_custom_level.get(),
         wide_gamut_lowest_level: WideGamutLevel::LOWEST,
         wide_gamut_highest_level: WideGamutLevel::HIGHEST,
+        grain_reduction: chosen.grain_reduction.as_str(),
+        grain_reduction_choices: GrainReduction::every().map(GrainReduction::as_str).to_vec(),
         playback_quality: chosen.playback_quality.as_str(),
         library_views: chosen
             .library_views

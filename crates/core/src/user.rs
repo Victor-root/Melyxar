@@ -421,6 +421,53 @@ impl Default for WideGamutLevel {
 /// the brightest named step, since choosing custom is asking for more.
 pub const DEFAULT_CUSTOM_WIDE_GAMUT_LEVEL: u8 = 6;
 
+/// How much of the grain of a film a viewer wants taken off.
+///
+/// Grain is what the film stock left on the picture, or a copy of it added on
+/// purpose, and many like it. Taking it off means rebuilding the picture of a
+/// film that would otherwise be handed over as it is, so none is taken off
+/// until somebody asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GrainReduction {
+    /// The film keeps the grain it has.
+    #[default]
+    Off,
+    /// Keeps the faintest details, and can leave a little grain where a lot
+    /// is going on.
+    Light,
+    Normal,
+    /// For the heaviest grain, at the price of the faintest details.
+    Strong,
+}
+
+impl GrainReduction {
+    /// Every step, from none to the most, in the order a screen offers them.
+    pub const fn every() -> [Self; 4] {
+        [Self::Off, Self::Light, Self::Normal, Self::Strong]
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Light => "light",
+            Self::Normal => "normal",
+            Self::Strong => "strong",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::every()
+            .into_iter()
+            .find(|step| step.as_str() == value)
+    }
+
+    /// Whether any is taken off at all.
+    pub fn is_on(self) -> bool {
+        self != Self::Off
+    }
+}
+
 /// What the picture of a film is held to, as the player offers it: the film
 /// as it is, the rung chosen for the connection, or one rung of the ladder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -921,6 +968,8 @@ pub struct Preferences {
     /// Where the custom step stands on the scale, kept while another step is
     /// chosen.
     pub wide_gamut_custom_level: WideGamutLevel,
+    /// How much of the grain of a film is taken off.
+    pub grain_reduction: GrainReduction,
     /// What the picture of a film is held to, kept for every device.
     pub playback_quality: PlaybackQuality,
     /// The libraries this person changed the layout of, and how. One never
@@ -972,6 +1021,7 @@ impl Default for Preferences {
             wide_gamut: WideGamutChoice::default(),
             wide_gamut_brightness: WideGamutBrightness::default(),
             wide_gamut_custom_level: WideGamutLevel::new(i64::from(DEFAULT_CUSTOM_WIDE_GAMUT_LEVEL)),
+            grain_reduction: GrainReduction::default(),
             playback_quality: PlaybackQuality::default(),
             library_views: Vec::new(),
         }
@@ -1393,6 +1443,17 @@ mod tests {
         assert_eq!(WideGamutLevel::default().get(), 3);
         assert_eq!(WideGamutLevel::new(0).get(), WideGamutLevel::LOWEST);
         assert_eq!(WideGamutLevel::new(99).get(), WideGamutLevel::HIGHEST);
+    }
+
+    #[test]
+    fn grain_reductions_round_trip_through_their_stored_form() {
+        for step in GrainReduction::every() {
+            assert_eq!(GrainReduction::parse(step.as_str()), Some(step));
+        }
+        assert_eq!(GrainReduction::parse("some"), None);
+        assert_eq!(GrainReduction::default(), GrainReduction::Off);
+        assert!(!GrainReduction::Off.is_on());
+        assert!(GrainReduction::Light.is_on());
     }
 
     #[test]
