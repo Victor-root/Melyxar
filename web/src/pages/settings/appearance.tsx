@@ -14,6 +14,8 @@ import { LanguagePicker } from "../../components/language-picker";
 import { Modal } from "../../components/modal";
 import { AccentSwatches } from "../../components/accent-swatches";
 import { useFrameRateShown } from "../../components/frame-rate";
+import { LIQUID, bendsBehind, useLiquid } from "../../glass/liquid";
+import type { Liquid } from "../../glass/liquid";
 import { useLighter } from "../../lighter";
 import { ON_A_PHONE, useMediaQuery } from "../../media-query";
 import { PageHead, Panel, Picker, Setting, Toggle } from "../../components/panel";
@@ -73,6 +75,7 @@ export function MyAppearance() {
           <AccentSwatches colour={accent} onPick={setAccent} label={t("me.accent")} />
         </Setting>
         <BackdropChoice />
+        {bendsBehind && <LiquidChoice />}
         <FrameRateChoice />
       </Panel>
 
@@ -80,6 +83,30 @@ export function MyAppearance() {
 
       <TopBar />
     </>
+  );
+}
+
+/** Liquid glass, on this device alone. The lighter drawing has no glass at
+ *  all, so choosing one leaves the other. */
+function LiquidChoice() {
+  const { t } = useSettings();
+  const [liquid, setLiquid] = useLiquid();
+  const [, setLighter] = useLighter();
+  const choose = (chosen: Liquid) => {
+    setLiquid(chosen);
+    if (chosen !== "none") {
+      setLighter(false);
+    }
+  };
+  return (
+    <Setting label={t("settings.liquid")} why={t("settings.liquid_why")}>
+      <Picker<Liquid>
+        label={t("settings.liquid")}
+        value={liquid}
+        onPick={choose}
+        options={LIQUID.map((choice) => [choice, t(`liquid.${choice}`)] as const)}
+      />
+    </Setting>
   );
 }
 
@@ -148,9 +175,16 @@ function OnAPhone() {
 function LighterChoice() {
   const { t } = useSettings();
   const [on, setOn] = useLighter();
+  const [, setLiquid] = useLiquid();
+  const choose = (chosen: boolean) => {
+    setOn(chosen);
+    if (chosen) {
+      setLiquid("none");
+    }
+  };
   return (
     <Setting label={t("settings.lighter")} why={t("settings.lighter_why")}>
-      <Toggle label={t("settings.lighter")} checked={on} onChange={setOn} />
+      <Toggle label={t("settings.lighter")} checked={on} onChange={choose} />
     </Setting>
   );
 }

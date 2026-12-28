@@ -957,6 +957,12 @@ const en: Dictionary = {
   "app_icon.full": "Melyxar",
   "app_icon.clear": "Transparent",
   "settings.app_icon_accent": "Logo in the accent colour",
+  "settings.liquid": "Liquid glass effect",
+  "settings.liquid_why":
+    "Clear glass that the page passes behind and bends at the edges of. The music player asks more of the device: on an older phone, choose the bar at the top alone. Kept on this device alone.",
+  "liquid.none": "Off",
+  "liquid.bar": "Bar at the top",
+  "liquid.everywhere": "Bar at the top and music player",
   "settings.frame_rate": "Show frames per second",
   "settings.frame_rate_why":
     "A counter in a corner of the screen, on this device alone: how many frames it draws each second, and how long the slowest took.",
@@ -3522,6 +3528,12 @@ const fr: Dictionary = {
   "app_icon.full": "Melyxar",
   "app_icon.clear": "Transparente",
   "settings.app_icon_accent": "Logo aux couleurs de l'accentuation",
+  "settings.liquid": "Effet verre liquide",
+  "settings.liquid_why":
+    "Un verre transparent derrière lequel la page passe et se courbe sur les bords. Le lecteur de musique demande davantage à l’appareil : sur un téléphone ancien, choisir la barre du haut seule. Conservé sur cet appareil uniquement.",
+  "liquid.none": "Désactivé",
+  "liquid.bar": "Barre du haut",
+  "liquid.everywhere": "Barre du haut et lecteur de musique",
   "settings.frame_rate": "Afficher les images par seconde",
   "settings.frame_rate_why":
     "Un compteur dans un coin de l’écran, sur cet appareil seulement : combien d’images il dessine chaque seconde, et le temps pris par la plus lente.",

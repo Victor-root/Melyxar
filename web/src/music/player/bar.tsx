@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Picture } from "../../api";
 import { useShownPicture } from "../../components/picture";
+import { useLiquidGlass } from "../../glass/liquid";
 import { useMediaQuery } from "../../media-query";
 import { useIsAFilmOnScreen } from "../../on-screen";
 import { useSettings } from "../../settings";
@@ -44,6 +45,8 @@ export function MusicBar() {
   // one. Kept until the bar has left: taken away as it starts to go down,
   // the whole page was laid out and drawn again during its way out.
   const there = shown || leaving;
+  const dock = useRef<HTMLDivElement>(null);
+  useLiquidGlass(dock, "player", there);
   useEffect(() => {
     const root = document.documentElement;
     if (there) {
@@ -67,7 +70,12 @@ export function MusicBar() {
   }
 
   return (
-    <div className={`music-bar-dock${leaving ? " music-bar-leaving" : ""}`} role="region" aria-label={t("music.player")}>
+    <div
+      className={`music-bar-dock${leaving ? " music-bar-leaving" : ""}`}
+      ref={dock}
+      role="region"
+      aria-label={t("music.player")}
+    >
       <BehindThePlayer still={covered} />
       <Rail music={music} />
       {/* The bare room between the buttons opens the page as well; the

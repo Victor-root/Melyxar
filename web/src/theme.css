@@ -502,6 +502,10 @@ img {
      night like everything else rather than stay black on a light theme. Each
      piece of the bar is mixed from it. */
   --header-glass: color-mix(in srgb, var(--surface-raised) 55%, transparent);
+  /* What is laid over the clear glass a device can choose, and the little
+     shade it casts (see styles/liquid.css). */
+  --liquid-tint: color-mix(in srgb, var(--surface-raised) 55%, transparent);
+  --liquid-shadow: 0 4px 28px rgba(0, 0, 0, 0.1);
   --window-rim: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   --window-ground:
     linear-gradient(180deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent 160px),

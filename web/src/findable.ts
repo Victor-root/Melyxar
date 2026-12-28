@@ -58,6 +58,7 @@ export const FINDABLE: FindableSection[] = [
       ["nav.language"],
       ["me.accent", "me.accent_why"],
       ["settings.backdrop", "settings.backdrop_why"],
+      ["settings.liquid", "settings.liquid_why"],
       ["settings.frame_rate", "settings.frame_rate_why"],
       ["settings.header", "settings.header_buttons_why"],
       ["settings.header_hides", "settings.header_hides_why"],
@@ -74,6 +75,7 @@ export const FINDABLE: FindableSection[] = [
       "nav.theme": ["theme.system", "theme.dark", "theme.light"],
       "settings.theme_phone": ["theme.same", "theme.system", "theme.dark", "theme.light"],
       "settings.app_icon": ["app_icon.full", "app_icon.clear"],
+      "settings.liquid": ["liquid.none", "liquid.bar", "liquid.everywhere"],
       "settings.backdrop": [
         "backdrop.light",
         "backdrop.library",

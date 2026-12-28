@@ -7,6 +7,7 @@ import { GoToProvider } from "./navigating";
 import { setUpMeasuring } from "./measure";
 import { markTheEdgeRoom } from "./edge-room";
 import { keepRingsForTheKeyboard } from "./keyboard-rings";
+import { markLiquid } from "./glass/liquid";
 import { markLighter } from "./lighter";
 import { SettingsProvider } from "./settings";
 import "./styles/index.css";
@@ -16,6 +17,7 @@ setUpMeasuring();
 markTheEdgeRoom();
 keepRingsForTheKeyboard();
 markLighter();
+markLiquid();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

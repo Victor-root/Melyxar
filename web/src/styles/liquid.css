@@ -1,0 +1,157 @@
+/*
+ * Liquid glass, for a device that chose it (see glass/liquid.ts): the pieces
+ * of the bar at the top and the music player at the bottom are clear, bend
+ * the page at their edges and catch the light in two corners. No line and no
+ * glow of the accent on them: the glass is seen by what it does to the page.
+ *
+ * How it bends and where it is lit are given to each piece by the script; it
+ * is plain clear glass until then.
+ */
+
+:root[data-liquid] :is(.header-piece, .header-glass-run, .music-tabs-glass),
+:root[data-liquid="everywhere"] .music-bar-dock {
+  border-color: transparent;
+  background: var(--glass-rim,) var(--liquid-tint);
+  /* The colours last: the card then does them along with the bend. */
+  backdrop-filter: blur(var(--glass-blur, 1.5px)) var(--glass-bend,) saturate(1.5);
+  box-shadow: var(--liquid-shadow);
+}
+
+/* Off once the bar has stepped aside while a page is read down: the browser
+   goes on bending what is behind a piece above the top of the window, which
+   it does not do for a plain blur. Measured on a phone of 2016, over the
+   scroll of the home page. Back at once as the bar comes back. */
+:root[data-liquid]
+  .header-away:not(:has(:focus-visible, [aria-expanded="true"]:not(.header-fold)))
+  :is(.header-piece, .header-glass-run),
+:root[data-liquid][data-bar-away] .music-tabs[data-unrolled="no"] .music-tabs-glass {
+  backdrop-filter: none;
+  transition: backdrop-filter 0s linear var(--calm);
+}
+
+.glass-filters {
+  position: absolute;
+}
+
+/* --------------------------------------------------------------------------
+ * The music player, floating over the page as the bar at the top does
+ * ----------------------------------------------------------------------- */
+
+/* Taller by the air round it and by what its round corners take. */
+:root[data-liquid="everywhere"] {
+  --liquid-edge: 8px;
+  --music-bar-height: calc(122px + var(--safe-bottom));
+}
+
+/* The page runs on behind the player instead of ending above it. */
+:root[data-liquid="everywhere"][data-music-bar] .shell {
+  padding-bottom: 0;
+}
+
+:root[data-liquid="everywhere"][data-music-bar] .shell-view {
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+:root[data-liquid="everywhere"][data-music-bar] .shell-scroll {
+  padding-bottom: var(--music-bar-height);
+}
+
+:root[data-liquid="everywhere"] .music-bar-dock {
+  right: var(--gutter);
+  bottom: calc(var(--liquid-edge) + var(--safe-bottom));
+  left: var(--gutter);
+  height: calc(var(--music-bar-height) - 2 * var(--liquid-edge) - var(--safe-bottom));
+  padding: 8px var(--player-inset) 14px;
+  border-radius: 32px;
+}
+
+:root[data-liquid="everywhere"] .music-bar-now .music-now-cover {
+  width: 56px;
+}
+
+:root[data-liquid="everywhere"] .music-bar-spectrum {
+  clip-path: inset(0 var(--spectrum-spill) var(--spectrum-spill) round 32px);
+}
+
+/* --------------------------------------------------------------------------
+ * On a phone, where the pieces grow and shrink
+ * ----------------------------------------------------------------------- */
+
+@media (max-width: 600px) {
+  :root[data-liquid="everywhere"] {
+    --music-bar-height: calc(102px + var(--safe-bottom));
+  }
+
+  :root[data-liquid="everywhere"] .music-bar-dock {
+    padding: 0 var(--player-inset);
+  }
+
+  :root[data-liquid="everywhere"] .music-bar-now .music-now-cover {
+    width: 48px;
+  }
+
+  :root[data-liquid] .header-side {
+    background: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  :root[data-liquid] :is(.header-rim, .music-tabs-rim) {
+    display: none;
+  }
+
+  /* The glass itself changes width here: bent at both its ends, it can not be
+     slid out from under a window as the frosted one is. */
+  :root[data-liquid] .header-glass {
+    overflow: visible;
+  }
+
+  :root[data-liquid] .header-glass-run {
+    border-radius: var(--radius-pill);
+    will-change: auto;
+    transition:
+      left 340ms var(--ease),
+      opacity 200ms var(--ease);
+  }
+
+  :root[data-liquid] .header-side[data-folded] .header-glass-run {
+    left: calc(100% - var(--header-folded, 100%));
+    transform: none;
+  }
+
+  :root[data-liquid] :is(.header-account, .header-icon.header-fold) {
+    transition: opacity 200ms var(--ease);
+  }
+
+  /* The tabs roll out over the whole bar, and clear glass would show it
+     through them: it gives way meanwhile. */
+  :root[data-liquid][data-tabs-out] :is(.header-start, .header-glass-run, .header-side > :not(.header-glass, .header-rim)) {
+    opacity: 0;
+  }
+
+  :root[data-liquid] .music-tabs-glass {
+    right: calc(var(--bubble-o) - 1px);
+    left: calc(var(--bubble-o) - 1px);
+    border-radius: var(--radius-pill);
+    clip-path: none;
+    transition:
+      left 200ms var(--ease),
+      right 200ms var(--ease);
+  }
+
+  :root[data-liquid] .music-tabs[data-unrolled="yes"] .music-tabs-glass {
+    right: -1px;
+    left: -1px;
+    clip-path: none;
+    transition:
+      left 340ms var(--ease),
+      right 340ms var(--ease);
+  }
+}
+
+@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
+  :root[data-liquid] :is(.header-glass-run, .music-tabs-glass) {
+    transition: none;
+  }
+}
