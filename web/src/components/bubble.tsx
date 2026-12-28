@@ -6,7 +6,6 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLiquidGlass } from "../glass/liquid";
 
 /** How long the bubble takes to roll out, as the stylesheet draws it. */
 export const UNROLL_MS = 340;
@@ -74,11 +73,9 @@ export function BubbleParts({
   onUnroll: () => void;
   label: string;
 }) {
-  const glass = useRef<HTMLSpanElement>(null);
-  useLiquidGlass(glass, "bar");
   return (
     <>
-      <span className="glass-slice music-tabs-glass" ref={glass} aria-hidden="true" />
+      <span className="glass-slice music-tabs-glass" aria-hidden="true" />
       <span className="music-tabs-rim" aria-hidden="true">
         <span className="music-tabs-rim-start">
           <span className="glass-rim" />

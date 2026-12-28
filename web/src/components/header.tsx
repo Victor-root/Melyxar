@@ -40,7 +40,6 @@ import { wasAbandoned } from "../asking";
 import { useRunning, useStartScan } from "../running";
 import { refusalKey } from "../i18n";
 import { useAccount } from "../account";
-import { useLiquidGlass } from "../glass/liquid";
 import { Bell, BellLine } from "../notifications/bell";
 import { useRequests } from "../requests/store";
 import { Dropdown } from "./dropdown";
@@ -235,11 +234,6 @@ export function Header({
   const branding = useBranding();
   const start = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLDivElement>(null);
-  /* On a phone the glass at the right end is a piece of its own. */
-  const run = useRef<HTMLSpanElement>(null);
-  useLiquidGlass(start, "bar");
-  useLiquidGlass(side, "bar", !onAPhone);
-  useLiquidGlass(run, "bar", onAPhone);
   /* Whether the buttons of the bar are put away behind the arrow beside the
      account, which a phone offers and nothing wider draws. */
   const [folded, setFolded] = useState(true);
@@ -644,7 +638,7 @@ export function Header({
               sideways when they are more than the width allows. Everywhere
               else it takes no room of its own. */}
           <span className="header-glass" aria-hidden="true">
-            <span className="glass-slice header-glass-run" ref={run} />
+            <span className="glass-slice header-glass-run" />
           </span>
           <span className="header-rim" aria-hidden="true">
             <span className="header-rim-run">

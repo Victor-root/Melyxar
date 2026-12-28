@@ -1,20 +1,138 @@
 /*
- * Liquid glass, for a device that chose it (see glass/liquid.ts): the pieces
- * of the bar at the top and the music player at the bottom are clear, bend
- * the page at their edges and catch the light in two corners. No line and no
- * glow of the accent on them: the glass is seen by what it does to the page.
+ * Liquid glass, for a device that chose it (see glass/liquid.ts): the page
+ * passes behind and bends at the edges, and the light catches two corners. No
+ * line and no glow of the accent: the glass is seen by what it does to the
+ * page, and takes as much of the accent as was asked.
  *
- * How it bends and where it is lit are given to each piece by the script; it
- * is plain clear glass until then.
+ * What is made of it is marked by the script, with the kind of glass it is
+ * (glass/pieces.ts). How it bends and where it is lit are given to each piece
+ * the same way; it is plain clear glass until then.
  */
 
-:root[data-liquid] :is(.header-piece, .header-glass-run, .music-tabs-glass),
-:root[data-liquid="everywhere"] .music-bar-dock {
+/* Seen through, for what floats over the page and holds little. */
+:root[data-liquid] [data-glass="clear"] {
   border-color: transparent;
   background: var(--glass-rim,) var(--liquid-tint);
   /* The colours last: the card then does them along with the bend. */
-  backdrop-filter: blur(var(--glass-blur, 1.5px)) var(--glass-bend,) saturate(1.5);
+  backdrop-filter: blur(var(--glass-blur)) var(--glass-bend,) saturate(1.5);
   box-shadow: var(--liquid-shadow);
+}
+
+/* The same to the eye, with nothing passing behind to be bent. */
+:root[data-liquid] [data-glass="still"] {
+  border-color: transparent;
+  background: var(--glass-rim,) var(--liquid-tint);
+  backdrop-filter: none;
+  box-shadow: var(--liquid-shadow);
+}
+
+/* What is mixed from the glass of the panels and of the bar without being a
+   piece of its own: the marks of a film, the round buttons. */
+:root[data-liquid="everywhere"] {
+  --panel-glass: var(--liquid-tint);
+  --header-glass: var(--liquid-tint);
+}
+
+/* Read, for what opens over it: denser, and what is behind too blurred to mix
+   with the words. */
+:root[data-liquid] [data-glass="dense"] {
+  border-color: transparent;
+  background: var(--glass-rim,) var(--liquid-tint-dense);
+  backdrop-filter: blur(var(--glass-blur-dense)) var(--glass-bend,) saturate(1.5);
+  box-shadow: var(--shadow-raised);
+}
+
+/* A list dropped from inside a piece sees nothing but that piece. */
+:root[data-liquid] [data-glass] [data-glass="dense"] {
+  background: var(--glass-rim,) var(--liquid-read);
+  backdrop-filter: none;
+}
+
+/* The cards of a page, over its painting. */
+:root[data-liquid] [data-glass="card"] {
+  --glass-rim: var(--glass-rim-panel);
+  border-color: transparent;
+  background: var(--glass-rim,) var(--liquid-tint-card);
+  box-shadow: var(--liquid-shadow);
+}
+
+:root[data-liquid] [data-glass="card"].request-card {
+  --glass-rim: var(--glass-rim-card);
+}
+
+/* What a window says of a title, laid out as its card is. */
+:root[data-liquid] [data-glass="dense"] [data-glass="card"] {
+  background: none;
+  box-shadow: none;
+}
+
+/* The rim says what the line of the accent along their top did. */
+:root[data-liquid] .panel::before {
+  display: none;
+}
+
+/* On glass already. */
+:root[data-liquid] [data-glass="laid"] {
+  --border: var(--liquid-line);
+}
+
+:root[data-liquid] [data-glass="laid"]:not(.access-choice-on, .job-card-running),
+:root[data-liquid] [data-glass] :is(.picker, .field-line, .chip:not(.chip-on), input:not([type]), input[type="text"], input[type="number"], textarea, .journal-search) {
+  background: var(--liquid-laid);
+}
+
+/* A button on the page itself, or over a picture. */
+:root[data-liquid="everywhere"]
+  .button:not(:hover, .button-accent, .button-trouble, .button-danger, .button-danger-full, .button-quiet) {
+  border-color: var(--liquid-line);
+  background: var(--liquid-tint-dense);
+}
+
+:root[data-liquid]
+  [data-glass]
+  .button:not(:hover, .button-accent, .button-trouble, .button-danger, .button-danger-full, .button-quiet) {
+  border-color: var(--liquid-line);
+  background: var(--liquid-laid);
+}
+
+:root[data-liquid] [data-glass] :is(.picker, .field-line, .journal-search):not(:hover, :focus, :focus-within, .picker-open) {
+  border-color: var(--liquid-line);
+}
+
+:root[data-liquid] :is(.modal-step, .sheet-head > .modal-step):not(:hover) {
+  border-color: var(--liquid-line);
+  background: var(--liquid-laid);
+  box-shadow: none;
+}
+
+:root[data-liquid="everywhere"] .tooltip {
+  border-color: var(--liquid-line);
+  background: var(--liquid-tint-dense);
+  backdrop-filter: blur(var(--glass-blur-dense)) saturate(1.5);
+}
+
+/* The page behind a window stays to be seen through it. It dims by its colour
+   rather than by fading as a whole: while a box fades, the glass in it sees
+   nothing past it. */
+:root[data-liquid="everywhere"] :is(.modal-over, .sheet-over, .top-sheet-over) {
+  --liquid-dim: color-mix(in srgb, var(--surface-deep) 45%, transparent);
+  background: var(--liquid-dim);
+}
+
+:root[data-liquid="everywhere"] :is(.sheet-over, .top-sheet-over:not([data-unseen])) {
+  animation-name: liquid-dim;
+  transition: background var(--calm) var(--ease);
+}
+
+:root[data-liquid="everywhere"] :is(.sheet-over, .top-sheet-over)[data-leaving] {
+  opacity: 1;
+  background: transparent;
+}
+
+@keyframes liquid-dim {
+  from {
+    background: transparent;
+  }
 }
 
 /* Off once the bar has stepped aside while a page is read down: the browser
@@ -23,8 +141,8 @@
    scroll of the home page. Back at once as the bar comes back. */
 :root[data-liquid]
   .header-away:not(:has(:focus-visible, [aria-expanded="true"]:not(.header-fold)))
-  :is(.header-piece, .header-glass-run),
-:root[data-liquid][data-bar-away] .music-tabs[data-unrolled="no"] .music-tabs-glass {
+  [data-glass="clear"],
+:root[data-liquid][data-bar-away] .music-tabs[data-unrolled="no"] [data-glass="clear"] {
   backdrop-filter: none;
   transition: backdrop-filter 0s linear var(--calm);
 }
@@ -91,7 +209,8 @@
     width: 48px;
   }
 
-  :root[data-liquid] .header-side {
+  /* On a phone these two only hold a glass of their own. */
+  :root[data-liquid] :is(.header-side, .browse-piece.music-tabs)[data-glass] {
     background: none;
     backdrop-filter: none;
     box-shadow: none;
@@ -147,6 +266,15 @@
     transition:
       left 340ms var(--ease),
       right 340ms var(--ease);
+  }
+}
+
+/* The head and the foot of a sheet let down from the top stay as its lines
+   go by: they blur them, being on the same glass. */
+@media (max-width: 600px) {
+  :root[data-liquid="everywhere"] :is(.top-sheet-head, .top-sheet-handle) {
+    background: none;
+    backdrop-filter: blur(var(--glass-blur-dense));
   }
 }
 

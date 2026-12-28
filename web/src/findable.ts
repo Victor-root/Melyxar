@@ -59,6 +59,7 @@ export const FINDABLE: FindableSection[] = [
       ["me.accent", "me.accent_why"],
       ["settings.backdrop", "settings.backdrop_why"],
       ["settings.liquid", "settings.liquid_why"],
+      ["settings.liquid_accent", "settings.liquid_accent_why"],
       ["settings.frame_rate", "settings.frame_rate_why"],
       ["settings.header", "settings.header_buttons_why"],
       ["settings.header_hides", "settings.header_hides_why"],

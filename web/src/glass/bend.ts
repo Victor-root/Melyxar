@@ -39,23 +39,38 @@ const RIM_LAID_OVER = 1.15;
  *  deviation in pixels, on a screen with `ratio` pixels a point. */
 const spread = (points: number, ratio: number) => 0.57735 * points * ratio + 0.5;
 
-/** The most a screen with few pixels blurs by, in pixels: a small blur is
- *  worked out at the full size of the glass, and such a screen on a phone goes
- *  with a modest graphics card. */
+/** The most a screen with few pixels blurs clear glass by, in pixels: a small
+ *  blur is worked out at the full size of the glass, and such a screen on a
+ *  phone goes with a modest graphics card. A large one is worked out small. */
 const FEW_PIXELS = 2.5;
 const BLURS_BY_THERE = 2;
 
-/** The blur of the glass, in points of the page. */
+/** The blur of glass seen through, and of glass with words to read on it, in
+ *  points of the page. */
 export function blurOf(ratio: number): number {
   const wanted = spread(2, ratio);
   return (ratio < FEW_PIXELS ? Math.min(wanted, BLURS_BY_THERE) : wanted) / ratio;
 }
 
-/** A piece of glass, whatever its width: its height and the radius of its
- *  corners, in points. */
-export interface Shape {
+export const denseBlurOf = (ratio: number) => spread(12, ratio) / ratio;
+
+/** A piece of glass, in points. */
+export interface Piece {
+  width: number;
   height: number;
+  /** The radius of its corners. */
   radius: number;
+  /** The side set against an edge of the screen, where the glass runs on
+   *  rather than ends: it neither bends nor is lit there. */
+  flush?: "top" | "bottom";
+}
+
+/** A part of it, in points from its corner. */
+export interface Part {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 /** Pixels of four bytes, line after line. */
@@ -65,26 +80,27 @@ export interface Drawn {
   pixels: Uint8ClampedArray<ArrayBuffer>;
 }
 
-/** Some columns of a piece `width` wide, from one point to another. */
-export interface Columns {
-  width: number;
-  from: number;
-  to: number;
-}
+/** How far a side set against the screen's edge runs on past it. */
+const RUNS_ON = 200;
+
+const thickness = ({ width, height }: Piece) => Math.min(width, height);
+
+/** How far in from its edge a piece bends: a small one over a shorter way. */
+const bendsOver = (piece: Piece) => Math.min(BENDS_OVER, thickness(piece) / 4);
 
 /** The furthest anything is looked for, which the bend is told in halves of. */
-export const furthest = (height: number) => Math.min(BENDS_BY, height / 2);
-
-/** How wide the two ends of a piece are: past them, only the height counts.
- *  A whole number of pixels of the bend. */
-export function endOf({ height, radius }: Shape): number {
-  const counts = Math.max(softened(height, radius), Math.min(BENDS_OVER, height / 4)) + 1;
-  return Math.ceil(counts / 4) * 4;
-}
+export const furthest = (piece: Piece) => Math.min(BENDS_BY, thickness(piece) / 2);
 
 /** The corners as the direction of the bend follows them, rounder than they
  *  are, so that it turns gently. */
-const softened = (height: number, radius: number) => Math.min(radius * 1.5, height / 2);
+const softened = (piece: Piece) => Math.min(piece.radius * 1.5, thickness(piece) / 2);
+
+/** How far in from a corner anything of it is still seen: past it, along a
+ *  side, only how far the edge is counts. A whole number of pixels of the
+ *  bend. */
+export function cornerOf(piece: Piece): number {
+  return Math.ceil((Math.max(softened(piece), bendsOver(piece)) + 1) / 4) * 4;
+}
 
 /** The share of a bell curve up to `at` standard deviations. */
 function shareUpTo(at: number): number {
@@ -99,9 +115,9 @@ function shareUpTo(at: number): number {
 
 /** How each point of the glass bends what is behind it: how far away it looks,
  *  across in the red and down in the green, half being where it stands. */
-export function bendOf(shape: Shape, columns: Columns): Drawn {
-  const over = Math.min(BENDS_OVER, shape.height / 4);
-  return drawn(shape, columns, BEND_RATIO, ({ depth, towardsX, towardsY }, pixel) => {
+export function bendOf(piece: Piece, part = wholeOf(piece)): Drawn {
+  const over = bendsOver(piece);
+  return drawn(piece, part, BEND_RATIO, ({ depth, towardsX, towardsY }, pixel) => {
     // Further in the nearer the edge, along a quarter of a circle.
     const near = Math.max(0, 1 - depth / over);
     const share = 1 - Math.sqrt(1 - near * near);
@@ -112,10 +128,10 @@ export function bendOf(shape: Shape, columns: Columns): Drawn {
 }
 
 /** The rim that catches the light, drawn as finely as the screen shows it. */
-export function rimOf(shape: Shape, columns: Columns, ratio: number): Drawn {
+export function rimOf(piece: Piece, part: Part, ratio: number): Drawn {
   const line = Math.ceil(RIM_WIDTH * ratio);
   const lineSpread = spread(RIM_WIDTH / 2, ratio);
-  return drawn(shape, columns, ratio, ({ depth, towardsX, towardsY }, pixel) => {
+  return drawn(piece, part, ratio, ({ depth, towardsX, towardsY }, pixel) => {
     const pixels = depth * ratio;
     const lit =
       Math.abs(towardsX + towardsY) *
@@ -128,6 +144,8 @@ export function rimOf(shape: Shape, columns: Columns, ratio: number): Drawn {
   });
 }
 
+const wholeOf = ({ width, height }: Piece): Part => ({ left: 0, top: 0, right: width, bottom: height });
+
 /** Where a point stands in the glass: how deep inside it, and the way out
  *  towards the nearest edge. */
 interface Standing {
@@ -137,27 +155,28 @@ interface Standing {
 }
 
 function drawn(
-  shape: Shape,
-  { width, from, to }: Columns,
+  piece: Piece,
+  part: Part,
   ratio: number,
   colour: (at: Standing, pixel: [number, number, number, number]) => void,
 ): Drawn {
-  const halfWidth = width / 2;
-  const halfHeight = shape.height / 2;
-  const radius = Math.min(shape.radius, halfWidth, halfHeight);
-  const soft = Math.min(softened(shape.height, radius), halfWidth);
+  const halfWidth = piece.width / 2;
+  const halfHeight = (piece.height + (piece.flush ? RUNS_ON : 0)) / 2;
+  const middle = piece.flush === "top" ? halfHeight - RUNS_ON : halfHeight;
+  const radius = Math.min(piece.radius, thickness(piece) / 2);
+  const soft = softened(piece);
 
-  const columns = Math.max(1, Math.round((to - from) * ratio));
-  const rows = Math.max(1, Math.round(shape.height * ratio));
+  const columns = Math.max(1, Math.round((part.right - part.left) * ratio));
+  const rows = Math.max(1, Math.round((part.bottom - part.top) * ratio));
   const pixels = new Uint8ClampedArray(columns * rows * 4);
-  // One of each for all the points, a large piece having a hundred thousand.
+  // One of each for all the points, a piece having tens of thousands.
   const standing: Standing = { depth: 0, towardsX: 0, towardsY: 0 };
   const pixel: [number, number, number, number] = [0, 0, 0, 0];
 
   for (let row = 0; row < rows; row++) {
-    const y = ((row + 0.5) * shape.height) / rows - halfHeight;
+    const y = part.top + ((row + 0.5) * (part.bottom - part.top)) / rows - middle;
     for (let column = 0; column < columns; column++) {
-      const x = from + ((column + 0.5) * (to - from)) / columns - halfWidth;
+      const x = part.left + ((column + 0.5) * (part.right - part.left)) / columns - halfWidth;
 
       const cornerX = Math.abs(x) - (halfWidth - radius);
       const cornerY = Math.abs(y) - (halfHeight - radius);

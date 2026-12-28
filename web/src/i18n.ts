@@ -959,10 +959,13 @@ const en: Dictionary = {
   "settings.app_icon_accent": "Logo in the accent colour",
   "settings.liquid": "Liquid glass effect",
   "settings.liquid_why":
-    "Clear glass that the page passes behind and bends at the edges of. The music player asks more of the device: on an older phone, choose the bar at the top alone. Kept on this device alone.",
+    "Clear glass that the page passes behind and bends at the edges of. Everywhere includes the music player, which can slow scrolling down on an older phone: choose the bar at the top only there. Kept on this device alone.",
   "liquid.none": "Off",
-  "liquid.bar": "Bar at the top",
-  "liquid.everywhere": "Bar at the top and music player",
+  "liquid.bar": "Bar at the top only",
+  "liquid.everywhere": "Everywhere",
+  "settings.liquid_accent": "Accent colour of the glass",
+  "settings.liquid_accent_why": "How strongly the glass takes the accent colour. At 0, it stays neutral.",
+  "settings.liquid_accent_none": "Neutral",
   "settings.frame_rate": "Show frames per second",
   "settings.frame_rate_why":
     "A counter in a corner of the screen, on this device alone: how many frames it draws each second, and how long the slowest took.",
@@ -3530,10 +3533,13 @@ const fr: Dictionary = {
   "settings.app_icon_accent": "Logo aux couleurs de l'accentuation",
   "settings.liquid": "Effet verre liquide",
   "settings.liquid_why":
-    "Un verre transparent derrière lequel la page passe et se courbe sur les bords. Le lecteur de musique demande davantage à l’appareil : sur un téléphone ancien, choisir la barre du haut seule. Conservé sur cet appareil uniquement.",
+    "Un verre transparent derrière lequel la page passe et se courbe sur les bords. Partout inclut le lecteur de musique, qui peut ralentir le défilement sur un téléphone ancien : y choisir la barre du haut seulement. Conservé sur cet appareil uniquement.",
   "liquid.none": "Désactivé",
-  "liquid.bar": "Barre du haut",
-  "liquid.everywhere": "Barre du haut et lecteur de musique",
+  "liquid.bar": "Barre du haut seulement",
+  "liquid.everywhere": "Partout",
+  "settings.liquid_accent": "Couleur d’accentuation du verre",
+  "settings.liquid_accent_why": "Intensité de la couleur d’accentuation dans le verre. À 0, il reste neutre.",
+  "settings.liquid_accent_none": "Neutre",
   "settings.frame_rate": "Afficher les images par seconde",
   "settings.frame_rate_why":
     "Un compteur dans un coin de l’écran, sur cet appareil seulement : combien d’images il dessine chaque seconde, et le temps pris par la plus lente.",

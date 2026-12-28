@@ -504,7 +504,16 @@ img {
   --header-glass: color-mix(in srgb, var(--surface-raised) 55%, transparent);
   /* What is laid over the clear glass a device can choose, and the little
      shade it casts (see styles/liquid.css). */
-  --liquid-tint: color-mix(in srgb, var(--surface-raised) 55%, transparent);
+  --liquid-colour: color-mix(in srgb, var(--accent) var(--liquid-accent, 0%), var(--surface-raised));
+  --liquid-tint: color-mix(in srgb, var(--liquid-colour) 55%, transparent);
+  /* Where words are read, less than half as much of the accent: at its
+     strongest, what is written in the accent still has to stand out. */
+  --liquid-read: color-mix(in srgb, var(--accent) calc(var(--liquid-accent, 0%) * 0.4), var(--surface-raised));
+  --liquid-tint-dense: color-mix(in srgb, var(--liquid-read) 70%, transparent);
+  --liquid-tint-card: color-mix(in srgb, var(--liquid-read) 55%, transparent);
+  /* What stands on glass already: a veil and a line. */
+  --liquid-laid: color-mix(in srgb, var(--text) 5%, transparent);
+  --liquid-line: color-mix(in srgb, var(--text) 13%, transparent);
   --liquid-shadow: 0 4px 28px rgba(0, 0, 0, 0.1);
   --window-rim: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   --window-ground:

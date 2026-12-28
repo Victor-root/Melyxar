@@ -14,11 +14,11 @@ import { LanguagePicker } from "../../components/language-picker";
 import { Modal } from "../../components/modal";
 import { AccentSwatches } from "../../components/accent-swatches";
 import { useFrameRateShown } from "../../components/frame-rate";
-import { LIQUID, bendsBehind, useLiquid } from "../../glass/liquid";
+import { ACCENT_MOST, LIQUID, bendsBehind, useLiquid, useLiquidAccent } from "../../glass/liquid";
 import type { Liquid } from "../../glass/liquid";
 import { useLighter } from "../../lighter";
 import { ON_A_PHONE, useMediaQuery } from "../../media-query";
-import { PageHead, Panel, Picker, Setting, Toggle } from "../../components/panel";
+import { PageHead, Panel, Picker, Setting, Slider, Toggle } from "../../components/panel";
 import { Sortable } from "../../components/sortable";
 import { useAccount } from "../../account";
 import { offeredButtons } from "../../buttons";
@@ -91,6 +91,7 @@ export function MyAppearance() {
 function LiquidChoice() {
   const { t } = useSettings();
   const [liquid, setLiquid] = useLiquid();
+  const [accent, setAccent] = useLiquidAccent();
   const [, setLighter] = useLighter();
   const choose = (chosen: Liquid) => {
     setLiquid(chosen);
@@ -99,14 +100,29 @@ function LiquidChoice() {
     }
   };
   return (
-    <Setting label={t("settings.liquid")} why={t("settings.liquid_why")}>
-      <Picker<Liquid>
-        label={t("settings.liquid")}
-        value={liquid}
-        onPick={choose}
-        options={LIQUID.map((choice) => [choice, t(`liquid.${choice}`)] as const)}
-      />
-    </Setting>
+    <>
+      <Setting label={t("settings.liquid")} why={t("settings.liquid_why")}>
+        <Picker<Liquid>
+          label={t("settings.liquid")}
+          value={liquid}
+          onPick={choose}
+          options={LIQUID.map((choice) => [choice, t(`liquid.${choice}`)] as const)}
+        />
+      </Setting>
+      {liquid !== "none" && (
+        <Setting label={t("settings.liquid_accent")} why={t("settings.liquid_accent_why")}>
+          <Slider
+            label={t("settings.liquid_accent")}
+            value={accent}
+            min={0}
+            max={ACCENT_MOST}
+            step={1}
+            shown={accent === 0 ? t("settings.liquid_accent_none") : String(accent)}
+            onChange={setAccent}
+          />
+        </Setting>
+      )}
+    </>
   );
 }
 
