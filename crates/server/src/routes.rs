@@ -64,6 +64,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::requests::router())
         .merge(crate::security::router())
         .merge(crate::speech::router())
+        .merge(crate::video_listening::router())
         .merge(crate::calibration::router())
         .merge(crate::cameras::router())
         .merge(crate::catalogue::router())

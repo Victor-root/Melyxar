@@ -332,6 +332,12 @@ async fn what_the_task_was_on(database: &Database, target: Option<&str>) -> Resu
     {
         return Ok(json!({ "title": found.title }));
     }
+    if let Ok(copy) = target.parse()
+        && let Some(copy) = database.playable_source(copy).await?
+        && let Some(found) = database.work(copy.work_id).await?
+    {
+        return Ok(json!({ "title": found.title }));
+    }
     Ok(Value::Null)
 }
 

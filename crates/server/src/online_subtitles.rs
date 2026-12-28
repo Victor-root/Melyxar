@@ -7,7 +7,7 @@ use axum::{Json, Router};
 use melyxar_app::online_subtitles::{Offered, SubtitleOffer};
 use melyxar_app::ratings::KeyTried;
 use melyxar_app::AppState;
-use melyxar_core::media::TrackKind;
+use melyxar_core::media::{Generated, TrackKind};
 use serde::{Deserialize, Serialize};
 
 use crate::account::Viewer;
@@ -88,7 +88,7 @@ struct TrackView {
     id: String,
     language: Option<String>,
     title: Option<String>,
-    /// inside, beside or downloaded.
+    /// inside, beside, downloaded, heard or translated.
     origin: &'static str,
     hearing_impaired: bool,
 }
@@ -107,7 +107,9 @@ async fn tracks(
                     id: track.id.to_string(),
                     language: track.language.clone(),
                     title: track.title.clone(),
-                    origin: if details.downloaded_file.is_some() {
+                    origin: if let Some(how) = details.generated {
+                        Generated::as_str(how)
+                    } else if details.downloaded_file.is_some() {
                         "downloaded"
                     } else if details.is_external {
                         "beside"

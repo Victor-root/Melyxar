@@ -11,6 +11,7 @@
 pub mod access;
 pub mod accounts;
 pub mod activity;
+mod asked_videos;
 mod attendant;
 pub mod avatars;
 pub mod bench;
@@ -73,6 +74,7 @@ pub mod translation;
 pub mod uploads;
 pub mod upkeep;
 pub mod usage_hours;
+pub mod video_listening;
 pub mod watching;
 mod wrong_answers;
 

@@ -87,6 +87,8 @@ struct Inner {
     links: crate::linking::Links,
     /// What each card does about the grain of films, once it was asked.
     grain_proofs: crate::grain_proofs::GrainProofs,
+    /// The videos asked to be subtitled at once, ahead of the passes.
+    asked_videos: crate::asked_videos::AskedVideos,
 }
 
 impl AppState {
@@ -162,6 +164,7 @@ impl AppState {
                 maintenance: crate::maintenance::Held::default(),
                 links: crate::linking::Links::default(),
                 grain_proofs: crate::grain_proofs::GrainProofs::default(),
+                asked_videos: crate::asked_videos::AskedVideos::default(),
             }),
         }
     }
@@ -204,6 +207,10 @@ impl AppState {
 
     pub(crate) fn grain_proofs(&self) -> &crate::grain_proofs::GrainProofs {
         &self.inner.grain_proofs
+    }
+
+    pub(crate) fn asked_videos(&self) -> &crate::asked_videos::AskedVideos {
+        &self.inner.asked_videos
     }
 
     pub(crate) fn maintenance(&self) -> &crate::maintenance::Held {

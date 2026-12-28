@@ -45,11 +45,16 @@ async fn a_server_that_translates(directory: &Path, program: PathBuf, heard: &st
     };
     database.store_listening(source, "cohere_2", 2, Some(&track)).await.expect("kept");
 
+    translate_into_german(&state).await;
+    (state, library, source)
+}
+
+/// With the light model.
+pub async fn translate_into_german(state: &AppState) {
     let models = state.config().directories.translation_models();
     a_model(&models, "Hy-MT3-1.8B-Q8_0.gguf", 1_908_528_448);
-    choose(&state, Purpose::Translating, Some("hy_mt3_1_8b")).await.expect("chosen");
-    melyxar_app::translation::set_language(&state, Some("de")).await.expect("chosen");
-    (state, library, source)
+    choose(state, Purpose::Translating, Some("hy_mt3_1_8b")).await.expect("chosen");
+    melyxar_app::translation::set_language(state, Some("de")).await.expect("chosen");
 }
 
 #[tokio::test]

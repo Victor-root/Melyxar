@@ -75,23 +75,25 @@ pub struct WantedListening {
 /// wanted (`?2`), by one of the models good enough (`?3`, a list written as
 /// JSON). One heard in that very language has nothing to translate.
 ///
+/// Among those of one library or one alone, as `$among` says of `?1`.
+///
 /// A macro for the same reason as the one above: the list and the count ask
 /// the same question.
 macro_rules! awaiting_translation {
-    () => {
-        "FROM media_source_speech
+    ($among:literal) => {
+        concat!("FROM media_source_speech
          JOIN media_sources ON media_sources.id = media_source_speech.source_id
          JOIN library_roots ON library_roots.id = media_sources.root_id
          JOIN tracks ON tracks.source_id = media_sources.id
                     AND tracks.kind = 'subtitle'
                     AND tracks.is_generated = 1
                     AND tracks.downloaded_file IS NOT NULL
-         WHERE library_roots.library_id = ?1
+         WHERE ", $among, " = ?1
            AND media_sources.missing_since IS NULL
            AND media_source_speech.lines > 0
            AND coalesce(tracks.language, '') <> ?2
            AND NOT (coalesce(media_source_speech.translated_into, '') = ?2
-                    AND media_source_speech.translated_by IN (SELECT value FROM json_each(?3)))"
+                    AND media_source_speech.translated_by IN (SELECT value FROM json_each(?3)))")
     };
 }
 
@@ -678,6 +680,19 @@ impl Database {
         Ok(taken)
     }
 
+    /// How many lines listening to this one file gave, when a model good enough
+    /// did it.
+    pub async fn lines_heard_in(&self, source_id: MediaSourceId, wanted: &WantedListening) -> Result<Option<i64>> {
+        Ok(sqlx::query_scalar(
+            "SELECT lines FROM media_source_speech
+             WHERE source_id = ? AND heard_by IN (SELECT value FROM json_each(?))",
+        )
+        .bind(source_id.to_db_string())
+        .bind(as_a_list(&wanted.good_enough))
+        .fetch_optional(self.reader())
+        .await?)
+    }
+
     /// Counts one more time this model could not listen to a file.
     pub async fn note_failed_listening(&self, source_id: MediaSourceId, by: &str) -> Result<()> {
         sqlx::query(
@@ -703,7 +718,7 @@ impl Database {
     ) -> Result<Vec<(MediaSourceId, String)>> {
         let rows = sqlx::query(concat!(
             "SELECT media_sources.id, tracks.downloaded_file ",
-            awaiting_translation!(),
+            awaiting_translation!("library_roots.library_id"),
             " ORDER BY media_sources.added_at"
         ))
         .bind(library_id.to_db_string())
@@ -720,13 +735,31 @@ impl Database {
     /// translated.
     pub async fn count_awaiting_translation(&self, library_id: LibraryId, wanted: &WantedTranslation) -> Result<i64> {
         let row: (i64,) =
-            sqlx::query_as(concat!("SELECT count(DISTINCT media_sources.id) ", awaiting_translation!()))
-                .bind(library_id.to_db_string())
-                .bind(&wanted.language)
-                .bind(as_a_list(&wanted.good_enough))
-                .fetch_one(self.reader())
-                .await?;
+            sqlx::query_as(concat!(
+                "SELECT count(DISTINCT media_sources.id) ",
+                awaiting_translation!("library_roots.library_id")
+            ))
+            .bind(library_id.to_db_string())
+            .bind(&wanted.language)
+            .bind(as_a_list(&wanted.good_enough))
+            .fetch_one(self.reader())
+            .await?;
         Ok(row.0)
+    }
+
+    /// The file of the subtitle listening wrote for this one video, when it
+    /// waits for this translation.
+    pub async fn subtitle_awaiting_translation(
+        &self,
+        source_id: MediaSourceId,
+        wanted: &WantedTranslation,
+    ) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar(concat!("SELECT tracks.downloaded_file ", awaiting_translation!("media_sources.id")))
+            .bind(source_id.to_db_string())
+            .bind(&wanted.language)
+            .bind(as_a_list(&wanted.good_enough))
+            .fetch_optional(self.reader())
+            .await?)
     }
 
     /// Keeps the translation of the subtitle one video was heard in, in place
@@ -2135,12 +2168,15 @@ mod tests {
         assert_eq!(database.count_awaiting_listening(library_id, &light).await.expect("read"), 0);
         assert!(database.sources_awaiting_listening(library_id, &light).await.expect("read").is_empty());
         assert_eq!(database.count_listened_to(library_id, &light).await.expect("read"), 2);
+        assert_eq!(database.lines_heard_in(talk, &light).await.expect("read"), Some(42));
+        assert_eq!(database.lines_heard_in(wind, &light).await.expect("read"), Some(0), "nothing said is an answer");
 
         // A better model chosen, both wait again, and what is there stays there
         // until then.
         let heavy = by("heavy", &["heavy"]);
         assert_eq!(database.sources_awaiting_listening(library_id, &heavy).await.expect("read"), vec![talk, wind]);
         assert_eq!(database.count_listened_to(library_id, &heavy).await.expect("read"), 0);
+        assert_eq!(database.lines_heard_in(talk, &heavy).await.expect("read"), None, "not by one good enough");
         assert_eq!(database.tracks_of_source(talk).await.expect("read").len(), 3);
 
         // A file off the disk is neither waiting nor done.
@@ -2286,6 +2322,13 @@ mod tests {
             "not the one already in French"
         );
         assert_eq!(database.count_awaiting_translation(library_id, &wanted).await.expect("read"), 2);
+        for (source, file) in [(english, Some("english.srt")), (french, None), (silent, None), (gone, None)] {
+            assert_eq!(
+                database.subtitle_awaiting_translation(source, &wanted).await.expect("read").as_deref(),
+                file,
+                "one video alone answers as it does among the others"
+            );
+        }
 
         database.store_translation(english, "fre", "light", None).await.expect("kept");
         database.store_translation(spanish, "fre", "heavy", None).await.expect("kept");

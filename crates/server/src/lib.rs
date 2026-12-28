@@ -56,6 +56,7 @@ pub mod security;
 pub mod speech;
 pub mod timing;
 pub mod uploads;
+pub mod video_listening;
 
 use std::net::SocketAddr;
 

@@ -135,6 +135,15 @@ pub async fn take_up_again_what_a_restart_cut_short(state: &AppState, cut_short:
         if matches!(job.kind, JobKind::DownloadSpeechModel | JobKind::DownloadTranslationModel) {
             continue;
         }
+        // One video somebody asked for by itself, not a library either.
+        if job.kind == JobKind::SubtitleOneVideo {
+            let Some(source_id) = job.target_id.as_deref().and_then(|target| target.parse().ok()) else { continue };
+            match crate::video_listening::start(state, source_id, JobPriority::BACKGROUND).await {
+                Ok(_) => taken_up += 1,
+                Err(error) => tracing::warn!(%error, "a video being subtitled when the server stopped was left there"),
+            }
+            continue;
+        }
         // Every job worth taking up again is about one library, and says which
         // by name. One that is about nothing, or about a library that has since
         // been taken out of the configuration, has nothing to be started on.

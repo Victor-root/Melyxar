@@ -71,3 +71,56 @@
   gap: var(--gap-tight);
   cursor: pointer;
 }
+
+/* The video listened to: what it comes to on the left, how far it has got
+   under it, and the one thing to press. */
+.subtitles-listening {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--gap);
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--panel-glass);
+}
+
+.subtitles-listening > svg {
+  color: var(--accent-bright);
+}
+
+.subtitles-listening-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.subtitles-listening-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.subtitles-listening-why {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.subtitles-listening .meter {
+  margin-top: 4px;
+}
+
+@media (max-width: 600px) {
+  .subtitles-listening {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .subtitles-listening .button {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+}

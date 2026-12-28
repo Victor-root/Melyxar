@@ -792,6 +792,15 @@ export function SoundIcon(props: IconProps) {
   );
 }
 
+/** A voice as it is recorded, for what the server listens to. */
+export function VoiceIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M3.5 10.5v3M7.75 7.5v9M12 4v16M16.25 8.5v7M20.5 10.5v3" />
+    </Icon>
+  );
+}
+
 /** A character beside a letter, for what is said in which language. */
 export function LanguagesIcon(props: IconProps) {
   return (

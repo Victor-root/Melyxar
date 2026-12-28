@@ -126,8 +126,8 @@ pub struct Options<'a> {
     pub card: Option<&'a Card>,
 }
 
-/// A model, open. Closing it, which is letting go of it, gives back all the
-/// memory it took.
+/// A model, open. Letting go of it closes it, and gives back all the memory it
+/// took.
 pub struct Engine {
     child: Child,
     folder: Folder,
@@ -218,6 +218,15 @@ impl Engine {
                 tokio::time::sleep(EVERY).await;
                 Err(Error::Stopped(self.stopped().unwrap_or(error)))
             }
+        }
+    }
+
+    /// Closes the model and waits for its memory to be given back. Letting go
+    /// of it does the first alone: a card looked at right after still says it
+    /// is taken.
+    pub async fn close(mut self) {
+        if let Err(error) = self.child.kill().await {
+            tracing::warn!(%error, "llama.cpp could not be stopped");
         }
     }
 

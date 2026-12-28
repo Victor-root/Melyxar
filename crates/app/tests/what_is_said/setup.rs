@@ -85,14 +85,18 @@ pub async fn a_server(directory: &Path, media_tools: MediaToolsConfig) -> (AppSt
 
     let (tools, capabilities) = melyxar_app::startup::media_tools(Ok(melyxar_ffmpeg::testing::tools())).await;
     let state = AppState::new(config, database, tools, capabilities);
+    scan(&state, &library).await;
+    (state, library)
+}
+
+pub async fn scan(state: &AppState, library: &Library) {
     let (scanned, _) =
-        melyxar_app::scan::start_scan(&state, library.clone(), JobPriority::REQUESTED, RefreshMode::WhatIsMissing)
+        melyxar_app::scan::start_scan(state, library.clone(), JobPriority::REQUESTED, RefreshMode::WhatIsMissing)
             .await
             .expect("the scan starts")
             .wait()
             .await;
     assert_eq!(scanned, JobState::Succeeded, "the scan ran to the end");
-    (state, library)
 }
 
 /// Runs one of the tasks on the library, to its end.

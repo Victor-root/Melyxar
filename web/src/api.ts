@@ -631,8 +631,15 @@ export interface SubtitleTrackInfo {
   id: string;
   language: string | null;
   title: string | null;
-  origin: "inside" | "beside" | "downloaded";
+  origin: "inside" | "beside" | "downloaded" | "heard" | "translated";
   hearing_impaired: boolean;
+}
+
+/** Where a copy stands with the subtitles written by listening to it. */
+export interface VideoListening {
+  standing: "not_set_up" | "no_sound" | "to_listen" | "to_translate" | "nothing_said" | "done";
+  /** Being done, or waiting its turn to be. */
+  under_way: boolean;
 }
 
 /** One subtitle OpenSubtitles offers for a copy. */
@@ -2666,6 +2673,10 @@ export const api = {
     ),
   removeSubtitle: (source: string, track: string) =>
     remove<null>(`/api/v1/playback/${source}/subtitles/online/${track}`),
+  videoListening: (source: string, signal?: AbortSignal) =>
+    get<VideoListening>(`/api/v1/playback/${source}/subtitles/listening`, signal),
+  listenToVideo: (source: string) =>
+    post<VideoListening>(`/api/v1/playback/${source}/subtitles/listening`),
   playbackSettings: (signal?: AbortSignal) =>
     get<PlaybackSettings>("/api/v1/settings/playback", signal),
   setPlaybackSettings: (settings: PlaybackSettings) =>

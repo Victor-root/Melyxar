@@ -223,6 +223,16 @@ impl<'a> Listener<'a> {
         Ok(Self { state, handle, family: ready.family(), aligner, models: Both(attendant) })
     }
 
+    /// The same for a pass over a whole library.
+    fn for_a_pass(self) -> Self {
+        Self { models: Both(self.models.0.for_a_pass()), ..self }
+    }
+
+    /// Closes the models, their memory given back once this returns.
+    pub(crate) async fn let_go(&mut self) {
+        self.models.0.let_go().await;
+    }
+
     /// Listens to one sound track of a file, the first when none is said, to
     /// its end.
     pub(crate) async fn listen_to(
@@ -236,7 +246,8 @@ impl<'a> Listener<'a> {
         })?;
         let scratch = Scratch::in_folder(&self.state.config().directories.speech_scratch()).await?;
         let asked_to_stop = AskedToStop::when(self.handle.cancelled_when());
-        match melyxar_ffmpeg::voice::set_apart(tools, file, stream, RATE, &scratch.0, asked_to_stop).await {
+        let setting_apart = melyxar_ffmpeg::voice::set_apart(tools, file, stream, RATE, &scratch.0, asked_to_stop);
+        match self.models.0.while_unused(setting_apart).await {
             Ok(()) => {}
             Err(FfmpegError::GivenUp) => return Err(Halted::Stopped),
             // A disk that is away or full is no fault of the file.
@@ -294,11 +305,22 @@ pub(crate) async fn listen_to_the_videos_of(
     let already_done = database.count_listened_to(library.id, &wanted).await?;
     handle.size_up(already_done, waiting.len() as i64).await;
 
-    let mut listener = Listener::new(state, handle, JobStep::ListeningToSpeech, &ready).await?;
+    let mut listener = Listener::new(state, handle, JobStep::ListeningToSpeech, &ready).await?.for_a_pass();
     let mut listened = 0;
     let mut fell_over = Vec::new();
     for source_id in waiting {
-        match listen_to_one(&mut listener, wanted.by, source_id).await {
+        // Asked for by itself since this pass began, and done.
+        if !database.sources_awaiting_listening(library.id, &wanted).await?.contains(&source_id) {
+            handle.advance(1).await;
+            continue;
+        }
+        let listening = listen_to_one(&mut listener, wanted.by, source_id);
+        let Some(listening) = state.asked_videos().unless_asked(source_id, listening).await else {
+            listener.let_go().await;
+            handle.advance(1).await;
+            continue;
+        };
+        match listening {
             Ok(lines) => {
                 listened += 1;
                 tracing::debug!(library = library.name, lines, "a video was listened to");
@@ -329,6 +351,7 @@ pub(crate) async fn listen_to_the_videos_of(
         }
         handle.advance(1).await;
     }
+    listener.let_go().await;
     if listened > 0 {
         // The model does work, so it is these videos that do not.
         for source_id in fell_over {
@@ -376,7 +399,7 @@ pub(crate) fn generated_track(
 /// Listens to one video and keeps what it hears as one more subtitle of it, in
 /// place of what was heard before. Answers how many lines there are, nought
 /// when nothing was said.
-async fn listen_to_one(
+pub(crate) async fn listen_to_one(
     listener: &mut Listener<'_>,
     by: &str,
     source_id: MediaSourceId,

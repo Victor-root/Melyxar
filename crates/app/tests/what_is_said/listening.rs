@@ -17,11 +17,11 @@ use crate::stand_in::{A_CARD, FALLS_OVER, a_llama, a_model_that_places};
 
 /// What is said in every video, and the subtitle it makes: a quarter of a
 /// second to each word, and what it takes to read them.
-const SAID: &str = "Bonjour tout le monde. Il fait vraiment beau !";
+pub const SAID: &str = "Bonjour tout le monde. Il fait vraiment beau !";
 const HEARD: &str = "1\n00:00:00,000 --> 00:00:02,705\nBonjour tout le monde.\nIl fait vraiment beau\u{a0}!\n\n";
 
 /// A server whose library is listened to by this program, with the light model.
-async fn a_server_that_listens(directory: &Path, program: PathBuf) -> (AppState, Library) {
+pub async fn a_server_that_listens(directory: &Path, program: PathBuf) -> (AppState, Library) {
     let media_tools = MediaToolsConfig { llama_path: Some(program) };
     let (state, library) = a_server(directory, media_tools).await;
     // Nothing waits for a model that has not been chosen: nought, not a queue

@@ -230,7 +230,12 @@ function WorkMenuPanels({
         />
       )}
       {subtitling && card.source && (
-        <OnlineSubtitlesDialog sourceId={card.source} title={card.title} onClose={() => setSubtitling(false)} />
+        <OnlineSubtitlesDialog
+          sourceId={card.source}
+          title={card.title}
+          online={card.kind !== "video"}
+          onClose={() => setSubtitling(false)}
+        />
       )}
       {listing && (
         <PutInListsDialog

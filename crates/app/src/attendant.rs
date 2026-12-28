@@ -1,21 +1,23 @@
 //! The models a job has open, and what becomes of them along the way.
 //!
-//! Listening and translating both run models in a program apart, for minutes
-//! or hours at a time, and what can happen to a model in the meantime is the
-//! same for both. It is opened when first needed, on a graphics card that has
-//! the room for it, else on the processor. It is let go of whenever a film is
-//! being converted, and opened again after. A card that fails it is not trusted
-//! again, and it goes on on the processor. A question it falls over is left
-//! without an answer and it is started again for the next, until it falls over
-//! too many in a row. This is that, once: what is asked belongs to whoever
+//! Listening and translating both run models in a program apart, for minutes or
+//! hours at a time, and what can happen to a model in the meantime is the same
+//! for both. It is opened when first needed, on a graphics card that has the
+//! room for it, else on the processor. It is let go of whenever something that
+//! cannot wait comes up, and opened again after. A card that fails it is not
+//! trusted again, and it goes on on the processor. A question it falls over is
+//! left without an answer and it is started again for the next, until it falls
+//! over too many in a row. This is that, once: what is asked belongs to whoever
 //! asks.
 
 use std::path::PathBuf;
+use std::pin::pin;
 
 use melyxar_core::job::JobStep;
 use melyxar_jobs::JobHandle;
 use melyxar_llama::{Engine, Options, Question, Tool, Work};
 
+use crate::asked_videos::PassHolding;
 use crate::room_on_cards::{self, Held};
 use crate::{AppError, AppState, Result, giving_way};
 
@@ -62,6 +64,16 @@ impl From<melyxar_database::DatabaseError> for Halted {
     }
 }
 
+/// What came of a job about one file, or nothing when it was stopped.
+pub(crate) fn unless_stopped<T>(came: std::result::Result<T, Halted>) -> Result<Option<T>> {
+    match came {
+        Ok(came) => Ok(Some(came)),
+        Err(Halted::Stopped) => Ok(None),
+        Err(Halted::Failed(error)) => Err(error),
+        Err(error) => Err(AppError::Domain(melyxar_core::Error::internal(error.to_string()))),
+    }
+}
+
 /// A model a job needs, and what it takes to open it.
 pub(crate) struct Needed {
     /// The word it is known by, for the journal.
@@ -99,11 +111,16 @@ struct Open {
 pub(crate) struct Attendant<'a> {
     state: &'a AppState,
     handle: &'a JobHandle,
-    /// The step the job is at when it is not waiting for a film to be over.
+    /// The step the job is at when it is not standing aside.
     step: JobStep,
     tool: Tool,
     threads: usize,
     models: Vec<Attended>,
+    /// Whether this is a pass over a whole library, which stands aside for a
+    /// video asked for by itself.
+    is_a_pass: bool,
+    /// Said for as long as a pass has models open.
+    holding: Option<PassHolding>,
 }
 
 impl<'a> Attendant<'a> {
@@ -119,7 +136,37 @@ impl<'a> Attendant<'a> {
             .into_iter()
             .map(|needed| Attended { needed, open: None, on_a_card: false, trusts_cards: true, lost_in_a_row: 0 })
             .collect();
-        Ok(Self { state, handle, step, tool, threads, models })
+        Ok(Self { state, handle, step, tool, threads, models, is_a_pass: false, holding: None })
+    }
+
+    /// The same for a pass over a whole library.
+    pub(crate) fn for_a_pass(self) -> Self {
+        Self { is_a_pass: true, ..self }
+    }
+
+    /// Lets go of the models, their memory given back once this returns. They
+    /// are opened again when next asked.
+    pub(crate) async fn let_go(&mut self) {
+        for model in &mut self.models {
+            if let Some(open) = model.open.take() {
+                open.engine.close().await;
+            }
+        }
+        self.holding = None;
+    }
+
+    /// Waits for something that needs none of the models, letting go of them
+    /// if somebody else has a use for their room meanwhile.
+    pub(crate) async fn while_unused<T>(&mut self, other: impl Future<Output = T>) -> T {
+        let mut other = pin!(other);
+        if self.is_a_pass {
+            tokio::select! {
+                done = &mut other => return done,
+                () = self.state.asked_videos().until_any() => {}
+            }
+            self.let_go().await;
+        }
+        other.await
     }
 
     /// The answer of one of the models, in the order they were given. Nothing
@@ -129,10 +176,16 @@ impl<'a> Attendant<'a> {
             if self.handle.is_cancelled() {
                 return Err(Halted::Stopped);
             }
-            if giving_way::is_a_film_being_converted(self.state).await {
-                self.models.iter_mut().for_each(|model| model.open = None);
-                giving_way::until_the_film_is_over(self.state, self.handle, self.step).await;
+            if giving_way::waited_for(self.state, self.is_a_pass).await.is_some() {
+                self.let_go().await;
+                giving_way::until_the_way_is_clear(self.state, self.handle, self.is_a_pass, self.step).await;
                 continue;
+            }
+            if self.is_a_pass && self.holding.is_none() {
+                self.holding = self.state.asked_videos().pass_opens();
+                if self.holding.is_none() {
+                    continue;
+                }
             }
             let mut stopped = self.handle.cancelled_when();
             let answered = tokio::select! {

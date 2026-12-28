@@ -105,7 +105,36 @@ pub async fn set_language(state: &AppState, code: Option<&str>) -> std::result::
 }
 
 /// The model that translates, as `translate` asks it.
-struct Translator<'a>(Attendant<'a>);
+pub(crate) struct Translator<'a> {
+    state: &'a AppState,
+    handle: &'a JobHandle,
+    attendant: Attendant<'a>,
+}
+
+impl<'a> Translator<'a> {
+    pub(crate) async fn new(state: &'a AppState, handle: &'a JobHandle, ready: &Ready) -> Result<Self> {
+        let needed = Needed {
+            id: ready.model.id,
+            model: ready.path.clone(),
+            hearing: None,
+            work: Work::Answering { room: ROOM },
+            holds: ready.model.bytes() + BESIDE_THE_MODEL,
+            worth: WORTH_A_CARD,
+        };
+        let attendant = Attendant::new(state, handle, JobStep::TranslatingSubtitles, ready.tool.clone(), [needed]).await?;
+        Ok(Self { state, handle, attendant })
+    }
+
+    /// The same for a pass over a whole library.
+    fn for_a_pass(self) -> Self {
+        Self { attendant: self.attendant.for_a_pass(), ..self }
+    }
+
+    /// Closes the model, its memory given back once this returns.
+    pub(crate) async fn let_go(&mut self) {
+        self.attendant.let_go().await;
+    }
+}
 
 impl Answers for Translator<'_> {
     type Error = Halted;
@@ -114,7 +143,7 @@ impl Answers for Translator<'_> {
         // A translation is about as long as what it translates. One that would
         // go on for ever is stopped, and is no answer.
         let longest = 64 + conversation.last().map_or(0, |message| message.text.chars().count());
-        let answer = self.0.ask(0, &Question::conversation(&conversation, longest)).await?;
+        let answer = self.attendant.ask(0, &Question::conversation(&conversation, longest)).await?;
         let said = answer.and_then(|answer| Said::read(&answer).ok()).filter(|said| !said.cut_short);
         Ok(said.map(|said| said.text).unwrap_or_default())
     }
@@ -144,16 +173,7 @@ pub(crate) async fn translate_the_subtitles_of(
     // time on one video with nothing to show.
     handle.size_up(0, waiting).await;
 
-    let needed = Needed {
-        id: ready.model.id,
-        model: ready.path.clone(),
-        hearing: None,
-        work: Work::Answering { room: ROOM },
-        holds: ready.model.bytes() + BESIDE_THE_MODEL,
-        worth: WORTH_A_CARD,
-    };
-    let attendant = Attendant::new(state, handle, JobStep::TranslatingSubtitles, ready.tool.clone(), [needed]).await?;
-    let mut translator = Translator(attendant);
+    let mut translator = Translator::new(state, handle, &ready).await?.for_a_pass();
     let mut translated = 0;
     let mut fell_over = 0;
     for (source_id, file) in database.subtitles_awaiting_translation(library.id, &wanted).await? {
@@ -161,7 +181,18 @@ pub(crate) async fn translate_the_subtitles_of(
             let name = source.path.file_name().map(|name| name.to_string_lossy().into_owned());
             handle.now_working_on(name.as_deref()).await;
         }
-        match translate_one(state, handle, &ready, &mut translator, source_id, &file).await {
+        // Asked for by itself since this pass began, and done.
+        if database.subtitle_awaiting_translation(source_id, &wanted).await?.as_deref() != Some(&*file) {
+            handle.advance(1).await;
+            continue;
+        }
+        let translating = translate_one(&mut translator, &ready, source_id, &file);
+        let Some(translating) = state.asked_videos().unless_asked(source_id, translating).await else {
+            translator.let_go().await;
+            handle.advance(1).await;
+            continue;
+        };
+        match translating {
             Ok(lines) => {
                 translated += 1;
                 tracing::debug!(library = library.name, lines, "a subtitle was translated");
@@ -185,6 +216,7 @@ pub(crate) async fn translate_the_subtitles_of(
         }
         handle.advance(1).await;
     }
+    translator.let_go().await;
     if translated > 0 {
         tracing::info!(library = library.name, videos = translated, "the subtitles of this library were translated");
     }
@@ -194,14 +226,13 @@ pub(crate) async fn translate_the_subtitles_of(
 /// Translates the subtitle kept in `file` and keeps the result as one more
 /// subtitle of the video, in place of the translation it had. Answers how many
 /// lines there are, nought when there was nothing to translate.
-async fn translate_one(
-    state: &AppState,
-    handle: &JobHandle,
-    ready: &Ready,
+pub(crate) async fn translate_one(
     translator: &mut Translator<'_>,
+    ready: &Ready,
     source_id: MediaSourceId,
     file: &str,
 ) -> std::result::Result<usize, Halted> {
+    let (state, handle) = (translator.state, translator.handle);
     let folder = state.config().directories.downloaded_subtitles();
     let heard = tokio::fs::read(folder.join(file)).await?;
     let cues = parse(&String::from_utf8_lossy(&heard));

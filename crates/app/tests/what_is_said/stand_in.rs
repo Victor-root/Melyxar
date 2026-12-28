@@ -14,8 +14,13 @@ use crate::setup::a_program;
 
 /// What says to this program that it is the stand-in, with what it was told.
 const STANDING_IN: &str = "MELYXAR_TEST_STANDS_IN_FOR_LLAMA";
+/// The folder its program is in.
+const STANDS_IN: &str = "MELYXAR_TEST_STANDS_IN";
 /// What it hears in whatever it is given to listen to.
 const HEARS: &str = "MELYXAR_TEST_HEARS";
+/// The file that, for as long as it is there, keeps it from saying what it
+/// hears.
+const HELD_BY: &str = "held";
 /// How wide what the model that places words makes of each of them is: a number
 /// for each moment, and what is left over.
 const WIDE: usize = 384;
@@ -30,10 +35,19 @@ pub fn a_llama(folder: &Path, cards: &str, hears: &str) -> PathBuf {
         "llama-server",
         &format!(
             "if [ \"$1\" = --list-devices ]; then printf 'Available devices:\\n{cards}'; exit 0; fi\n\
-             {HEARS}='{hears}' {STANDING_IN}=\"$*\" exec '{}' --exact stand_in::the_stand_in --nocapture\n",
+             {HEARS}='{hears}' {STANDS_IN}='{}' {STANDING_IN}=\"$*\" exec '{}' --exact stand_in::the_stand_in --nocapture\n",
+            folder.display(),
             this.display()
         ),
     )
+}
+
+/// Keeps the program of this folder from saying what it hears, until the file
+/// answered is removed.
+pub fn hold(folder: &Path) -> PathBuf {
+    let held = folder.join(HELD_BY);
+    std::fs::write(&held, "").expect("written");
+    held
 }
 
 /// What it is told to hear to fall over whatever it is given to listen to.
@@ -71,6 +85,7 @@ async fn the_stand_in() {
         return;
     };
     let hears = std::env::var(HEARS).unwrap_or_default();
+    let held = Path::new(&std::env::var(STANDS_IN).unwrap_or_default()).join(HELD_BY);
     let after = |name: &str| {
         let mut words = told.split(' ').skip_while(|word| *word != name);
         words.nth(1).unwrap_or_default().to_string()
@@ -89,7 +104,12 @@ async fn the_stand_in() {
             }
             "/embeddings" => json!([{ "index": 0, "embedding": beliefs(words_in(&question["content"]["content"][1]["text"])) }]),
             _ if told.contains("--mmproj") && hears == FALLS_OVER => std::process::exit(9),
-            _ if told.contains("--mmproj") => said(&hears),
+            _ if told.contains("--mmproj") => {
+                while held.exists() {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                said(&hears)
+            }
             _ => said(&translated(&question)),
         };
         let answer = answer.to_string();

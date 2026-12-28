@@ -58,6 +58,7 @@ const LAID = [
   ".pictures-tile",
   ".pictures-choice",
   ".subtitles-search",
+  ".subtitles-listening",
   ".tag-dialog-album",
   ".tag-dialog-song",
   ".request-season-item",

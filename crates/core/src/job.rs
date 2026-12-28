@@ -73,6 +73,10 @@ pub enum JobKind {
     /// Downloads a model that translates. Kept as a job for the same reason as
     /// the ones that listen.
     DownloadTranslationModel,
+    /// Writes the subtitles of one video by listening to it, then translates
+    /// them. Asked for by an administrator who will not wait for the pass over
+    /// the whole library.
+    SubtitleOneVideo,
     /// Listens to a song to line the lines of its lyrics up with the words
     /// sung. Asked for by an administrator for one song, and a task of its own
     /// because listening to a song takes minutes.
@@ -86,7 +90,7 @@ impl JobKind {
     /// several things have to cover all of them: the interface needs a
     /// sentence for each, and a kind with none reaches the screen as its own
     /// name.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::ScanLibrary,
         Self::IdentifyWork,
         Self::ReadCopyAgain,
@@ -104,6 +108,7 @@ impl JobKind {
         Self::DownloadSpeechModel,
         Self::TranslateSubtitles,
         Self::DownloadTranslationModel,
+        Self::SubtitleOneVideo,
         Self::LineUpLyrics,
     ];
 
@@ -126,6 +131,7 @@ impl JobKind {
             Self::DownloadSpeechModel => "download_speech_model",
             Self::TranslateSubtitles => "translate_subtitles",
             Self::DownloadTranslationModel => "download_translation_model",
+            Self::SubtitleOneVideo => "subtitle_one_video",
             Self::LineUpLyrics => "line_up_lyrics",
         }
     }
@@ -149,6 +155,7 @@ impl JobKind {
             "download_speech_model" => Some(Self::DownloadSpeechModel),
             "translate_subtitles" => Some(Self::TranslateSubtitles),
             "download_translation_model" => Some(Self::DownloadTranslationModel),
+            "subtitle_one_video" => Some(Self::SubtitleOneVideo),
             "line_up_lyrics" => Some(Self::LineUpLyrics),
             _ => None,
         }
@@ -216,11 +223,13 @@ pub enum JobStep {
     ListeningToSong,
     /// Waiting for a film being converted to be over, the machine left to it.
     GivingWayToPlayback,
+    /// Waiting for a video somebody asked for by itself to be done first.
+    GivingWayToAnotherVideo,
 }
 
 impl JobStep {
     /// Every step there is, for the same reason as the kinds above.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::WalkingFolders,
         Self::ReadingNamesAgain,
         Self::AnalysingFiles,
@@ -244,6 +253,7 @@ impl JobStep {
         Self::DownloadingTranslationModel,
         Self::ListeningToSong,
         Self::GivingWayToPlayback,
+        Self::GivingWayToAnotherVideo,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -271,6 +281,7 @@ impl JobStep {
             Self::DownloadingTranslationModel => "downloading_translation_model",
             Self::ListeningToSong => "listening_to_song",
             Self::GivingWayToPlayback => "giving_way_to_playback",
+            Self::GivingWayToAnotherVideo => "giving_way_to_another_video",
         }
     }
 
@@ -299,6 +310,7 @@ impl JobStep {
             "downloading_translation_model" => Some(Self::DownloadingTranslationModel),
             "listening_to_song" => Some(Self::ListeningToSong),
             "giving_way_to_playback" => Some(Self::GivingWayToPlayback),
+            "giving_way_to_another_video" => Some(Self::GivingWayToAnotherVideo),
             _ => None,
         }
     }

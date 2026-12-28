@@ -10,6 +10,12 @@
   height: min(820px, 100%);
 }
 
+/* One with nothing to look up takes the height of what it says. */
+.finder-short {
+  width: min(720px, 100%);
+  height: auto;
+}
+
 .finder .modal-body {
   display: flex;
   flex-direction: column;

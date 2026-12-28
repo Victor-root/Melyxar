@@ -25,7 +25,7 @@ use melyxar_jobs::{JobHandle, StartedJob};
 use melyxar_listening::Voice;
 use melyxar_sound::{HeardWord, LyricLine, Verdict, align};
 
-use crate::attendant::Halted;
+use crate::attendant::unless_stopped;
 use crate::music::lyrics::found_lyrics;
 use crate::reach::may_read_the_work;
 use crate::speech::{Listener, Ready, ready};
@@ -164,15 +164,14 @@ async fn line_up(
     tracing::debug!(%song, file = %file.path.display(), lines = lines.len(), "lyrics: the song is listened to for the words in it");
 
     let mut listener = Listener::new(state, handle, JobStep::ListeningToSong, &listening).await?;
-    let heard = match listener.listen_to(&file.path, None, Voice::Singing).await {
-        Ok(heard) => heard.words,
-        // Called off: nothing is kept, and it is not a fault.
-        Err(Halted::Stopped) => return Ok(()),
-        Err(Halted::Failed(error)) => return Err(error),
-        Err(error) => return Err(AppError::Domain(melyxar_core::Error::internal(error.to_string()))),
-    };
+    let heard = listener.listen_to(&file.path, None, Voice::Singing).await;
     // What is left is arithmetic: the models give back their memory first.
-    drop(listener);
+    listener.let_go().await;
+    let Some(heard) = unless_stopped(heard)? else {
+        // Called off: nothing is kept, and it is not a fault.
+        return Ok(());
+    };
+    let heard = heard.words;
 
     let words: Vec<HeardWord> =
         heard.iter().map(|word| HeardWord { text: word.text.clone(), at_ms: word.from_ms as i64 }).collect();
