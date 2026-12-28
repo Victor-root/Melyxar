@@ -95,6 +95,7 @@ describe("the rim", () => {
     expect(lit).toBeGreaterThan(side);
     expect(side).toBeGreaterThan(dark + 40);
     expect(strength(212, 160)).toBe(0);
+    expect(strength(1, 1)).toBe(0);
   });
 });
 

@@ -12,7 +12,8 @@
 /* Seen through, for what floats over the page and holds little. */
 :root[data-liquid] [data-glass="clear"] {
   border-color: transparent;
-  background: var(--glass-rim,) var(--liquid-tint);
+  border-image: var(--glass-rim, none);
+  background: var(--liquid-tint);
   /* The colours last: the card then does them along with the bend. */
   backdrop-filter: blur(var(--glass-blur)) var(--glass-bend,) saturate(1.5);
   box-shadow: var(--liquid-shadow);
@@ -21,7 +22,8 @@
 /* The same to the eye, with nothing passing behind to be bent. */
 :root[data-liquid] [data-glass="still"] {
   border-color: transparent;
-  background: var(--glass-rim,) var(--liquid-tint);
+  border-image: var(--glass-rim, none);
+  background: var(--liquid-tint);
   backdrop-filter: none;
   box-shadow: var(--liquid-shadow);
 }
@@ -37,14 +39,16 @@
    with the words. */
 :root[data-liquid] [data-glass="dense"] {
   border-color: transparent;
-  background: var(--glass-rim,) var(--liquid-tint-dense);
+  border-image: var(--glass-rim, none);
+  background: var(--liquid-tint-dense);
   backdrop-filter: blur(var(--glass-blur-dense)) var(--glass-bend,) saturate(1.5);
   box-shadow: var(--shadow-raised);
 }
 
 /* A list dropped from inside a piece sees nothing but that piece. */
 :root[data-liquid] [data-glass] [data-glass="dense"] {
-  background: var(--glass-rim,) var(--liquid-read);
+  border-image: var(--glass-rim, none);
+  background: var(--liquid-read);
   backdrop-filter: none;
 }
 
@@ -52,7 +56,8 @@
 :root[data-liquid] [data-glass="card"] {
   --glass-rim: var(--glass-rim-panel);
   border-color: transparent;
-  background: var(--glass-rim,) var(--liquid-tint-card);
+  border-image: var(--glass-rim, none);
+  background: var(--liquid-tint-card);
   box-shadow: var(--liquid-shadow);
 }
 
@@ -62,6 +67,7 @@
 
 /* What a window says of a title, laid out as its card is. */
 :root[data-liquid] [data-glass="dense"] [data-glass="card"] {
+  border-image-source: none;
   background: none;
   box-shadow: none;
 }
@@ -211,6 +217,7 @@
 
   /* On a phone these two only hold a glass of their own. */
   :root[data-liquid] :is(.header-side, .browse-piece.music-tabs)[data-glass] {
+    border-image-source: none;
     background: none;
     backdrop-filter: none;
     box-shadow: none;

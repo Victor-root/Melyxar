@@ -16,7 +16,7 @@ import { deviceChoice } from "../device-switch";
 import { blurOf, denseBlurOf } from "./bend";
 import { AT_THE_TOP, EVERYWHERE } from "./pieces";
 import type { Glass } from "./pieces";
-import { rimLayers, wear } from "./wear";
+import { rimFrame, wear } from "./wear";
 import type { Worn } from "./wear";
 
 /** Whether this browser bends what is behind an element. Asked of its name:
@@ -141,7 +141,7 @@ function followTheScreen(refit: () => void): () => void {
     root.style.setProperty("--glass-blur-dense", `${denseBlurOf(ratio).toFixed(3)}px`);
     for (const corner of CARD_CORNERS) {
       const radius = parseFloat(getComputedStyle(root).getPropertyValue(corner));
-      root.style.setProperty(`--glass-rim${corner.slice(8)}`, rimLayers({ width: 400, height: 400, radius }, ratio));
+      root.style.setProperty(`--glass-rim${corner.slice(8)}`, rimFrame({ width: 400, height: 400, radius }, ratio));
     }
     watched?.removeEventListener("change", again);
     watched = window.matchMedia(`(resolution: ${ratio}dppx)`);

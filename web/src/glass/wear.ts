@@ -22,14 +22,14 @@ const AT_REST_MS = 160;
  *  the picture weighs more than putting the slices together. */
 const ONE_PICTURE = 40_000;
 
-/** The slices are the same for every piece with the same corners. */
+/** What is drawn is the same for every piece with the same corners. */
 const alreadyDrawn = new Map<string, string[]>();
 
-function drawnOnce(kind: string, { model, slices }: Cut, draw: (piece: Piece, part: Cut["slices"][number]["part"]) => Drawn) {
+function drawnOnce(kind: string, model: Piece, draw: () => Drawn[]): string[] {
   const key = `${kind}|${model.width}|${model.height}|${model.radius}|${model.flush ?? ""}`;
   let addresses = alreadyDrawn.get(key);
   if (!addresses) {
-    addresses = slices.map(({ part }) => address(draw(model, part)));
+    addresses = draw().map(address);
     alreadyDrawn.set(key, addresses);
   }
   return addresses;
@@ -146,27 +146,20 @@ const lies = (cut: Cut, piece: Piece, index: number) => {
   };
 };
 
-/** The rim of a piece as the layers of a background: it follows the size of
- *  the piece on its own. */
-export function rimLayers(piece: Piece, ratio: number): string {
-  const cut = cutOf(piece);
-  const { corner, slices } = cut;
-  const addresses = drawnOnce(`rim ${ratio}`, cut, (model, part) => rimOf(model, part, ratio));
-  const place = { start: "0", end: "100%", all: "0" };
-  const along = (way: keyof typeof place | "between", flushStart: boolean, flushEnd: boolean) =>
-    way === "between"
-      ? {
-          at: flushStart ? "0px" : `${corner}px`,
-          long: `calc(100% - ${(flushStart ? 0 : corner) + (flushEnd ? 0 : corner)}px)`,
-        }
-      : { at: place[way], long: way === "all" ? "100%" : `${corner}px` };
-  return slices
-    .map(({ across, down }, index) => {
-      const x = along(across, false, false);
-      const y = along(down, piece.flush === "top", piece.flush === "bottom");
-      return `url("${addresses[index]}") left ${x.at} top ${y.at} / ${x.long} ${y.long} no-repeat border-box,`;
-    })
-    .join("");
+/** The rim of a piece as the image of its border: the smallest piece with the
+ *  same corners, which the browser cuts and draws out itself, so that corners
+ *  and sides meet on whole pixels wherever the piece falls between them. */
+export function rimFrame(piece: Piece, ratio: number): string {
+  const { model, corner } = cutOf(piece);
+  const wide = model.width < piece.width ? corner : 0;
+  const tall = model.height < piece.height ? corner : 0;
+  const [top, bottom] = [model.flush === "top" ? 0 : tall, model.flush === "bottom" ? 0 : tall];
+  const part = { left: 0, top: tall - top, right: model.width, bottom: model.height - (tall - bottom) };
+  const [url] = drawnOnce(`rim ${ratio}`, model, () => [rimOf(model, part, ratio)]);
+  const sides = [top, wide, bottom, wide];
+  const cut = sides.map((side) => side * ratio).join(" ");
+  const drawn = sides.map((side) => `${side}px`).join(" ");
+  return `url("${url}") ${cut} fill / ${drawn}`;
 }
 
 /** The side of an element whose corners are both square, being set against
@@ -213,7 +206,7 @@ export function wear(element: HTMLElement, bends: boolean): Worn {
     const piece: Piece = { width, height, radius: Math.min(radius, width / 2, height / 2), ...(flush && { flush }) };
     const small = width * height <= ONE_PICTURE;
 
-    element.style.setProperty("--glass-rim", rimLayers(piece, ratio));
+    element.style.setProperty("--glass-rim", rimFrame(piece, ratio));
     window.clearTimeout(rest);
     if (!resting || !sliced) {
       return;
@@ -239,7 +232,7 @@ export function wear(element: HTMLElement, bends: boolean): Worn {
     }
 
     const cut = cutOf(piece);
-    const addresses = drawnOnce("bend", cut, bendOf);
+    const addresses = drawnOnce("bend", cut.model, () => cut.slices.map(({ part }) => bendOf(cut.model, part)));
     sliced.fit(
       piece,
       addresses.map((url, index) => {

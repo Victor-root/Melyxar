@@ -119,7 +119,7 @@ export function bendOf(piece: Piece, part = wholeOf(piece)): Drawn {
   const over = bendsOver(piece);
   return drawn(piece, part, BEND_RATIO, ({ depth, towardsX, towardsY }, pixel) => {
     // Further in the nearer the edge, along a quarter of a circle.
-    const near = Math.max(0, 1 - depth / over);
+    const near = Math.min(1, Math.max(0, 1 - depth / over));
     const share = 1 - Math.sqrt(1 - near * near);
     pixel[0] = (0.5 - (share * towardsX) / 2) * 255;
     pixel[1] = (0.5 - (share * towardsY) / 2) * 255;
@@ -132,7 +132,7 @@ export function rimOf(piece: Piece, part: Part, ratio: number): Drawn {
   const line = Math.ceil(RIM_WIDTH * ratio);
   const lineSpread = spread(RIM_WIDTH / 2, ratio);
   return drawn(piece, part, ratio, ({ depth, towardsX, towardsY }, pixel) => {
-    const pixels = depth * ratio;
+    const pixels = Math.max(0, depth) * ratio;
     const lit =
       Math.abs(towardsX + towardsY) *
       Math.SQRT1_2 *
@@ -140,14 +140,16 @@ export function rimOf(piece: Piece, part: Part, ratio: number): Drawn {
     pixel[0] = 255;
     pixel[1] = 255;
     pixel[2] = 255;
-    pixel[3] = RIM_STRENGTH * RIM_LAID_OVER * lit * 255;
+    // Nothing past the edge, which nothing else cuts it to.
+    const inside = Math.min(1, Math.max(0, depth * ratio + 0.5));
+    pixel[3] = RIM_STRENGTH * RIM_LAID_OVER * lit * inside * 255;
   });
 }
 
 const wholeOf = ({ width, height }: Piece): Part => ({ left: 0, top: 0, right: width, bottom: height });
 
-/** Where a point stands in the glass: how deep inside it, and the way out
- *  towards the nearest edge. */
+/** Where a point stands in the glass: how deep inside it, less than nothing
+ *  past its edge, and the way out towards the nearest edge. */
 interface Standing {
   depth: number;
   towardsX: number;
@@ -180,12 +182,10 @@ function drawn(
 
       const cornerX = Math.abs(x) - (halfWidth - radius);
       const cornerY = Math.abs(y) - (halfHeight - radius);
-      standing.depth = Math.max(
-        0,
+      standing.depth =
         radius -
-          Math.hypot(Math.max(cornerX, 0), Math.max(cornerY, 0)) -
-          Math.min(Math.max(cornerX, cornerY), 0),
-      );
+        Math.hypot(Math.max(cornerX, 0), Math.max(cornerY, 0)) -
+        Math.min(Math.max(cornerX, cornerY), 0);
 
       const outX = Math.abs(x) - (halfWidth - soft);
       const outY = Math.abs(y) - (halfHeight - soft);
