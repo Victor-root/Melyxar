@@ -12,16 +12,20 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use melyxar_core::id::{MediaSourceId, TrackId, WorkId};
-use melyxar_core::media::{AudioDetails, Chapter, Track, TrackKind};
+use melyxar_core::media::{AudioDetails, Chapter, HdrFormat, MediaSource, Track, TrackKind, VideoDetails};
 use melyxar_core::media_log::file_name_of;
 use melyxar_core::segments::MediaSegment;
 use melyxar_core::thumbnails::Thumbnails;
 use melyxar_core::time::Millis;
-use melyxar_core::user::{DownmixMethod, WideGamutBrightness, WideGamutChoice, WideGamutLevel};
-use melyxar_playback::decision::{decide, PlaybackRequest};
+use melyxar_core::user::{
+    DownmixMethod, GrainReduction, WideGamutBrightness, WideGamutChoice, WideGamutLevel,
+};
+use melyxar_ffmpeg::{Card, Degrain, Treatment};
+use melyxar_playback::decision::{decide, MadeAgain, PlaybackRequest};
 
 pub use melyxar_database::sync_offsets::SyncOffsets;
 
+use crate::grain::{who_takes_it_off, GrainWork};
 use crate::{AppError, AppState, Result};
 
 /// What a client says it can open, and the shape of the answer.
@@ -30,7 +34,8 @@ use crate::{AppError, AppState, Result};
 /// where it can be tested without a database, and nothing outside has to know
 /// that it does.
 pub use melyxar_playback::decision::{
-    PlaybackDecision, PlaybackMethod, Reason, StreamAction, SubtitleDelivery,
+    GrainOutcome, GrainStays, PlaybackDecision, PlaybackMethod, Reason, StreamAction,
+    SubtitleDelivery,
 };
 pub use melyxar_playback::profile::{ClientProfile, RebuiltCapability};
 
@@ -75,6 +80,9 @@ pub struct PlayRequest {
     /// Where a custom brightness stands, for this playback alone, over the
     /// account's own. Absent leaves it to that one.
     pub wide_gamut_custom_level: Option<WideGamutLevel>,
+    /// How much of the grain of the film to take off, for this playback
+    /// alone, over the account's own choice. Absent leaves it to that choice.
+    pub grain_reduction: Option<GrainReduction>,
     /// How far to move the sound against the picture, later when positive.
     /// Absent means where this account last put it for this file.
     pub sound_offset: Option<Millis>,
@@ -128,6 +136,9 @@ pub struct PlayPlan {
     pub wide_gamut_level: WideGamutLevel,
     /// Where a custom step stands, said to a player that offers to move it.
     pub wide_gamut_custom_level: WideGamutLevel,
+    /// How much of the grain of the film was asked to go. What became of it
+    /// is the decision's to say.
+    pub grain_reduction: GrainReduction,
     /// How the picture will actually be rebuilt, when it is.
     ///
     /// Worked out here rather than where the tool is set going, because a page
@@ -162,7 +173,7 @@ pub struct PlayPlan {
 }
 
 /// How the picture is rebuilt, when it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PictureRebuild {
     /// Codec it comes out in.
     pub codec: String,
@@ -178,6 +189,13 @@ pub struct PictureRebuild {
     pub height: Option<i32>,
     /// Rate it is held to, in bits per second.
     pub bitrate: Option<i64>,
+    /// Whether its wide gamut colour is converted to standard range.
+    pub tone_map: bool,
+    /// Whether it is written in ten bits: to keep its wide gamut colour, or
+    /// so that a sky stays smooth once its grain is gone.
+    pub ten_bits: bool,
+    /// How its grain is taken off, when it is.
+    pub grain: Option<GrainWork>,
 }
 
 impl PictureRebuild {
@@ -253,10 +271,12 @@ pub async fn file_to_download(
     Ok(path)
 }
 
-/// Works out how one file reaches one client.
+/// Works out how one file reaches one client, on the device named: what it
+/// already plays is what this is about to replace.
 pub async fn plan(
     state: &AppState,
     who: &melyxar_core::user::User,
+    device: melyxar_core::id::DeviceId,
     request: &PlayRequest,
 ) -> Result<PlayPlan> {
     let database = state.database();
@@ -403,9 +423,21 @@ pub async fn plan(
     });
     let wide_gamut_level = wide_gamut_brightness.level(wide_gamut_custom_level);
 
-    let decision = decide(
-        &media,
-        &PlaybackRequest {
+    let grain_reduction = request.grain_reduction.unwrap_or_else(|| {
+        preferences
+            .as_ref()
+            .map(|values| values.grain_reduction)
+            .unwrap_or_default()
+    });
+
+    let limits = database.transcoding_limits().await?;
+    let taken = match state.sessions() {
+        Some(sessions) => sessions.already_taken(who.id, device).await,
+        None => Default::default(),
+    };
+    let asked = Asked {
+        media: &media,
+        request: PlaybackRequest {
             profile: &profile,
             audio_track: audio,
             subtitle_track: subtitle,
@@ -418,23 +450,33 @@ pub async fn plan(
             never_tone_map,
             wide_gamut,
             sound_shift: sync.sound,
+            grain: grain_reduction,
+            made_again: MadeAgain::default(),
         },
-    );
-
-    let painting = subtitle_to_paint_on(&decision, &tracks).is_some();
-    let card = crate::cards::for_this_film(state, |card| {
-        card_takes(card, painting, decision.tone_map)
+        enabled_codecs: &limits.video_codecs,
+        requested_codec: request.preferred_video_codec.as_deref(),
+        no_room_for_one_more: limits
+            .most_at_once
+            .is_some_and(|most| taken.converting >= most as usize),
+        taken,
+    };
+    // A film that only asks the player for its grain needs no card for it.
+    let its_grain_goes = grain_reduction.is_on()
+        && asked.picture().is_some_and(|details| details.asks_for_grain != Some(true));
+    let card = crate::cards::for_this_film(state, its_grain_goes, |card| {
+        asked.settled_with(Some(card)).is_all_done_on(card)
     })
     .await?;
-    let rebuild = how_to_rebuild(
-        &decision,
-        &tracks,
-        &profile,
-        card.as_ref(),
-        painting,
-        &state.database().transcoding_limits().await?.video_codecs,
-        request.preferred_video_codec.as_deref(),
-    );
+    let settled = asked.settled_with(card.as_ref());
+    // A film no card will have is the processor's, and what can be made of it
+    // is settled again on what the processor can do.
+    let (card, settled) = match card.filter(|card| settled.goes_to(card)) {
+        Some(card) => (Some(card), settled),
+        None => (None, asked.settled_with(None)),
+    };
+    let painting = settled.painting;
+    let rebuild = how_to_rebuild(&asked, &settled, card.as_ref());
+    let decision = settled.decision;
 
     // The one line that explains a playback afterwards. The reasons are worked
     // out here, travel to the page, and used to go nowhere else: a viewer who
@@ -452,6 +494,7 @@ pub async fn plan(
     });
     let has_wide_gamut = film_picture.is_some_and(|details| details.hdr.is_some());
     let wide_gamut_shown = has_wide_gamut.then(|| wide_gamut_shown(&profile));
+    let cleaned = rebuild.as_ref().and_then(|rebuild| rebuild.grain);
     tracing::info!(
         account = %who.name,
         file = %file_name_of(&source.path),
@@ -472,6 +515,11 @@ pub async fn plan(
         card_paints_picture_subtitles = card
             .as_ref()
             .map(|card| card.picture_subtitle_layout().is_some()),
+        grain_reduction = grain_reduction.is_on().then_some(grain_reduction.as_str()),
+        grain = ?grain_reduction.is_on().then_some(decision.grain),
+        grain_taken_off_by = cleaned.map(|work| work.done_by()),
+        share_of_the_card = cleaned.filter(|work| work.share > 0.0).map(|work| work.share),
+        ten_bits = rebuild.as_ref().map(|rebuild| rebuild.ten_bits),
         rebuilt_by = rebuild.as_ref().map(|rebuild| match rebuild.on_a_card() {
             true => "card",
             false => "processor",
@@ -566,6 +614,7 @@ pub async fn plan(
         wide_gamut_brightness,
         wide_gamut_level,
         wide_gamut_custom_level,
+        grain_reduction,
         rebuild,
         thumbnails,
         chapters,
@@ -795,7 +844,7 @@ pub async fn open_session(
     // a key frame on every boundary, put there by the server itself, so the
     // grid is already true of it and reading the film for these would answer a
     // question nobody asked.
-    if recipe.video == melyxar_ffmpeg::command::VideoOutput::Copy {
+    if recipe.video.is_a_copy() {
         recipe.where_it_can_be_started = where_this_film_can_be_started(state, plan).await;
     }
 
@@ -1044,56 +1093,203 @@ pub(crate) fn rate_for(height: Option<i32>, codec: &str) -> i64 {
     }
 }
 
-/// Whether a card can take a film at all.
-fn card_takes(card: &melyxar_ffmpeg::Card, painting_subtitles: bool, tone_map: bool) -> bool {
-    // A subtitle made of pictures is laid on the picture where the picture
-    // is: on the card once it has proved it can, or on the processor while
-    // the picture is down from the card anyway. Otherwise the whole film goes
-    // to the processor, which has nothing to prove.
-    (!painting_subtitles || card.takes_a_picture_subtitle(tone_map))
-        // A card that cannot convert wide gamut colour would hand back a film
-        // that is grey, which is worse than one that is merely smaller.
-        && (!tone_map || card.can_tone_map())
+/// The rate of a picture whose grain is taken off.
+///
+/// Such a film is most often one that would have been handed over as it is, and
+/// what the filter was careful to keep must not be lost to the encoder:
+/// measured on clean films, the usual rate cost up to two decibels where half
+/// as much again cost less than one. Never above what the film itself carries,
+/// which has less in it once its grain is gone.
+fn rate_once_cleaned(height: Option<i32>, codec: &str, film: Option<i64>) -> i64 {
+    let usual = rate_for(height, codec);
+    let generous = usual * 160 / 100;
+    film.map_or(generous, |film| film.clamp(usual, generous))
 }
 
-/// Works out who rebuilds the picture, into what, and at what size.
-///
-/// Nothing when the picture is not being rebuilt at all, which is most films.
-fn how_to_rebuild(
-    decision: &PlaybackDecision,
-    tracks: &[Track],
-    profile: &ClientProfile,
-    card: Option<&melyxar_ffmpeg::Card>,
-    painting_subtitles: bool,
-    enabled_codecs: &[String],
-    requested_codec: Option<&str>,
-) -> Option<PictureRebuild> {
-    if decision.video != melyxar_playback::decision::StreamAction::Transcode {
-        return None;
+/// Everything known of one playback before anything is decided about it: the
+/// film, what its viewer asked for, and what the server allows.
+struct Asked<'a> {
+    media: &'a MediaSource,
+    /// What the decision is asked, all but what the picture can be once made
+    /// again, which depends on what makes it.
+    request: PlaybackRequest<'a>,
+    enabled_codecs: &'a [String],
+    requested_codec: Option<&'a str>,
+    /// What the films already being watched take.
+    taken: melyxar_streaming::registry::AlreadyTaken,
+    /// Whether as many are being converted as the server allows.
+    no_room_for_one_more: bool,
+}
+
+/// What is decided about a playback with one card at hand, or none.
+struct Settled {
+    decision: PlaybackDecision,
+    /// Whether a subtitle made of pictures is painted onto the picture.
+    painting: bool,
+    /// How the grain is taken off, when it is.
+    grain: Option<GrainWork>,
+}
+
+impl Settled {
+    /// What the card is asked to do to the picture, for it to say whether it
+    /// was proved to.
+    fn treatment(&self) -> Treatment {
+        Treatment {
+            tone_map: self.decision.tone_map.then(WideGamutLevel::default),
+            grain: match self.grain.map(|work| work.by) {
+                Some(Degrain::OnTheCard(reduction, effort)) => Some((reduction, effort)),
+                _ => None,
+            },
+            ten_bits: false,
+        }
     }
-    let source_height = height_of(tracks);
 
-    let card = card.filter(|card| card_takes(card, painting_subtitles, decision.tone_map));
+    /// Whether a card can take the film at all.
+    fn goes_to(&self, card: &Card) -> bool {
+        // A subtitle made of pictures is laid on the picture where the picture
+        // is: on the card once it has proved it can, or on the processor while
+        // the picture is down from the card anyway. Otherwise the whole film
+        // goes to the processor, which has nothing to prove.
+        (!self.painting || card.takes_a_picture_subtitle(&self.treatment()))
+            // A card that cannot convert wide gamut colour would hand back a
+            // film that is grey, which is worse than one that is merely
+            // smaller.
+            && (!self.decision.tone_map || card.can_tone_map())
+    }
 
-    // The height the picture will really be, which is what the client answered
-    // about. A card rebuilds at the film's own size unless the viewer asked for
-    // less, so a codec is offered only where it was measured to keep up.
-    let rebuilt_height = decision.scale_to_height.or(source_height);
+    /// Whether the card does all of what was asked, the grain included: what
+    /// another card is worth looking for when it does not.
+    fn is_all_done_on(&self, card: &Card) -> bool {
+        self.goes_to(card)
+            && match self.decision.grain {
+                GrainOutcome::Stays(why) => why == GrainStays::Interlaced,
+                _ => !matches!(
+                    self.grain.map(|work| work.by),
+                    Some(Degrain::OnTheProcessor(_))
+                ),
+            }
+    }
+}
 
-    let allowed = |codec: &&&str| is_enabled(enabled_codecs, codec);
+impl Asked<'_> {
+    fn picture(&self) -> Option<&VideoDetails> {
+        self.media.primary_video().map(|(_, details)| details)
+    }
 
-    let on_a_card = card.and_then(|card| {
-        let writes = |codec: &&&str| card.encoder_for(codec).is_some();
+    /// The height the picture will really be, which is what the client
+    /// answered about. A card rebuilds at the film's own size unless the
+    /// viewer asked for less, so a codec is offered only where it was measured
+    /// to keep up.
+    fn height(&self) -> Option<i32> {
+        let own = self.picture()?.visible_height();
+        Some(self.request.profile.max_height.map_or(own, |most| most.min(own)))
+    }
+
+    /// Whether the picture is made again for something else than its grain,
+    /// with no card to do it.
+    fn is_made_again_anyway(&self) -> bool {
+        let left_alone = PlaybackRequest {
+            grain: GrainReduction::Off,
+            ..self.request.clone()
+        };
+        decide(self.media, &left_alone).video == StreamAction::Transcode
+    }
+
+    /// What is decided with this card at hand, or with the processor alone.
+    fn settled_with(&self, card: Option<&Card>) -> Settled {
+        let picture = self.picture();
+        let wide_gamut = picture.and_then(|details| details.hdr);
+        let keeps_wide_gamut = wide_gamut
+            .zip(card)
+            .is_some_and(|(format, card)| self.written_in(card, Some(format)).is_some());
+
+        let taken = card
+            .and_then(|card| self.taken.of_each_card.get(&card.key))
+            .copied()
+            .unwrap_or_default();
+        // The processor makes no picture taller than it can, so one it makes
+        // again whatever is said of its grain is cleaned at that height.
+        let asked_height = match card {
+            None if self.is_made_again_anyway() => {
+                height_to_rebuild_at(self.height(), None).or(self.height())
+            }
+            _ => self.request.profile.max_height,
+        };
+        let cleaned = |treatment: Treatment| match (picture, self.no_room_for_one_more) {
+            (Some(details), false) => who_takes_it_off(
+                self.request.grain,
+                details,
+                card,
+                &treatment,
+                asked_height,
+                taken,
+            ),
+            (Some(_), true) => Err(GrainStays::TakenByOtherFilms),
+            (None, _) => Err(GrainStays::NothingTakesItOff),
+        };
+        let with_its_colours = cleaned(Treatment {
+            ten_bits: true,
+            ..Treatment::default()
+        });
+        let otherwise = cleaned(Treatment {
+            tone_map: wide_gamut
+                .filter(|_| !self.request.never_tone_map)
+                .map(|_| WideGamutLevel::default()),
+            ..Treatment::default()
+        });
+
+        let decision = decide(
+            self.media,
+            &PlaybackRequest {
+                made_again: MadeAgain {
+                    keeps_wide_gamut,
+                    cleans_wide_gamut: with_its_colours.map(|_| ()),
+                    cleans: otherwise.map(|_| ()),
+                },
+                ..self.request.clone()
+            },
+        );
+        let grain = match decision.grain {
+            GrainOutcome::TakenOff if wide_gamut.is_some() && !decision.tone_map => {
+                with_its_colours.ok()
+            }
+            GrainOutcome::TakenOff => otherwise.ok(),
+            _ => None,
+        };
+        Settled {
+            painting: subtitle_to_paint_on(&decision, &self.media.tracks).is_some(),
+            grain,
+            decision,
+        }
+    }
+
+    /// The codec a card writes this film in, and the height it is held to when
+    /// the client keeps up with it in no codec at its own size.
+    ///
+    /// `keeping` is the wide gamut colour the picture keeps, which only the
+    /// codecs the card writes it in, and the client shows it in, carry.
+    fn written_in(&self, card: &Card, keeping: Option<HdrFormat>) -> Option<(String, Option<i32>)> {
+        let profile = self.request.profile;
+        let height = self.height();
+        let carries = |codec: &str| {
+            keeping.is_none_or(|format| {
+                card.writes_ten_bits(codec)
+                    && (self.request.wide_gamut == WideGamutChoice::NeverConvert
+                        || profile.shows_wide_gamut(codec, format))
+            })
+        };
+        let writes = |codec: &&&str| card.encoder_for(codec).is_some() && carries(codec);
+        let allowed = |codec: &&&str| is_enabled(self.enabled_codecs, codec);
 
         // A codec asked for directly, forced whenever this server allows it
         // and the card can write it, whatever the client answered about it.
         // This exists so a codec can be watched on its own while chasing a
         // stutter, rather than have the usual negotiation decide it again
         // every time.
-        if let Some(codec) = requested_codec.filter(|wanted| {
-            is_enabled(enabled_codecs, wanted) && card.encoder_for(wanted).is_some()
+        if let Some(codec) = self.requested_codec.filter(|wanted| {
+            is_enabled(self.enabled_codecs, wanted) && card.encoder_for(wanted).is_some()
         }) {
-            return Some((card, codec.to_string(), None));
+            return carries(codec).then(|| (codec.to_string(), None));
         }
 
         // The best codec the client keeps up with at the size this is coming
@@ -1104,9 +1300,9 @@ fn how_to_rebuild(
             .iter()
             .filter(allowed)
             .filter(writes)
-            .find(|codec| profile.efficiently_accepts_rebuilt(codec, rebuilt_height))
+            .find(|codec| profile.efficiently_accepts_rebuilt(codec, height))
         {
-            return Some((card, (*codec).to_string(), None));
+            return Some(((*codec).to_string(), None));
         }
 
         // Nothing the card writes keeps up at this size, trusted or not. Then
@@ -1124,7 +1320,7 @@ fn how_to_rebuild(
             .find_map(|codec| {
                 profile
                     .tallest_rebuilt(codec)
-                    .map(|tallest| (card, (*codec).to_string(), Some(tallest)))
+                    .map(|tallest| ((*codec).to_string(), Some(tallest)))
             });
         if made_smaller.is_some() {
             return made_smaller;
@@ -1135,41 +1331,100 @@ fn how_to_rebuild(
         // writes the same picture, several times faster: the client gets
         // exactly what it would have got, sooner.
         let always_read = melyxar_playback::profile::ALWAYS_READ;
-        let writes_it = card.encoder_for(always_read).is_some();
-        (card.can_scale && writes_it && is_enabled(enabled_codecs, always_read))
-            .then(|| (card, always_read.to_string(), Some(TALLEST_SOFTWARE_REBUILD)))
-    });
+        let writes_it = card.encoder_for(always_read).is_some() && carries(always_read);
+        (card.can_scale && writes_it && is_enabled(self.enabled_codecs, always_read))
+            .then(|| (always_read.to_string(), Some(TALLEST_SOFTWARE_REBUILD)))
+    }
+}
 
-    let Some((card, codec, hold_to)) = on_a_card else {
-        return Some(read_by_the_processor(source_height, decision));
+/// Works out who rebuilds the picture, into what, and at what size.
+///
+/// Nothing when the picture is not being rebuilt at all, which is most films.
+fn how_to_rebuild(asked: &Asked<'_>, settled: &Settled, card: Option<&Card>) -> Option<PictureRebuild> {
+    let decision = &settled.decision;
+    if decision.video != StreamAction::Transcode {
+        return None;
+    }
+    let tracks = &asked.media.tracks;
+    let film = asked.picture();
+
+    // Its own colours, when it is left with them and something writes it so:
+    // a server told never to convert leaves them on a picture that does not
+    // carry them, and that one is written like any other.
+    let keeping = film
+        .and_then(|details| details.hdr)
+        .filter(|_| !decision.tone_map)
+        .filter(|format| card.is_some_and(|card| asked.written_in(card, Some(*format)).is_some()));
+    let Some((card, (codec, hold_to))) =
+        card.and_then(|card| Some(card).zip(asked.written_in(card, keeping)))
+    else {
+        return Some(read_by_the_processor(tracks, decision, decision.tone_map, settled.grain));
     };
 
-    // What the viewer asked for, and never more than the client said it keeps
-    // up with. The software ceiling above is a limit of the processor, and a
-    // card does not have it.
-    let asked = decision.scale_to_height.filter(|_| card.can_scale);
-    let height = match hold_to {
-        Some(tallest) => Some(asked.unwrap_or(tallest).min(tallest)),
-        None => asked,
+    // Ten bits to keep its colours, or because its grain hid the steps of a
+    // sky that show once it is gone. Not under a painted subtitle, which no
+    // card was proved to lay on such a picture.
+    let grain_is_gone =
+        matches!(decision.grain, GrainOutcome::TakenOff | GrainOutcome::NoLongerAdded);
+    let in_ten_bits = Treatment {
+        ten_bits: true,
+        ..settled.treatment()
+    };
+    let ten_bits = keeping.is_some()
+        || (grain_is_gone
+            && !decision.tone_map
+            && !settled.painting
+            && card.writes_ten_bits(&codec)
+            && asked.request.profile.takes_ten_bits(&codec)
+            && (in_ten_bits.grain.is_none() || card.takes_the_grain_off(&in_ten_bits)));
+
+    // What the viewer asked for, what the client said it keeps up with, and
+    // what whoever takes the grain off does: the least of them. The software
+    // ceiling is a limit of the processor, and a card does not have it.
+    let height = [
+        decision.scale_to_height.filter(|_| card.can_scale),
+        hold_to,
+        settled.grain.and_then(|work| work.height),
+    ]
+    .into_iter()
+    .flatten()
+    .min();
+    let out_at = height.or_else(|| height_of(tracks));
+    let cleans_first = settled.grain.is_some_and(|work| matches!(work.by, Degrain::OnTheProcessor(_)));
+    let treatment = Treatment {
+        ten_bits,
+        ..settled.treatment()
     };
     Some(PictureRebuild {
-        bitrate: Some(
-            decision
-                .bitrate_ceiling
-                .unwrap_or_else(|| rate_for(height.or(source_height), &codec)),
-        ),
-        // A film that says its picture sits inside a larger frame is read by
-        // the card only when the card can size a picture. It hands its
-        // pictures on as whole frames, and its filters are told where the
-        // picture sits and the size it comes out at; a card that cannot size
-        // one would rebuild the film frame and all, a wide picture stretched
-        // to fill a shape it never had. The processor cuts it as it reads.
-        reads_the_film: (!says_it_is_cut(tracks) || card.can_scale)
-            && codec_of(tracks).is_some_and(|codec| card.reads_for(&codec, decision.tone_map)),
+        bitrate: Some(decision.bitrate_ceiling.unwrap_or_else(|| match settled.grain {
+            Some(_) => {
+                let film = film.and_then(|details| details.bitrate).or(asked.media.overall_bitrate);
+                rate_once_cleaned(out_at, &codec, film)
+            }
+            None => rate_for(out_at, &codec),
+        })),
+        reads_the_film: !cleans_first && card_reads(card, tracks, &treatment),
         codec,
         card: Some(card.clone()),
         height,
+        tone_map: decision.tone_map,
+        ten_bits,
+        grain: settled.grain,
     })
+}
+
+/// Whether a card reads this film for itself, for what is then done to its
+/// picture.
+///
+/// A film that says its picture sits inside a larger frame is read by the card
+/// only when what follows cuts it out. The card hands its pictures on as whole
+/// frames, and its filters are told where the picture sits and the size it
+/// comes out at; a card that cannot size one would rebuild the film frame and
+/// all, a wide picture stretched to fill a shape it never had. The processor
+/// cuts it as it reads.
+fn card_reads(card: &Card, tracks: &[Track], treatment: &Treatment) -> bool {
+    (!says_it_is_cut(tracks) || card.cuts_what_it_reads(treatment))
+        && codec_of(tracks).is_some_and(|codec| card.reads_for(&codec, treatment))
 }
 
 /// Whether the film says its picture sits inside a larger frame.
@@ -1207,16 +1462,78 @@ fn is_enabled(enabled_codecs: &[String], codec: &str) -> bool {
 /// will have this film, and once when a session falls back after the card
 /// turned it down.
 fn read_by_the_processor(
-    source_height: Option<i32>,
+    tracks: &[Track],
     decision: &PlaybackDecision,
+    tone_map: bool,
+    grain: Option<GrainWork>,
 ) -> PictureRebuild {
     PictureRebuild {
         codec: melyxar_playback::profile::ALWAYS_READ.to_string(),
         card: None,
         reads_the_film: false,
-        height: height_to_rebuild_at(source_height, decision.scale_to_height),
+        height: height_to_rebuild_at(height_of(tracks), decision.scale_to_height),
         bitrate: decision.bitrate_ceiling,
+        tone_map,
+        ten_bits: false,
+        grain,
     }
+}
+
+/// What to rebuild the picture with if the card will not have it, each rung
+/// asking less of the card than the one before.
+///
+/// The rungs are not equal: a card that will not read one film will still
+/// rebuild its picture perfectly well, and giving up on it entirely at the
+/// first refusal would throw away most of what it was doing. And its grain is
+/// a comfort: a film whose card will not take it off is played with it, rather
+/// than by the processor or not at all.
+fn asking_less_of_the_card(rebuild: &PictureRebuild, plan: &PlayPlan) -> Vec<PictureRebuild> {
+    let Some(card) = &rebuild.card else {
+        return Vec::new();
+    };
+    let handed_up = |rebuild: &PictureRebuild| {
+        rebuild.reads_the_film.then(|| PictureRebuild {
+            reads_the_film: false,
+            ..rebuild.clone()
+        })
+    };
+
+    let mut rungs: Vec<PictureRebuild> = handed_up(rebuild).into_iter().collect();
+    if matches!(rebuild.grain, Some(GrainWork { by: Degrain::OnTheCard(..), .. })) {
+        let left_on = PictureRebuild {
+            grain: None,
+            reads_the_film: card_reads(
+                card,
+                &plan.tracks,
+                &Treatment {
+                    tone_map: rebuild.tone_map.then_some(plan.wide_gamut_level),
+                    grain: None,
+                    ten_bits: rebuild.ten_bits,
+                },
+            ),
+            ..rebuild.clone()
+        };
+        rungs.extend([Some(left_on.clone()), handed_up(&left_on)].into_iter().flatten());
+    }
+    // The processor writes nothing that carries wide gamut colour, so a film
+    // that was keeping its own has it converted there.
+    let was_keeping_its_colours =
+        rebuild.ten_bits && !rebuild.tone_map && has_wide_gamut(&plan.tracks);
+    rungs.push(read_by_the_processor(
+        &plan.tracks,
+        &plan.decision,
+        rebuild.tone_map || was_keeping_its_colours,
+        None,
+    ));
+    rungs
+}
+
+/// Whether the picture of a film is of wide gamut colour.
+fn has_wide_gamut(tracks: &[Track]) -> bool {
+    tracks.iter().any(|track| match &track.kind {
+        TrackKind::Video(details) => details.hdr.is_some(),
+        _ => false,
+    })
 }
 
 /// How many channels the soundtrack about to be rebuilt carries.
@@ -1261,7 +1578,10 @@ fn recipe_for(plan: &PlayPlan, capabilities: &melyxar_ffmpeg::Capabilities) -> R
 
     let video = match plan.decision.video {
         StreamAction::Drop => VideoOutput::None,
-        StreamAction::Copy => VideoOutput::Copy,
+        StreamAction::Copy => match plan.decision.grain {
+            GrainOutcome::NoLongerAdded => VideoOutput::CopyWithoutAddedGrain,
+            _ => VideoOutput::Copy,
+        },
         StreamAction::Transcode => {
             let rebuild = plan.rebuild.as_ref().ok_or_else(|| {
                 AppError::Domain(melyxar_core::Error::invalid_input(
@@ -1275,28 +1595,20 @@ fn recipe_for(plan: &PlayPlan, capabilities: &melyxar_ffmpeg::Capabilities) -> R
     // Only when a card is doing the work. A card is proved at start-up on a
     // generated picture, which does not prove every film, and a refusal must
     // not reach a viewer as a black screen.
-    //
-    // Two rungs where the card was also reading the film, because the rungs
-    // are not equal: a card that will not read one film will still rebuild its
-    // picture perfectly well, and giving up on it entirely at the first
-    // refusal would throw away most of what it was doing.
-    let mut if_the_card_refuses = Vec::new();
-    if let Some(rebuild) = plan.rebuild.as_ref().filter(|rebuild| rebuild.on_a_card()) {
-        if rebuild.reads_the_film {
-            let handed_up = PictureRebuild {
-                reads_the_film: false,
-                ..rebuild.clone()
-            };
-            if_the_card_refuses.push(VideoOutput::Encode(encode_for(
-                &handed_up, plan, painted_on,
-            )?));
-        }
-        if_the_card_refuses.push(VideoOutput::Encode(encode_for(
-            &read_by_the_processor(height_of(&plan.tracks), &plan.decision),
-            plan,
-            painted_on,
-        )?));
-    }
+    let if_the_card_refuses = plan
+        .rebuild
+        .iter()
+        .flat_map(|rebuild| asking_less_of_the_card(rebuild, plan))
+        .map(|rung| encode_for(&rung, plan, painted_on).map(VideoOutput::Encode))
+        .collect::<Result<Vec<_>>>()?;
+
+    let taken_of_a_card = plan.rebuild.as_ref().and_then(|rebuild| {
+        let work = rebuild.grain.filter(|work| work.share > 0.0)?;
+        Some(melyxar_streaming::session::TakenOfACard {
+            card: rebuild.card.as_ref()?.key.clone(),
+            share: work.share,
+        })
+    });
 
     let audio = match plan.decision.audio {
         StreamAction::Drop => AudioOutput::None,
@@ -1343,6 +1655,7 @@ fn recipe_for(plan: &PlayPlan, capabilities: &melyxar_ffmpeg::Capabilities) -> R
         where_the_viewer_starts: Millis::ZERO,
         where_it_can_be_started: Vec::new(),
         if_the_card_refuses,
+        taken_of_a_card,
     })
 }
 
@@ -1367,7 +1680,10 @@ fn encode_for(
     };
     encode.scale_to_height = rebuild.height;
     encode.max_bitrate = rebuild.bitrate;
-    encode.tone_map = plan.decision.tone_map.then_some(plan.wide_gamut_level);
+    encode.tone_map = rebuild.tone_map.then_some(plan.wide_gamut_level);
+    encode.grain = rebuild.grain.map(|work| work.by);
+    encode.ten_bits = rebuild.ten_bits;
+    encode.leaves_out_added_grain = plan.decision.grain == GrainOutcome::NoLongerAdded;
     encode.burn_in_subtitle = painted_on;
     encode.picture_size = size_of(&plan.tracks);
     encode.margins = margins_of(&plan.tracks);
@@ -1421,7 +1737,8 @@ pub(crate) async fn session_limits(state: &AppState) -> Result<melyxar_streaming
 ///
 /// The same loop keeps the cache under the room it was given, so segments
 /// piling up behind a film being watched are given up as the film goes on
-/// rather than only when the next one is opened.
+/// rather than only when the next one is opened. And once the films are over,
+/// it has a card timed again that was timed while it converted one.
 pub fn keep_sessions_swept(state: &AppState) -> tokio::task::JoinHandle<()> {
     sweep_repeatedly(
         state,
@@ -1458,6 +1775,7 @@ fn sweep_repeatedly(
                         tracing::warn!(%error, "the room given to the transcode cache could not be read");
                     }
                 }
+                crate::grain_proofs::look_again(&state).await;
             }
         }
     })
@@ -1514,6 +1832,7 @@ mod tests {
                 reference_frames: None,
                 color: ColorInfo::default(),
                 hdr: None,
+                asks_for_grain: None,
             }),
         }
     }
@@ -1574,6 +1893,31 @@ mod tests {
             downloaded_file: None,
         });
         track
+    }
+
+    /// A film asked for by somebody who says nothing more about it.
+    fn this_film(source_id: MediaSourceId) -> PlayRequest {
+        PlayRequest {
+            source_id,
+            profile: None,
+            audio_track_id: None,
+            subtitle: SubtitleAsked::Unsaid,
+            preferred_video_codec: None,
+            wide_gamut: None,
+            wide_gamut_brightness: None,
+            wide_gamut_custom_level: None,
+            grain_reduction: None,
+            sound_offset: None,
+        }
+    }
+
+    /// What is planned for a film, on a device playing nothing else.
+    async fn planned(
+        state: &AppState,
+        who: &melyxar_core::user::User,
+        request: &PlayRequest,
+    ) -> Result<PlayPlan> {
+        plan(state, who, melyxar_core::id::DeviceId::new(), request).await
     }
 
     /// One film in one library, with the file named as the client will ask
@@ -1667,21 +2011,7 @@ mod tests {
             })
             .await;
 
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
 
@@ -1737,21 +2067,7 @@ mod tests {
                 .expect_err("refused")
         ));
         assert!(not_there(
-            plan(
-                &state,
-                &kept_out,
-                &PlayRequest {
-                    source_id,
-                    profile: None,
-                    audio_track_id: None,
-                    subtitle: SubtitleAsked::Unsaid,
-                    preferred_video_codec: None,
-                    wide_gamut: None,
-                    wide_gamut_brightness: None,
-                    wide_gamut_custom_level: None,
-                    sound_offset: None,
-                },
-            )
+            planned(&state, &kept_out, &this_film(source_id))
             .await
             .expect_err("refused")
         ));
@@ -1871,19 +2187,9 @@ mod tests {
             })
             .await;
 
-        let request = PlayRequest {
-            source_id,
-            profile: None,
-            audio_track_id: None,
-            subtitle: SubtitleAsked::Unsaid,
-            preferred_video_codec: None,
-            wide_gamut: None,
-            wide_gamut_brightness: None,
-            wide_gamut_custom_level: None,
-            sound_offset: None,
-        };
+        let request = this_film(source_id);
 
-        let before = plan(&state, &crate::an_ordinary_account(user_id), &request).await.expect("a plan");
+        let before = planned(&state, &crate::an_ordinary_account(user_id), &request).await.expect("a plan");
         assert_eq!(before.decision.method, PlaybackMethod::FullTranscode);
         assert!(before.decision.tone_map, "converted by default");
 
@@ -1893,7 +2199,7 @@ mod tests {
             .await
             .expect("switched");
 
-        let after = plan(&state, &crate::an_ordinary_account(user_id), &request).await.expect("a plan");
+        let after = planned(&state, &crate::an_ordinary_account(user_id), &request).await.expect("a plan");
         assert_ne!(
             after.decision.method,
             PlaybackMethod::FullTranscode,
@@ -1910,21 +2216,7 @@ mod tests {
             })
             .await;
 
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
 
@@ -1963,20 +2255,10 @@ mod tests {
             .find(|track| matches!(track.kind, TrackKind::Subtitle(_)))
             .expect("a subtitle");
 
-        let plan = plan(
+        let plan = planned(
             &state,
             &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Track(chosen.id),
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
+            &PlayRequest { subtitle: SubtitleAsked::Track(chosen.id), ..this_film(source_id) },
         )
         .await
         .expect("a plan");
@@ -2002,21 +2284,7 @@ mod tests {
         user: UserId,
         source: MediaSourceId,
     ) -> Option<String> {
-        let plan = plan(
-            state,
-            &crate::an_ordinary_account(user),
-            &PlayRequest {
-                source_id: source,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(state, &crate::an_ordinary_account(user), &this_film(source))
         .await
         .expect("a plan");
         let index = plan.decision.audio_stream_index?;
@@ -2145,21 +2413,7 @@ mod tests {
         let stream_index_of = |source_id: MediaSourceId| {
             let (state, who) = (state.clone(), who.clone());
             async move {
-                plan(
-                    &state,
-                    &who,
-                    &PlayRequest {
-                        source_id,
-                        profile: None,
-                        audio_track_id: None,
-                        subtitle: SubtitleAsked::Unsaid,
-                        preferred_video_codec: None,
-                        wide_gamut: None,
-                        wide_gamut_brightness: None,
-                        wide_gamut_custom_level: None,
-                        sound_offset: None,
-                    },
-                )
+                planned(&state, &who, &this_film(source_id))
                 .await
                 .expect("a plan")
                 .decision
@@ -2337,21 +2591,7 @@ mod tests {
             })
             .await;
 
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
         assert_eq!(plan.decision.subtitles, SubtitleDelivery::None);
@@ -2372,21 +2612,7 @@ mod tests {
         let subtitle_of = |subtitle| {
             let (state, who) = (&state, &who);
             async move {
-                plan(
-                    state,
-                    who,
-                    &PlayRequest {
-                        source_id,
-                        profile: None,
-                        audio_track_id: None,
-                        subtitle,
-                        preferred_video_codec: None,
-                        wide_gamut: None,
-                        wide_gamut_brightness: None,
-                        wide_gamut_custom_level: None,
-                        sound_offset: None,
-                    },
-                )
+                planned(state, who, &PlayRequest { subtitle, ..this_film(source_id) })
                 .await
                 .expect("a plan")
                 .decision
@@ -2431,23 +2657,13 @@ mod tests {
 
         let mut profile = ClientProfile::conservative_browser();
         profile.max_audio_channels = Some(6);
-        let request = PlayRequest {
-            source_id,
-            profile: Some(profile),
-            audio_track_id: None,
-            subtitle: SubtitleAsked::Unsaid,
-            preferred_video_codec: None,
-            wide_gamut: None,
-            wide_gamut_brightness: None,
-            wide_gamut_custom_level: None,
-            sound_offset: None,
-        };
+        let request = PlayRequest { profile: Some(profile), ..this_film(source_id) };
 
         // A server nobody has configured already folds the sound its own way
         // rather than leaving it to the browser, whose fold buries the
         // dialogue under the effects. That costs a rebuild of the sound, and
         // the answer says as much.
-        let out_of_the_box = plan(&state, &crate::an_ordinary_account(user_id), &request).await.expect("a plan");
+        let out_of_the_box = planned(&state, &crate::an_ordinary_account(user_id), &request).await.expect("a plan");
         assert_eq!(
             out_of_the_box.decision.method,
             PlaybackMethod::TranscodeAudio
@@ -2467,7 +2683,7 @@ mod tests {
             .await
             .expect("preferences saved");
         assert_eq!(
-            plan(&state, &crate::an_ordinary_account(user_id), &request)
+            planned(&state, &crate::an_ordinary_account(user_id), &request)
                 .await
                 .expect("a plan")
                 .decision
@@ -2483,7 +2699,7 @@ mod tests {
             .await
             .expect("preferences saved");
 
-        let folded = plan(&state, &crate::an_ordinary_account(user_id), &request).await.expect("a plan");
+        let folded = planned(&state, &crate::an_ordinary_account(user_id), &request).await.expect("a plan");
         assert_eq!(
             folded.decision.method,
             PlaybackMethod::TranscodeAudio,
@@ -2523,21 +2739,7 @@ mod tests {
             })
             .await;
 
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
         assert_eq!(plan.decision.method, PlaybackMethod::FullTranscode);
@@ -2567,21 +2769,7 @@ mod tests {
             })
             .await;
 
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
 
@@ -2622,19 +2810,9 @@ mod tests {
         remember_sync_offsets(&state, &who, source_id, kept)
             .await
             .expect("kept");
-        let asked = |sound_offset| PlayRequest {
-            source_id,
-            profile: None,
-            audio_track_id: None,
-            subtitle: SubtitleAsked::Unsaid,
-            preferred_video_codec: None,
-            wide_gamut: None,
-            wide_gamut_brightness: None,
-            wide_gamut_custom_level: None,
-            sound_offset,
-        };
+        let asked = |sound_offset| PlayRequest { sound_offset, ..this_film(source_id) };
 
-        let remembered = plan(&state, &who, &asked(None)).await.expect("a plan");
+        let remembered = planned(&state, &who, &asked(None)).await.expect("a plan");
         assert_eq!(remembered.sync, kept);
         assert_eq!(remembered.decision.method, PlaybackMethod::TranscodeAudio);
         let recipe = recipe_for(&remembered, &capabilities_of_a_usual_tool()).expect("a recipe");
@@ -2643,7 +2821,7 @@ mod tests {
         };
         assert_eq!(encode.shift, Millis::new(-400));
 
-        let put_back = plan(&state, &who, &asked(Some(Millis::ZERO)))
+        let put_back = planned(&state, &who, &asked(Some(Millis::ZERO)))
             .await
             .expect("a plan");
         assert_eq!(put_back.sync.sound, Millis::ZERO, "what is asked now wins");
@@ -2673,21 +2851,7 @@ mod tests {
             })
             .await;
 
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
         assert_eq!(plan.decision.method, PlaybackMethod::Remux);
@@ -2725,21 +2889,7 @@ mod tests {
             .await
             .expect("preferences kept");
 
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
         assert_eq!(plan.downmix, DownmixMethod::NightDialogue);
@@ -2782,20 +2932,10 @@ mod tests {
             .find(|track| matches!(track.kind, TrackKind::Subtitle(_)))
             .expect("the film carries one");
 
-        let plan = plan(
+        let plan = planned(
             &state,
             &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Track(words.id),
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
+            &PlayRequest { subtitle: SubtitleAsked::Track(words.id), ..this_film(source_id) },
         )
         .await
         .expect("a plan");
@@ -2839,20 +2979,10 @@ mod tests {
             .find(|track| matches!(track.kind, TrackKind::Subtitle(_)))
             .expect("the film carries one");
 
-        let mut plan = plan(
+        let mut plan = planned(
             &state,
             &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Track(words.id),
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
+            &PlayRequest { subtitle: SubtitleAsked::Track(words.id), ..this_film(source_id) },
         )
         .await
         .expect("a plan");
@@ -2876,21 +3006,7 @@ mod tests {
             })
             .await;
 
-        let mut plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let mut plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
         plan.duration = None;
@@ -2914,6 +3030,7 @@ mod tests {
             where_the_viewer_starts: Millis::ZERO,
             where_it_can_be_started: Vec::new(),
             if_the_card_refuses: Vec::new(),
+            taken_of_a_card: None,
         }
     }
 
@@ -3082,21 +3199,7 @@ mod tests {
             .await
             .expect("marked");
 
-        let outcome = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let outcome = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await;
         assert!(
             outcome.is_err(),
@@ -3144,15 +3247,84 @@ mod tests {
             bitrate_ceiling: rate,
             tone_map,
             wide_gamut_follows_choice: false,
+            grain: GrainOutcome::LeftAlone,
             reasons: Vec::new(),
+        }
+    }
+
+    /// How a picture is rebuilt once that much is decided of it, painted onto
+    /// or not.
+    fn rebuilt(
+        decision: &PlaybackDecision,
+        tracks: &[Track],
+        profile: &ClientProfile,
+        card: Option<&Card>,
+        painting: bool,
+        enabled_codecs: &[String],
+        requested_codec: Option<&str>,
+    ) -> Option<PictureRebuild> {
+        let film = film_of(tracks);
+        let asked = Asked {
+            enabled_codecs,
+            requested_codec,
+            ..asked_about(&film, profile)
+        };
+        let settled = Settled {
+            decision: decision.clone(),
+            painting,
+            grain: None,
+        };
+        how_to_rebuild(&asked, &settled, card.filter(|card| settled.goes_to(card)))
+    }
+
+    /// The file of a film holding these tracks.
+    fn film_of(tracks: &[Track]) -> MediaSource {
+        MediaSource {
+            id: MediaSourceId::new(),
+            work_id: WorkId::new(),
+            root_id: melyxar_core::id::LibraryRootId::new(),
+            relative_path: "Quiet.Harbour.2019.mkv".into(),
+            container: Some("matroska,webm".to_string()),
+            duration: Some(Millis::new(7_200_000)),
+            overall_bitrate: None,
+            identity: melyxar_core::media::FileIdentity {
+                size_bytes: 12_000,
+                modified_at: melyxar_core::time::now(),
+                content_fingerprint: None,
+            },
+            added_at: melyxar_core::time::now(),
+            tracks: tracks.to_vec(),
+        }
+    }
+
+    /// A film asked for by a client that wants nothing out of the ordinary, on
+    /// a server doing nothing else.
+    fn asked_about<'a>(media: &'a MediaSource, profile: &'a ClientProfile) -> Asked<'a> {
+        Asked {
+            media,
+            request: PlaybackRequest {
+                profile,
+                audio_track: None,
+                subtitle_track: None,
+                downmix: DownmixMethod::None,
+                level_loudness: false,
+                never_tone_map: false,
+                wide_gamut: WideGamutChoice::Automatic,
+                sound_shift: Millis::ZERO,
+                grain: GrainReduction::Off,
+                made_again: MadeAgain::default(),
+            },
+            enabled_codecs: &ALL_CODECS,
+            requested_codec: None,
+            taken: Default::default(),
+            no_room_for_one_more: false,
         }
     }
 
     /// Every codec this server allows, which is what a server nobody has
     /// configured allows.
-    fn all_codecs() -> Vec<String> {
-        BEST_FIRST.iter().map(|codec| codec.to_string()).collect()
-    }
+    static ALL_CODECS: std::sync::LazyLock<Vec<String>> =
+        std::sync::LazyLock::new(|| BEST_FIRST.iter().map(|codec| codec.to_string()).collect());
 
     /// A card, with a say in what it was proved able to do. It reads every
     /// codec it writes here; the tests that care say otherwise themselves.
@@ -3171,6 +3343,8 @@ mod tests {
             can_scale: true,
             tone_mapping: can_tone_map.then_some(melyxar_ffmpeg::ToneMapping::OwnFilter),
             picture_subtitle_layout: Some("bgra".to_string()),
+            ten_bit_encoders: Default::default(),
+            grain: None,
         }
     }
 
@@ -3186,13 +3360,13 @@ mod tests {
         };
         let profile = ClientProfile::conservative_browser();
         let read = |codec: &str| {
-            how_to_rebuild(
+            rebuilt(
                 &rebuilding(None, true, None),
                 &[video(MediaSourceId::new(), codec, 2160)],
                 &profile,
                 Some(&card),
                 false,
-                &all_codecs(),
+                &ALL_CODECS,
                 None,
             )
             .expect("this picture is rebuilt")
@@ -3222,13 +3396,13 @@ mod tests {
             ],
             ..ClientProfile::conservative_browser()
         };
-        let rebuild = how_to_rebuild(
+        let rebuild = rebuilt(
             &rebuilding(None, true, None),
             &tracks,
             &keeps_up_with_everything,
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3249,17 +3423,18 @@ mod tests {
                     codec: "av1".into(),
                     max_height: Some(1080),
                     power_efficient: None,
+                    ten_bits: None,
                 },
             ],
             ..ClientProfile::conservative_browser()
         };
-        let at_its_own_size = how_to_rebuild(
+        let at_its_own_size = rebuilt(
             &rebuilding(None, true, None),
             &tracks,
             &only_so_far,
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3268,13 +3443,13 @@ mod tests {
             "past what the client answered, the codec it never refuses"
         );
 
-        let made_smaller = how_to_rebuild(
+        let made_smaller = rebuilt(
             &rebuilding(Some(1080), true, None),
             &tracks,
-            &only_so_far,
+            &ClientProfile { max_height: Some(1080), ..only_so_far.clone() },
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3290,16 +3465,17 @@ mod tests {
                 codec: "av1".into(),
                 max_height: Some(1080),
                 power_efficient: None,
+                ten_bits: None,
             }],
             ..ClientProfile::conservative_browser()
         };
-        let made_to_fit = how_to_rebuild(
+        let made_to_fit = rebuilt(
             &rebuilding(None, true, None),
             &tracks,
             &only_small_av1,
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3316,13 +3492,13 @@ mod tests {
 
         // A client that measured nothing: what every client reads, because a
         // guess wrong here is a black screen.
-        let rebuild = how_to_rebuild(
+        let rebuild = rebuilt(
             &rebuilding(None, true, None),
             &tracks,
             &ClientProfile::conservative_browser(),
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3344,13 +3520,13 @@ mod tests {
             ..ClientProfile::conservative_browser()
         };
 
-        let rebuild = how_to_rebuild(
+        let rebuild = rebuilt(
             &rebuilding(Some(720), false, Some(4_000_000)),
             &tracks,
             &profile,
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3360,13 +3536,13 @@ mod tests {
         // No rate asked for, only a size: the card is still given one,
         // because it counts quality on a scale of its own for each codec, and
         // it is the usual rate for that size and that codec.
-        let only_a_size = how_to_rebuild(
+        let only_a_size = rebuilt(
             &rebuilding(Some(720), false, None),
             &tracks,
             &profile,
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3395,13 +3571,13 @@ mod tests {
             ..ClientProfile::conservative_browser()
         };
 
-        let forced = how_to_rebuild(
+        let forced = rebuilt(
             &rebuilding(None, true, None),
             &tracks,
             &keeps_up_with_everything,
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             Some("h264"),
         )
         .expect("this picture is rebuilt");
@@ -3409,7 +3585,7 @@ mod tests {
 
         // Asked for a codec this server was not configured to allow: refused
         // as if nothing had been asked, rather than produced anyway.
-        let not_allowed = how_to_rebuild(
+        let not_allowed = rebuilt(
             &rebuilding(None, true, None),
             &tracks,
             &keeps_up_with_everything,
@@ -3427,13 +3603,13 @@ mod tests {
         // Asked for a codec the card was never proved to write: the request
         // cannot be honoured, so the usual negotiation decides instead.
         let card_without_av1 = a_card(&["h264", "hevc"], true);
-        let cannot_write_it = how_to_rebuild(
+        let cannot_write_it = rebuilt(
             &rebuilding(None, true, None),
             &tracks,
             &keeps_up_with_everything,
             Some(&card_without_av1),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             Some("av1"),
         )
         .expect("this picture is rebuilt");
@@ -3456,23 +3632,25 @@ mod tests {
                     codec: "hevc".into(),
                     max_height: None,
                     power_efficient: Some(true),
+                    ten_bits: None,
                 },
                 RebuiltCapability {
                     codec: "av1".into(),
                     max_height: None,
                     power_efficient: Some(false),
+                    ten_bits: None,
                 },
             ],
             ..ClientProfile::conservative_browser()
         };
 
-        let automatic = how_to_rebuild(
+        let automatic = rebuilt(
             &rebuilding(None, true, None),
             &tracks,
             &av1_only_in_software,
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3483,13 +3661,13 @@ mod tests {
 
         // Forcing it by hand still works: that request is never second
         // guessed by this same doubt.
-        let forced_anyway = how_to_rebuild(
+        let forced_anyway = rebuilt(
             &rebuilding(None, true, None),
             &tracks,
             &av1_only_in_software,
             Some(&card),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             Some("av1"),
         )
         .expect("this picture is rebuilt");
@@ -3508,21 +3686,7 @@ mod tests {
                 vec![video(id, "hevc", 2160), audio(id, "eac3", 6, true)]
             })
             .await;
-        let mut plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let mut plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
 
@@ -3534,25 +3698,25 @@ mod tests {
             ..a_card(&["h264", "hevc"], true)
         };
 
-        let on_the_card = how_to_rebuild(
+        let on_the_card = rebuilt(
             &plan.decision,
             &tracks,
             &profile,
             Some(&reads_hevc),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
         assert!(on_the_card.reads_the_film, "the card was proved to read it");
 
-        let handed_up = how_to_rebuild(
+        let handed_up = rebuilt(
             &plan.decision,
             &tracks,
             &profile,
             Some(&reads_nothing_useful),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3611,33 +3775,19 @@ mod tests {
                 vec![picture, audio(id, "eac3", 6, true)]
             })
             .await;
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
 
         let reads_hevc = a_card(&["h264", "hevc"], true);
         let rebuild_with = |card: &melyxar_ffmpeg::Card| {
-            how_to_rebuild(
+            rebuilt(
                 &plan.decision,
                 &plan.tracks,
                 &ClientProfile::conservative_browser(),
                 Some(card),
                 false,
-                &all_codecs(),
+                &ALL_CODECS,
                 None,
             )
             .expect("this picture is rebuilt")
@@ -3661,13 +3811,13 @@ mod tests {
     #[test]
     fn a_card_that_paints_picture_subtitles_keeps_a_film_that_has_one() {
         let tracks = vec![video(MediaSourceId::new(), "hevc", 2160)];
-        let rebuild = how_to_rebuild(
+        let rebuild = rebuilt(
             &rebuilding(None, false, None),
             &tracks,
             &ClientProfile::conservative_browser(),
             Some(&a_card(&["h264"], true)),
             true,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3684,13 +3834,13 @@ mod tests {
             picture_subtitle_layout: None,
             ..a_card(&["h264"], true)
         };
-        let rebuild = how_to_rebuild(
+        let rebuild = rebuilt(
             &rebuilding(None, false, None),
             &tracks,
             &ClientProfile::conservative_browser(),
             Some(&unproved.clone()),
             true,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3700,13 +3850,13 @@ mod tests {
         );
 
         // The same card is still used for a film that has nothing to paint.
-        let without = how_to_rebuild(
+        let without = rebuilt(
             &rebuilding(None, false, None),
             &tracks,
             &ClientProfile::conservative_browser(),
             Some(&unproved),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3722,13 +3872,13 @@ mod tests {
             rebuilt_video: vec![RebuiltCapability::any("vp9")],
             ..ClientProfile::conservative_browser()
         };
-        let rebuild = how_to_rebuild(
+        let rebuild = rebuilt(
             &rebuilding(None, false, None),
             &tracks,
             &profile,
             Some(&a_card(&["h264", "hevc"], true)),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .expect("this picture is rebuilt");
@@ -3742,16 +3892,393 @@ mod tests {
         let tracks = vec![video(MediaSourceId::new(), "h264", 1080)];
         let mut untouched = rebuilding(None, false, None);
         untouched.video = StreamAction::Copy;
-        assert!(how_to_rebuild(
+        assert!(rebuilt(
             &untouched,
             &tracks,
             &ClientProfile::conservative_browser(),
             Some(&a_card(&["h264"], true)),
             false,
-            &all_codecs(),
+            &ALL_CODECS,
             None,
         )
         .is_none());
+    }
+
+    /// A card proved to take the grain off everything, about as fast as an
+    /// Arc A380 was seen to.
+    fn a_card_that_cleans() -> Card {
+        Card {
+            ten_bit_encoders: ["hevc", "av1"].map(str::to_string).into(),
+            grain: Some(melyxar_ffmpeg::GrainRemoval {
+                recipe: melyxar_ffmpeg::GrainRecipe::WhereItIs,
+                in_ten_bits: true,
+                before_converting: true,
+                read_by_vulkan: Default::default(),
+                pace: melyxar_ffmpeg::GrainPace {
+                    full: [80, 30],
+                    light: [160, 42],
+                    converting: 28,
+                },
+            }),
+            ..a_card(&["h264", "hevc", "av1"], true)
+        }
+    }
+
+    /// The same server, carrying these cards.
+    fn carrying(state: &AppState, cards: Vec<Card>) -> AppState {
+        let capabilities = melyxar_ffmpeg::Capabilities {
+            card_search: melyxar_ffmpeg::CardSearch {
+                cards,
+                ..Default::default()
+            },
+            ..capabilities_of_a_usual_tool()
+        };
+        AppState::new(state.config().clone(), state.database().clone(), None, Some(capabilities))
+    }
+
+    /// A client that opens any film, shows wide gamut colour in HEVC and takes
+    /// the newer codecs in ten bits.
+    fn a_screen_of_wide_gamut() -> ClientProfile {
+        let mut profile = ClientProfile::conservative_browser();
+        profile.containers.push("matroska".into());
+        profile.video.push(melyxar_playback::profile::VideoCapability::any("hevc"));
+        profile.wide_gamut = vec![melyxar_playback::profile::WideGamutCapability {
+            codec: "hevc".into(),
+            curve: melyxar_core::media::Curve::Pq,
+        }];
+        profile.rebuilt_video = ["h264", "hevc", "av1"]
+            .map(|codec| RebuiltCapability {
+                ten_bits: Some(codec != "h264"),
+                ..RebuiltCapability::any(codec)
+            })
+            .to_vec();
+        profile
+    }
+
+    /// A film of wide gamut colour in HEVC, this tall.
+    fn a_wide_gamut_film(height: i32) -> MediaSource {
+        let mut picture = video(MediaSourceId::new(), "hevc", height);
+        if let TrackKind::Video(details) = &mut picture.kind {
+            details.hdr = Some(HdrFormat::Hdr10);
+        }
+        film_of(&[picture])
+    }
+
+    /// The same question, from somebody who wants the grain gone.
+    fn without_grain(mut asked: Asked<'_>) -> Asked<'_> {
+        asked.request.grain = GrainReduction::Normal;
+        asked
+    }
+
+    #[tokio::test]
+    async fn a_film_is_made_again_without_its_grain_for_whoever_asked() {
+        let (_directory, state, user_id, source_id) =
+            state_with_film("Quiet.Harbour.2019.mp4", "mov,mp4,m4a", |id| {
+                vec![video(id, "h264", 1080), audio(id, "aac", 2, true)]
+            })
+            .await;
+        let state = carrying(&state, vec![a_card_that_cleans()]);
+        let who = crate::an_ordinary_account(user_id);
+        let asking = |grain_reduction| PlayRequest { grain_reduction, ..this_film(source_id) };
+
+        let left = planned(&state, &who, &asking(None)).await.expect("a plan");
+        assert_eq!(left.decision.method, PlaybackMethod::DirectPlay);
+        assert_eq!(left.decision.grain, GrainOutcome::LeftAlone);
+
+        let cleaned = planned(&state, &who, &asking(Some(GrainReduction::Normal)))
+            .await
+            .expect("a plan");
+        assert_eq!(cleaned.decision.method, PlaybackMethod::FullTranscode);
+        assert_eq!(cleaned.decision.audio, StreamAction::Copy, "the sound is not touched for it");
+        let rebuild = cleaned.rebuild.as_ref().expect("made again");
+        let work = rebuild.grain.expect("its grain is taken off");
+        assert_eq!(work.by, Degrain::OnTheCard(GrainReduction::Normal, melyxar_ffmpeg::Effort::Full));
+        assert_eq!(rebuild.height, None, "at its own size");
+        // Counted on the card for as long as the film is watched.
+        let recipe = recipe_for(&cleaned, &capabilities_of_a_usual_tool()).expect("a recipe");
+        let taken = recipe.taken_of_a_card.expect("the card is taken");
+        assert_eq!(taken.card, a_card_that_cleans().key);
+        assert!((taken.share - 0.3).abs() < 1e-9, "{}", taken.share);
+
+        // Kept by the account, it is asked for every film, and turned off for
+        // one of them.
+        let mut preferences = state.database().user(user_id).await.expect("read").expect("there").preferences;
+        preferences.grain_reduction = GrainReduction::Strong;
+        state.database().save_preferences(user_id, &preferences).await.expect("saved");
+        let kept = planned(&state, &who, &asking(None)).await.expect("a plan");
+        assert_eq!(kept.grain_reduction, GrainReduction::Strong);
+        assert_eq!(kept.decision.grain, GrainOutcome::TakenOff);
+        let off = planned(&state, &who, &asking(Some(GrainReduction::Off))).await.expect("a plan");
+        assert_eq!(off.decision.method, PlaybackMethod::DirectPlay);
+    }
+
+    #[tokio::test]
+    async fn without_a_card_only_a_film_the_processor_keeps_up_with_loses_its_grain() {
+        for (height, taken_off) in [(1080, true), (2160, false)] {
+            let (_directory, state, user_id, source_id) =
+                state_with_film("Quiet.Harbour.2019.mp4", "mov,mp4,m4a", move |id| {
+                    vec![video(id, "h264", height), audio(id, "aac", 2, true)]
+                })
+                .await;
+            let request = PlayRequest {
+                grain_reduction: Some(GrainReduction::Light),
+                ..this_film(source_id)
+            };
+            let plan = planned(&state, &crate::an_ordinary_account(user_id), &request)
+                .await
+                .expect("a plan");
+            let by = plan.rebuild.as_ref().and_then(|rebuild| rebuild.grain).map(|work| work.by);
+            if taken_off {
+                assert_eq!(by, Some(Degrain::OnTheProcessor(GrainReduction::Light)));
+                let recipe = recipe_for(&plan, &capabilities_of_a_usual_tool()).expect("a recipe");
+                assert_eq!(recipe.taken_of_a_card, None);
+            } else {
+                assert_eq!(plan.decision.method, PlaybackMethod::DirectPlay, "with its grain");
+                assert_eq!(
+                    plan.decision.grain,
+                    GrainOutcome::Stays(GrainStays::NothingTakesItOff)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_tall_film_the_processor_makes_again_anyway_loses_its_grain_on_the_way() {
+        // Of wide gamut colour, for a screen that shows none: converted, and
+        // brought to what the processor keeps up with, whatever its grain.
+        let film = a_wide_gamut_film(2160);
+        let profile = ClientProfile {
+            wide_gamut: Vec::new(),
+            ..a_screen_of_wide_gamut()
+        };
+        let asked = without_grain(asked_about(&film, &profile));
+        let settled = asked.settled_with(None);
+        assert_eq!(settled.decision.grain, GrainOutcome::TakenOff);
+        let rebuild = how_to_rebuild(&asked, &settled, None).expect("made again");
+        assert_eq!(rebuild.height, Some(TALLEST_SOFTWARE_REBUILD));
+        let work = rebuild.grain.expect("taken off");
+        assert_eq!(work.by, Degrain::OnTheProcessor(GrainReduction::Normal));
+        assert!(!work.made_smaller, "it is that small with its grain too");
+
+        // Shown as it is, it is not made half as tall for its grain.
+        let shown = a_screen_of_wide_gamut();
+        let settled = without_grain(asked_about(&film, &shown)).settled_with(None);
+        assert_eq!(settled.decision.method, PlaybackMethod::DirectPlay);
+    }
+
+    #[tokio::test]
+    async fn another_card_takes_the_grain_off_when_the_one_in_use_does_not() {
+        let (_directory, state, user_id, source_id) =
+            state_with_film("Quiet.Harbour.2019.mp4", "mov,mp4,m4a", |id| {
+                vec![video(id, "h264", 2160), audio(id, "aac", 2, true)]
+            })
+            .await;
+        let plain = Card {
+            key: "plain".to_string(),
+            ..a_card(&["h264", "hevc", "av1"], true)
+        };
+        let state = carrying(&state, vec![plain, a_card_that_cleans()]);
+        let who = crate::an_ordinary_account(user_id);
+        let request = PlayRequest {
+            grain_reduction: Some(GrainReduction::Normal),
+            ..this_film(source_id)
+        };
+        for (other_card_when_refused, by) in [(false, None), (true, Some(a_card_that_cleans().key))] {
+            crate::cards::choose(&state, Some("plain"), other_card_when_refused, false)
+                .await
+                .expect("chosen");
+            let plan = planned(&state, &who, &request).await.expect("a plan");
+            assert_eq!(
+                plan.rebuild.and_then(|rebuild| rebuild.card).map(|card| card.key),
+                by,
+                "asked for another card: {other_card_when_refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_film_made_smaller_keeps_its_wide_gamut_colour_where_the_card_writes_it() {
+        let film = a_wide_gamut_film(2160);
+        let profile = ClientProfile {
+            max_height: Some(1080),
+            ..a_screen_of_wide_gamut()
+        };
+        let asked = asked_about(&film, &profile);
+
+        let card = a_card_that_cleans();
+        let settled = asked.settled_with(Some(&card));
+        assert!(!settled.decision.tone_map);
+        let rebuild = how_to_rebuild(&asked, &settled, Some(&card)).expect("made again");
+        assert_eq!(rebuild.codec, "hevc", "the one the screen shows it in, not the best one");
+        assert!(rebuild.ten_bits);
+        assert_eq!(rebuild.height, Some(1080));
+
+        // Written by nothing here, it is converted as it always was.
+        let card = a_card(&["h264", "hevc", "av1"], true);
+        let settled = asked.settled_with(Some(&card));
+        assert!(settled.decision.tone_map);
+        let rebuild = how_to_rebuild(&asked, &settled, Some(&card)).expect("made again");
+        assert_eq!((rebuild.codec.as_str(), rebuild.ten_bits), ("av1", false));
+        assert!(asked.settled_with(None).decision.tone_map, "nor does the processor keep it");
+    }
+
+    #[test]
+    fn a_film_loses_its_grain_and_keeps_its_wide_gamut_colour_at_once() {
+        let film = a_wide_gamut_film(2160);
+        let profile = a_screen_of_wide_gamut();
+        let asked = without_grain(asked_about(&film, &profile));
+
+        let card = a_card_that_cleans();
+        let settled = asked.settled_with(Some(&card));
+        assert_eq!(settled.decision.grain, GrainOutcome::TakenOff);
+        assert!(!settled.decision.tone_map);
+        assert!(settled.is_all_done_on(&card));
+        let rebuild = how_to_rebuild(&asked, &settled, Some(&card)).expect("made again");
+        assert_eq!((rebuild.codec.as_str(), rebuild.ten_bits), ("hevc", true));
+        assert!(rebuild.grain.is_some() && rebuild.reads_the_film);
+
+        // A card that writes it but was never proved to clean it leaves the
+        // film alone rather than cost it its colours.
+        let mut half = a_card_that_cleans();
+        if let Some(grain) = &mut half.grain {
+            grain.in_ten_bits = false;
+        }
+        let settled = asked.settled_with(Some(&half));
+        assert_eq!(
+            settled.decision.grain,
+            GrainOutcome::Stays(GrainStays::NothingTakesItOff)
+        );
+        assert_eq!(settled.decision.method, PlaybackMethod::DirectPlay);
+        assert!(!settled.is_all_done_on(&half), "worth looking for another card");
+    }
+
+    #[test]
+    fn a_cleaned_film_is_written_in_ten_bits_only_for_a_client_that_takes_them() {
+        // Its grain hid the steps of a sky, which eight bits then show.
+        let film = film_of(&[video(MediaSourceId::new(), "hevc", 1080)]);
+        let card = a_card_that_cleans();
+        let ten_bits = |profile: &ClientProfile, asked: fn(Asked<'_>) -> Asked<'_>| {
+            let asked = asked(asked_about(&film, profile));
+            let settled = asked.settled_with(Some(&card));
+            how_to_rebuild(&asked, &settled, Some(&card)).map(|rebuild| rebuild.ten_bits)
+        };
+        let takes_them = a_screen_of_wide_gamut();
+        assert_eq!(ten_bits(&takes_them, without_grain), Some(true));
+        let never_said = ClientProfile {
+            rebuilt_video: vec![RebuiltCapability::any("av1")],
+            ..a_screen_of_wide_gamut()
+        };
+        assert_eq!(ten_bits(&never_said, without_grain), Some(false));
+        // Made again for its size alone, it keeps its grain and needs none.
+        let smaller = ClientProfile { max_height: Some(720), ..takes_them };
+        assert_eq!(ten_bits(&smaller, |asked| asked), Some(false));
+    }
+
+    #[test]
+    fn a_card_taken_by_other_films_leaves_this_one_its_grain() {
+        let film = film_of(&[video(MediaSourceId::new(), "hevc", 2160)]);
+        let profile = a_screen_of_wide_gamut();
+        let card = a_card_that_cleans();
+        let mut asked = without_grain(asked_about(&film, &profile));
+        asked.taken.of_each_card.insert(card.key.clone(), 0.8);
+        let settled = asked.settled_with(Some(&card));
+        assert_eq!(settled.decision.grain, GrainOutcome::Stays(GrainStays::TakenByOtherFilms));
+        assert_eq!(settled.decision.method, PlaybackMethod::DirectPlay, "it plays all the same");
+
+        // Nor is a film turned into one conversion more than the server allows.
+        let full = Asked {
+            no_room_for_one_more: true,
+            ..without_grain(asked_about(&film, &profile))
+        };
+        let settled = full.settled_with(Some(&card));
+        assert_eq!(settled.decision.grain, GrainOutcome::Stays(GrainStays::TakenByOtherFilms));
+    }
+
+    #[test]
+    fn the_rate_of_a_cleaned_film_follows_its_own_within_reason() {
+        let usual = rate_for(Some(1080), "hevc");
+        assert_eq!(rate_once_cleaned(Some(1080), "hevc", None), usual * 160 / 100);
+        assert_eq!(rate_once_cleaned(Some(1080), "hevc", Some(80_000_000)), usual * 160 / 100);
+        assert_eq!(rate_once_cleaned(Some(1080), "hevc", Some(usual + 1)), usual + 1);
+        assert_eq!(rate_once_cleaned(Some(1080), "hevc", Some(1_000_000)), usual);
+    }
+
+    #[tokio::test]
+    async fn a_card_that_refuses_to_clean_a_film_plays_it_with_its_grain_before_giving_up() {
+        let (_directory, state, user_id, source_id) =
+            state_with_film("Quiet.Harbour.2019.mkv", "matroska,webm", |id| {
+                let mut picture = video(id, "hevc", 2160);
+                if let TrackKind::Video(details) = &mut picture.kind {
+                    details.hdr = Some(HdrFormat::Hdr10);
+                }
+                vec![picture, audio(id, "aac", 2, true)]
+            })
+            .await;
+        let state = carrying(&state, vec![a_card_that_cleans()]);
+        let request = PlayRequest {
+            profile: Some(a_screen_of_wide_gamut()),
+            grain_reduction: Some(GrainReduction::Normal),
+            ..this_film(source_id)
+        };
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &request)
+            .await
+            .expect("a plan");
+        let rebuild = plan.rebuild.as_ref().expect("made again");
+        assert!(rebuild.ten_bits && !rebuild.tone_map);
+
+        let rungs: Vec<(bool, bool, bool, bool)> = asking_less_of_the_card(rebuild, &plan)
+            .iter()
+            .map(|rung| (rung.on_a_card(), rung.reads_the_film, rung.grain.is_some(), rung.tone_map))
+            .collect();
+        assert_eq!(
+            rungs,
+            vec![
+                (true, false, true, false),
+                (true, true, false, false),
+                (true, false, false, false),
+                // The processor writes nothing that carries such colours.
+                (false, false, false, true),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_av1_film_that_asks_for_grain_is_copied_without_asking() {
+        use melyxar_ffmpeg::command::VideoOutput;
+
+        let (_directory, state, user_id, source_id) =
+            state_with_film("Quiet.Harbour.2019.mp4", "mov,mp4,m4a", |id| {
+                let mut picture = video(id, "av1", 2160);
+                if let TrackKind::Video(details) = &mut picture.kind {
+                    details.asks_for_grain = Some(true);
+                }
+                vec![picture, audio(id, "aac", 2, true)]
+            })
+            .await;
+        let who = crate::an_ordinary_account(user_id);
+        let request = |max_height| PlayRequest {
+            profile: Some(ClientProfile {
+                max_height,
+                ..ClientProfile::conservative_browser()
+            }),
+            grain_reduction: Some(GrainReduction::Normal),
+            ..this_film(source_id)
+        };
+
+        // No card, a film too tall for the processor: it takes neither.
+        let plan = planned(&state, &who, &request(None)).await.expect("a plan");
+        assert_eq!(plan.decision.method, PlaybackMethod::Remux);
+        assert_eq!(plan.decision.grain, GrainOutcome::NoLongerAdded);
+        let recipe = recipe_for(&plan, &capabilities_of_a_usual_tool()).expect("a recipe");
+        assert_eq!(recipe.video, VideoOutput::CopyWithoutAddedGrain);
+
+        // Made again for its size, it is read without that grain.
+        let plan = planned(&state, &who, &request(Some(720))).await.expect("a plan");
+        let recipe = recipe_for(&plan, &capabilities_of_a_usual_tool()).expect("a recipe");
+        assert!(matches!(
+            recipe.video,
+            VideoOutput::Encode(encode) if encode.leaves_out_added_grain && encode.grain.is_none()
+        ));
     }
 
     #[tokio::test]
@@ -3768,21 +4295,7 @@ mod tests {
             .await
             .expect("the analysis is forgotten");
 
-        let outcome = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let outcome = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await;
 
         match outcome {
@@ -3820,21 +4333,7 @@ mod tests {
         .await
         .expect("recorded"));
 
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
         assert_eq!(plan.resume_from, Some(Millis::new(1_800_000)));
@@ -3890,21 +4389,7 @@ mod tests {
             .library_id;
         let who = crate::an_ordinary_account(user_id);
         let resumes_at = || async {
-            plan(
-                &state,
-                &who,
-                &PlayRequest {
-                    source_id,
-                    profile: None,
-                    audio_track_id: None,
-                    subtitle: SubtitleAsked::Unsaid,
-                    preferred_video_codec: None,
-                    wide_gamut: None,
-                    wide_gamut_brightness: None,
-                    wide_gamut_custom_level: None,
-                    sound_offset: None,
-                },
-            )
+            planned(&state, &who, &this_film(source_id))
             .await
             .expect("a plan")
             .resume_from
@@ -4013,21 +4498,7 @@ mod tests {
             .await;
         let who = crate::an_ordinary_account(user_id);
         let skipped = || async {
-            plan(
-                &state,
-                &who,
-                &PlayRequest {
-                    source_id,
-                    profile: None,
-                    audio_track_id: None,
-                    subtitle: SubtitleAsked::Unsaid,
-                    preferred_video_codec: None,
-                    wide_gamut: None,
-                    wide_gamut_brightness: None,
-                    wide_gamut_custom_level: None,
-                    sound_offset: None,
-                },
-            )
+            planned(&state, &who, &this_film(source_id))
             .await
             .expect("a plan")
             .segments
@@ -4090,21 +4561,7 @@ mod tests {
             .work_id;
         let who = crate::an_ordinary_account(user_id);
         let resumes_at = || async {
-            plan(
-                &state,
-                &who,
-                &PlayRequest {
-                    source_id,
-                    profile: None,
-                    audio_track_id: None,
-                    subtitle: SubtitleAsked::Unsaid,
-                    preferred_video_codec: None,
-                    wide_gamut: None,
-                    wide_gamut_brightness: None,
-                    wide_gamut_custom_level: None,
-                    sound_offset: None,
-                },
-            )
+            planned(&state, &who, &this_film(source_id))
             .await
             .expect("a plan")
             .resume_from
@@ -4173,21 +4630,7 @@ mod tests {
             PlaybackState::Watched
         );
 
-        let plan = plan(
-            &state,
-            &crate::an_ordinary_account(user_id),
-            &PlayRequest {
-                source_id,
-                profile: None,
-                audio_track_id: None,
-                subtitle: SubtitleAsked::Unsaid,
-                preferred_video_codec: None,
-                wide_gamut: None,
-                wide_gamut_brightness: None,
-                wide_gamut_custom_level: None,
-                sound_offset: None,
-            },
-        )
+        let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
         .await
         .expect("a plan");
         assert!(
@@ -4211,17 +4654,7 @@ mod tests {
             .expect("present")
             .work_id;
         let who = crate::an_ordinary_account(user_id);
-        let asked = PlayRequest {
-            source_id,
-            profile: None,
-            audio_track_id: None,
-            subtitle: SubtitleAsked::Unsaid,
-            preferred_video_codec: None,
-            wide_gamut: None,
-            wide_gamut_brightness: None,
-            wide_gamut_custom_level: None,
-            sound_offset: None,
-        };
+        let asked = this_film(source_id);
 
         mark_watched(&state, &who, work_id, true).await.expect("marked");
         // Half an hour into a second viewing.
@@ -4235,11 +4668,11 @@ mod tests {
         .await
         .expect("recorded");
 
-        let watched = plan(&state, &who, &asked).await.expect("a plan");
+        let watched = planned(&state, &who, &asked).await.expect("a plan");
         assert_eq!(watched.resume_from, Some(Millis::new(1_800_000)));
 
         mark_watched(&state, &who, work_id, false).await.expect("unmarked");
-        let unwatched = plan(&state, &who, &asked).await.expect("a plan");
+        let unwatched = planned(&state, &who, &asked).await.expect("a plan");
         assert_eq!(
             unwatched.resume_from,
             Some(Millis::new(1_800_000)),
@@ -4247,7 +4680,7 @@ mod tests {
         );
 
         mark_watched(&state, &who, work_id, true).await.expect("marked again");
-        let watched_again = plan(&state, &who, &asked).await.expect("a plan");
+        let watched_again = planned(&state, &who, &asked).await.expect("a plan");
         assert!(
             watched_again.resume_from.is_none(),
             "marked watched, there is nothing left to carry on"

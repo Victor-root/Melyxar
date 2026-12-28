@@ -11,14 +11,15 @@ use std::time::Duration;
 use melyxar_core::user::WideGamutLevel;
 use tokio::process::Command as TokioCommand;
 
-use super::Card;
+use super::{Card, Treatment};
+use crate::ToolPaths;
 
 /// How long one trial is given before the card is written off.
 ///
 /// Generous, because this runs once at start-up on a machine that may be busy,
 /// and a driver that takes a moment to wake is not a driver that is broken. A
 /// driver that has locked up would otherwise hold the whole server down.
-const TRIAL_PATIENCE: Duration = Duration::from_secs(20);
+pub(super) const TRIAL_PATIENCE: Duration = Duration::from_secs(20);
 
 /// How much of what the tool printed is kept.
 ///
@@ -31,7 +32,7 @@ const ENOUGH_TO_READ: usize = 400;
 pub(crate) const TRIAL_HEIGHT: i32 = 180;
 
 /// The picture every trial is run on, made on the spot.
-const A_GENERATED_PICTURE: &str = "testsrc2=size=640x360:rate=25:duration=0.4";
+pub(super) const A_GENERATED_PICTURE: &str = "testsrc2=size=640x360:rate=25:duration=0.4";
 
 /// The size of that picture.
 pub(crate) const A_GENERATED_PICTURE_SIZE: (i32, i32) = (640, 360);
@@ -170,7 +171,7 @@ pub(super) async fn run_briefly(
 }
 
 /// The same, keeping what the tool wrote out when `keeps_what_it_wrote`.
-async fn run_keeping(
+pub(super) async fn run_keeping(
     ffmpeg: &Path,
     arguments: impl IntoIterator<Item = String>,
     keeps_what_it_wrote: bool,
@@ -252,7 +253,7 @@ pub(super) async fn sample_in(
             ],
         ),
         WitnessWriter::Card(encoder) => (
-            card.opening_arguments(false, false),
+            card.opening_arguments(false, &Treatment::default()),
             vec![
                 "-vf".to_string(),
                 "format=nv12,hwupload".to_string(),
@@ -346,7 +347,7 @@ pub(super) async fn try_it(
 }
 
 /// What the tool is told to read a trial's input from.
-fn reading(input: &TrialInput) -> Vec<String> {
+pub(super) fn reading(input: &TrialInput) -> Vec<String> {
     match input {
         TrialInput::Generated => vec![
             "-f".to_string(),
@@ -374,23 +375,42 @@ pub(super) async fn writes_it_right(
     filters: &str,
 ) -> (bool, String) {
     let made = Sample::named("melyxar-card-written");
-    let written_to = made.path().display().to_string();
-    let writing = QUIET
+    let picture = TrialInput::Generated;
+    if let Err(said) = rebuilt_into(ffmpeg, opening, &picture, filters, encoder, &[], made.path()).await {
+        return (false, said);
+    }
+    looked_alike(ffmpeg, &TrialInput::File(made.path()), &picture).await
+}
+
+/// Has one chain of filters and one encoder write `input` into a file, or says
+/// why it would not. `also` is what the encoder is told besides.
+pub(super) async fn rebuilt_into(
+    ffmpeg: &Path,
+    opening: Vec<String>,
+    input: &TrialInput<'_>,
+    filters: &str,
+    encoder: &str,
+    also: &[&str],
+    into: &Path,
+) -> std::result::Result<(), String> {
+    let written_to = into.display().to_string();
+    let arguments = QUIET
         .map(str::to_string)
         .into_iter()
         .chain(opening)
-        .chain(reading(&TrialInput::Generated))
+        .chain(reading(input))
         .chain(
             ["-vf", filters, "-c:v", encoder]
                 .into_iter()
                 .chain(crate::command::labelled(encoder).iter().copied())
+                .chain(also.iter().copied())
                 .chain(["-y", written_to.as_str()])
                 .map(str::to_string),
         );
-    if let Ok((false, said)) | Err(said) = run_briefly(ffmpeg, writing).await {
-        return (false, said);
+    match run_briefly(ffmpeg, arguments).await {
+        Ok((true, _)) => Ok(()),
+        Ok((false, said)) | Err(said) => Err(said),
     }
-    looked_alike(ffmpeg, &TrialInput::File(made.path()), &TrialInput::Generated).await
 }
 
 /// How small a picture is brought before it is looked at: enough to tell its
@@ -443,31 +463,15 @@ pub(super) async fn looks_right(
     filters: &str,
 ) -> (bool, String) {
     let made = Sample::named("melyxar-card-looked-at");
-    let converting = QUIET
-        .map(str::to_string)
-        .into_iter()
-        .chain(opening)
-        .chain(
-            [
-                "-i",
-                &sample.display().to_string(),
-                "-vf",
-                filters,
-                "-c:v",
-                encoder,
-                "-y",
-                &made.path().display().to_string(),
-            ]
-            .map(str::to_string),
-        );
-    if let Ok((false, said)) | Err(said) = run_briefly(ffmpeg, converting).await {
+    let sample = TrialInput::File(sample);
+    if let Err(said) = rebuilt_into(ffmpeg, opening, &sample, filters, encoder, &[], made.path()).await {
         return (false, said);
     }
 
     let card = looked_at(ffmpeg, &TrialInput::File(made.path()), "").await;
     let processor = looked_at(
         ffmpeg,
-        &TrialInput::File(sample),
+        &sample,
         &format!(
             "{WHAT_THE_SAMPLE_IS},{},",
             crate::wide_gamut::processor_filter(WideGamutLevel::default())
@@ -479,7 +483,7 @@ pub(super) async fn looks_right(
         // A card is never refused for want of something to compare it with:
         // the sample as it was read keeps the shapes, and a right picture
         // stays near no colour at all on average.
-        (Ok(card), Err(said)) => match looked_at(ffmpeg, &TrialInput::File(sample), "").await {
+        (Ok(card), Err(said)) => match looked_at(ffmpeg, &sample, "").await {
             Ok(read) => alike(&card, &colourless_beside(&read)).map(|alike| {
                 format!(
                     "{alike}, judged on the sample as read, the processor's conversion \
@@ -494,6 +498,48 @@ pub(super) async fn looks_right(
     };
     told(judged)
 }
+
+/// Has the card rebuild the wide gamut sample in ten bits with its colours left
+/// as they are, and says whether what it wrote still looks like it and still
+/// says which colours it carries.
+///
+/// Asked of both: a film that lost what it says of its colours is shown washed
+/// out on the very screen it was kept for, and every step will have worked.
+pub(super) async fn keeps_wide_gamut(
+    tools: &ToolPaths,
+    opening: Vec<String>,
+    encoder: &str,
+    sample: &Path,
+    filters: &str,
+) -> (bool, String) {
+    let made = Sample::named("melyxar-card-ten-bits");
+    let sample = TrialInput::File(sample);
+    if let Err(said) =
+        rebuilt_into(&tools.ffmpeg, opening, &sample, filters, encoder, &[], made.path()).await
+    {
+        return (false, said);
+    }
+
+    let asked = ["-v", "error", "-select_streams", "v:0", "-show_entries"]
+        .into_iter()
+        .chain(["stream=pix_fmt,color_transfer,color_primaries", "-of", "csv=p=0"])
+        .map(str::to_string)
+        .chain([made.path().display().to_string()]);
+    let told = match run_keeping(&tools.ffprobe, asked, true).await {
+        Ok((true, _, told)) => String::from_utf8_lossy(&told).trim().to_string(),
+        Ok((false, said, _)) | Err(said) => return (false, said),
+    };
+    if !KEPT_COLOURS.iter().all(|kept| told.contains(kept)) {
+        return (false, format!("what it wrote says of itself: {told}"));
+    }
+    let (alike, said) =
+        looked_alike(&tools.ffmpeg, &TrialInput::File(made.path()), &sample).await;
+    (alike, format!("{told}, {said}"))
+}
+
+/// What the wide gamut sample, rebuilt without being converted, still says of
+/// itself: ten bits, and its own curve and primaries.
+const KEPT_COLOURS: [&str; 3] = ["10le", "smpte2084", "bt2020"];
 
 /// Sets a picture a card wrote beside the same written by the processor and
 /// says whether they look alike, both being of the same picture with no
@@ -519,7 +565,7 @@ async fn looked_alike(
 }
 
 /// A judgement as a trial reports it.
-fn told(judged: std::result::Result<String, String>) -> (bool, String) {
+pub(super) fn told(judged: std::result::Result<String, String>) -> (bool, String) {
     match judged {
         Ok(said) => (true, said),
         Err(said) => (false, said),
@@ -527,7 +573,7 @@ fn told(judged: std::result::Result<String, String>) -> (bool, String) {
 }
 
 /// What a trial that writes no more than it must says to the tool first.
-const QUIET: [&str; 4] = ["-hide_banner", "-nostdin", "-loglevel", "error"];
+pub(super) const QUIET: [&str; 4] = ["-hide_banner", "-nostdin", "-loglevel", "error"];
 
 /// Every picture of `input`, after `before`, brought to `LOOKED_AT` in the
 /// layout of four brightness samples to one of each colour, one after the
@@ -682,7 +728,7 @@ fn correlation(one: &[u8], other: &[u8]) -> f64 {
 }
 
 /// What the tool printed, trimmed to something a report can hold.
-fn shortened(text: &str) -> String {
+pub(super) fn shortened(text: &str) -> String {
     let trimmed = text.trim();
     if trimmed.chars().count() <= ENOUGH_TO_READ {
         return trimmed.to_string();

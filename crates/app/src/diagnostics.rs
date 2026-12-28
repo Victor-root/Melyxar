@@ -9,6 +9,8 @@
 //! line, the administration screen and the export that gets pasted into a
 //! conversation.
 
+use std::collections::BTreeMap;
+
 use melyxar_core::media::{
     AudioDetails, HdrFormat, SubtitleDetails, SubtitleLayout, Track, TrackKind, VideoDetails,
 };
@@ -257,6 +259,46 @@ pub struct CardReport {
     /// Whether it was proved to lay a subtitle made of pictures onto a
     /// picture, which is what keeps a film carrying one off the processor.
     pub can_paint_picture_subtitles: bool,
+    /// The codecs it was proved to produce with a film's wide gamut colour
+    /// left as it is.
+    pub keeps_wide_gamut_in: Vec<String>,
+    /// How far it takes the grain off films. Absent until somebody wants it
+    /// gone, since the card is only asked then.
+    pub grain: Option<GrainReport>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GrainReport {
+    pub takes_it_off: bool,
+    /// How many pictures a second it was seen to clean.
+    pub pace: melyxar_ffmpeg::GrainPace,
+}
+
+impl GrainReport {
+    fn of(search: &melyxar_ffmpeg::GrainSearch) -> Self {
+        Self {
+            takes_it_off: search.removal.is_some(),
+            pace: search.removal.as_ref().map(|removal| removal.pace).unwrap_or_default(),
+        }
+    }
+
+    /// The same in words, for the report read in a terminal.
+    fn said(&self) -> String {
+        let at = |lines: usize| match (self.pace.full[lines], self.pace.light[lines]) {
+            (full, 0) => format!("{full}"),
+            (full, light) => format!("{full}, {light} lightly"),
+        };
+        match self.takes_it_off {
+            true => format!(
+                "yes, pictures a second at 1080 lines: {}, at 2160 lines: {}, converting wide \
+                 gamut colour as well: {}",
+                at(0),
+                at(1),
+                self.pace.converting
+            ),
+            false => "no".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -390,6 +432,12 @@ pub async fn collect(state: &AppState) -> Result<Diagnostics> {
 
     let capabilities = state.capabilities();
     let in_use = crate::cards::in_use(state).await?.map(|card| card.key);
+    let about_grain: BTreeMap<&str, melyxar_ffmpeg::GrainSearch> = capabilities
+        .map(melyxar_ffmpeg::Capabilities::cards)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|card| Some((card.key.as_str(), crate::grain_proofs::known(state, &card.key)?)))
+        .collect();
 
     Ok(Diagnostics {
         version: melyxar_core::BUILD,
@@ -433,6 +481,8 @@ pub async fn collect(state: &AppState) -> Result<Diagnostics> {
                     can_scale: card.can_scale,
                     can_tone_map: card.can_tone_map(),
                     can_paint_picture_subtitles: card.picture_subtitle_layout().is_some(),
+                    keeps_wide_gamut_in: card.ten_bit_encoders.iter().cloned().collect(),
+                    grain: about_grain.get(card.key.as_str()).map(GrainReport::of),
                 })
                 .collect(),
             card_device_opened: capabilities
@@ -443,6 +493,7 @@ pub async fn collect(state: &AppState) -> Result<Diagnostics> {
                         .card_search
                         .trials
                         .iter()
+                        .chain(about_grain.values().flat_map(|search| &search.trials))
                         .map(|trial| CardTrialReport {
                             what: trial.what.clone(),
                             device: trial.device.clone(),
@@ -848,8 +899,9 @@ pub fn render_text(report: &Diagnostics) -> String {
                 "+",
                 format!(
                     "{}: {} ({}, {}, chosen by {}), writes {}, reads {}, can make a picture \
-                     smaller: {}, can convert wide gamut colour: {}, can paint a subtitle made of \
-                     pictures onto a picture: {}",
+                     smaller: {}, can convert wide gamut colour: {}, can keep it in: {}, can \
+                     paint a subtitle made of pictures onto a picture: {}, can take the grain off \
+                     films: {}",
                     match card.in_use {
                         true => "a card is rebuilding pictures",
                         false => "a card stands by",
@@ -865,7 +917,14 @@ pub fn render_text(report: &Diagnostics) -> String {
                     },
                     yes_no(card.can_scale),
                     yes_no(card.can_tone_map),
-                    yes_no(card.can_paint_picture_subtitles)
+                    match card.keeps_wide_gamut_in.is_empty() {
+                        true => "nothing".to_string(),
+                        false => card.keeps_wide_gamut_in.join(", "),
+                    },
+                    yes_no(card.can_paint_picture_subtitles),
+                    card.grain
+                        .as_ref()
+                        .map_or_else(|| "not asked yet".to_string(), GrainReport::said),
                 ),
             );
         }
@@ -1599,6 +1658,7 @@ mod tests {
                             ..ColorInfo::default()
                         },
                         hdr: Some(HdrFormat::DolbyVision { profile: Some(7) }),
+                        asks_for_grain: None,
                     })),
                     track(TrackKind::Audio(AudioDetails {
                         codec: "truehd".into(),

@@ -93,6 +93,17 @@ struct Live {
     expensive: bool,
 }
 
+/// What the films being watched already take, for one more to be weighed
+/// against.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AlreadyTaken {
+    /// How many are being converted.
+    pub converting: usize,
+    /// How much of each card they take, by what the card is chosen by, 1 being
+    /// all of it. A card none of them fills is not named.
+    pub of_each_card: HashMap<String, f64>,
+}
+
 /// Every session this server is serving.
 pub struct Sessions {
     live: Mutex<HashMap<SessionId, Live>>,
@@ -224,6 +235,26 @@ impl Sessions {
             .filter(|kept| kept.session.watcher == watcher)
             .map(|kept| Arc::clone(&kept.session))
             .ok_or(StreamingError::NoSuchSession)
+    }
+
+    /// What the films being watched take, all but the one this device is about
+    /// to replace: a player asking about the film it plays is not in its own
+    /// way.
+    pub async fn already_taken(&self, watcher: UserId, device: DeviceId) -> AlreadyTaken {
+        let mut taken = AlreadyTaken::default();
+        for kept in self
+            .live
+            .lock()
+            .await
+            .values()
+            .filter(|kept| kept.device != device || kept.session.watcher != watcher)
+        {
+            taken.converting += usize::from(kept.expensive);
+            if let Some(of_a_card) = kept.session.taken_of_a_card() {
+                *taken.of_each_card.entry(of_a_card.card.clone()).or_default() += of_a_card.share;
+            }
+        }
+        taken
     }
 
     /// Every session of one account, as they stand now.
@@ -516,6 +547,7 @@ mod tests {
             where_the_viewer_starts: Millis::ZERO,
             where_it_can_be_started: Vec::new(),
             if_the_card_refuses: Vec::new(),
+            taken_of_a_card: None,
         }
     }
 
@@ -575,6 +607,42 @@ mod tests {
             folder,
             melyxar_ffmpeg::testing::tools(),
         )
+    }
+
+    #[tokio::test]
+    async fn what_the_films_being_watched_take_leaves_out_the_one_about_to_be_replaced() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let sessions = sessions(directory.path().join("sessions"));
+        let film = |share| Recipe {
+            taken_of_a_card: Some(crate::session::TakenOfACard {
+                card: "a card".to_string(),
+                share,
+            }),
+            ..recipe(directory.path().join("film.mkv"))
+        };
+        let (mine, theirs) = (a_device(), a_device());
+        for (device, share) in [(mine, 0.5), (theirs, 0.25)] {
+            sessions
+                .open(a_watcher(), device, film(share), true, Limits::default())
+                .await
+                .expect("a session");
+        }
+        // One copied, which weighs on no card and converts nothing.
+        sessions
+            .open(a_watcher(), a_device(), recipe(directory.path().join("film.mkv")), false, Limits::default())
+            .await
+            .expect("a session");
+
+        let seen_by_a_third = sessions.already_taken(a_watcher(), a_device()).await;
+        assert_eq!(seen_by_a_third.converting, 2);
+        assert_eq!(seen_by_a_third.of_each_card.get("a card"), Some(&0.75));
+
+        let seen_by_one_of_them = sessions.already_taken(a_watcher(), mine).await;
+        assert_eq!(seen_by_one_of_them.converting, 1, "its own film is not in its way");
+        assert_eq!(seen_by_one_of_them.of_each_card.get("a card"), Some(&0.25));
+
+        let somebody_elses = sessions.already_taken(UserId::new(), mine).await;
+        assert_eq!(somebody_elses.converting, 2, "the same device name, another account");
     }
 
     #[tokio::test]

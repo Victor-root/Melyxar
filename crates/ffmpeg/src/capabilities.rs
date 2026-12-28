@@ -69,7 +69,7 @@ impl Capabilities {
         let filters = parse_filter_list(&run(&tools.ffmpeg, &["-hide_banner", "-filters"]).await?);
         let hardware =
             parse_hardware_list(&run(&tools.ffmpeg, &["-hide_banner", "-hwaccels"]).await?);
-        let card_search = CardSearch::run(&tools.ffmpeg, &encoders).await;
+        let card_search = CardSearch::run(tools, &encoders).await;
 
         Ok(Self {
             version,

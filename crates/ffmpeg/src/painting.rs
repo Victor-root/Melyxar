@@ -38,7 +38,8 @@ use melyxar_core::user::WideGamutLevel;
 
 use crate::command::{rebuilt_size, Command, VideoEncode};
 use crate::hardware::{
-    Card, CardPath, A_GENERATED_PICTURE_SIZE, LOOKED_AT_HEIGHT, TRIAL_HEIGHT, VULKAN_LAYOUT,
+    Card, CardPath, Treatment, A_GENERATED_PICTURE_SIZE, LOOKED_AT_HEIGHT, TRIAL_HEIGHT,
+    VULKAN_LAYOUT,
 };
 
 /// The canvas a subtitle made of pictures is drawn on: the one every Blu-ray
@@ -82,19 +83,16 @@ impl<'a> Place<'a> {
     /// Where a rebuild lays a subtitle: on the card when it was proved to and
     /// the picture stays up there, otherwise on the processor.
     pub(crate) fn of(encode: &'a VideoEncode) -> Self {
+        let treatment = encode.treatment();
         if let Some((card, _)) = encode
             .card()
-            .filter(|(card, _)| card.lays_on_vulkan(encode.tone_map.is_some()))
+            .filter(|(card, _)| card.lays_on_vulkan(&treatment))
         {
-            return on_vulkan(
-                encode.rebuilt_size(),
-                CANVAS,
-                card.back_up(encode.tone_map.is_some()),
-            );
+            return on_vulkan(encode.rebuilt_size(), CANVAS, card.back_up(&treatment));
         }
         let proved = encode
             .card()
-            .filter(|(card, _)| !card.brings_the_picture_down(encode.tone_map.is_some()))
+            .filter(|(card, _)| !card.brings_the_picture_down(&treatment))
             .and_then(|(card, _)| card.picture_subtitle_layout().map(|layout| (card, layout)));
         match proved {
             Some((card, layout)) => Self::Card {
@@ -110,9 +108,7 @@ impl<'a> Place<'a> {
                 sized: encode
                     .rebuilt_size()
                     .map(|picture| fitted(CANVAS, picture)),
-                back_up: encode
-                    .card()
-                    .and_then(|(card, _)| card.back_up(encode.tone_map.is_some())),
+                back_up: encode.card().and_then(|(card, _)| card.back_up(&treatment)),
             },
         }
     }
@@ -242,8 +238,8 @@ pub fn announce(session: &str, index: u32, command: &Command) {
     let painted_by = match (&place, encode.card()) {
         (Place::Card { .. }, _) => "card",
         (Place::Vulkan { .. }, _) => "card, through Vulkan, where the picture is once converted",
-        (Place::Processor { .. }, Some((card, _))) if card.brings_the_picture_down(encode.tone_map.is_some()) => {
-            "processor, the picture comes down from the card once its colours are converted"
+        (Place::Processor { .. }, Some((card, _))) if card.brings_the_picture_down(&encode.treatment()) => {
+            "processor, where the picture comes down from the card on its way to the encoder"
         }
         (Place::Processor { .. }, Some(_)) => "processor, this card was never proved to paint",
         (Place::Processor { .. }, None) => "processor",
@@ -404,8 +400,9 @@ pub(crate) fn trial_arguments(card: &Card, encoder: &str, layout: &str) -> Vec<S
             A_SUBTITLE_SIZE,
         ),
     };
-    let before = card.filters_for(Some(TRIAL_HEIGHT), None, false).join(",");
-    trial_with(card.opening_arguments(false, false), &before, &place, encoder, None)
+    let plain = Treatment::default();
+    let before = card.filters_for(Some(TRIAL_HEIGHT), &plain, false).join(",");
+    trial_with(card.opening_arguments(false, &plain), &before, &place, encoder, None)
 }
 
 /// What the tool is handed to prove that a card whose recipe keeps the
@@ -414,15 +411,16 @@ pub(crate) fn trial_arguments(card: &Card, encoder: &str, layout: &str) -> Vec<S
 /// looked at. At a film's size, where a card lays a picture out as it will
 /// for a film.
 pub(crate) fn trial_on_vulkan_arguments(card: &Card, encoder: &str, to: &Path) -> Vec<String> {
+    let converted = Treatment::converted(WideGamutLevel::default());
     let place = on_vulkan(
         Some(rebuilt_size(A_GENERATED_PICTURE_SIZE, Some(LOOKED_AT_HEIGHT))),
         A_SUBTITLE_SIZE,
-        card.back_up(true),
+        card.back_up(&converted),
     );
     let before = card
-        .filters_until_it_comes_down(Some(LOOKED_AT_HEIGHT), Some(WideGamutLevel::default()), false)
+        .filters_until_it_comes_down(Some(LOOKED_AT_HEIGHT), &converted, false)
         .join(",");
-    trial_with(card.opening_arguments(false, true), &before, &place, encoder, Some(to))
+    trial_with(card.opening_arguments(false, &converted), &before, &place, encoder, Some(to))
 }
 
 /// The same picture and subtitle laid by the processor and written to `to`,

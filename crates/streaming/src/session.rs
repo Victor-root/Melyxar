@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use melyxar_core::time::Millis;
-use melyxar_ffmpeg::command::{Command, Input, Output, StreamSelection, VideoOutput, WhereToCut};
+use melyxar_ffmpeg::command::{Command, Input, Output, StreamSelection, WhereToCut};
 use melyxar_ffmpeg::process::RunningProcess;
 use melyxar_ffmpeg::ToolPaths;
 use tokio::sync::Mutex;
@@ -127,6 +127,21 @@ pub struct Recipe {
     /// giving up on the card entirely at the first refusal would throw away
     /// most of what it was doing.
     pub if_the_card_refuses: Vec<melyxar_ffmpeg::command::VideoOutput>,
+    /// How much of a card this film takes while it is watched, when that was
+    /// worked out.
+    pub taken_of_a_card: Option<TakenOfACard>,
+}
+
+/// How much of one card a film takes, 1 being all of it.
+///
+/// Only worked out for the one work that can fill a card on its own, taking
+/// the grain off: two films at once can then stop both, where two ordinary
+/// conversions go by unnoticed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TakenOfACard {
+    /// What the card is chosen by.
+    pub card: String,
+    pub share: f64,
 }
 
 /// Where the preparation of a film has got to.
@@ -515,6 +530,11 @@ pub(crate) static NOBODY_IN_PARTICULAR: std::sync::LazyLock<melyxar_core::id::Us
     std::sync::LazyLock::new(melyxar_core::id::UserId::new);
 
 impl Session {
+    /// How much of a card this film takes, when that was worked out.
+    pub(crate) fn taken_of_a_card(&self) -> Option<&TakenOfACard> {
+        self.recipe.taken_of_a_card.as_ref()
+    }
+
     /// Opens a session and prepares its folder. Nothing is produced yet: the
     /// first segment asked for is what starts the tool.
     pub async fn open(
@@ -1262,7 +1282,7 @@ impl Session {
         // a grid, the picture begins at whatever key frame comes before, and
         // the sound stays with it.
         let sound_from = (index > 0
-            && matches!(video, VideoOutput::Copy)
+            && video.is_a_copy()
             && self.playlist.cut_where_the_film_allows())
         .then(|| {
             let picture = self.playlist.start_of(index).get();
@@ -1660,6 +1680,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: Vec::new(),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             directory.join("session"),
             melyxar_ffmpeg::testing::tools(),
@@ -1795,6 +1816,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: Vec::new(),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             folder.clone(),
             melyxar_ffmpeg::testing::tools(),
@@ -1839,6 +1861,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: (0..6).map(|ten| Millis::new(ten * 10_000)).collect(),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             folder.clone(),
             melyxar_ffmpeg::testing::tools(),
@@ -1880,6 +1903,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: Vec::new(),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             directory.path().join("session"),
             melyxar_ffmpeg::testing::tools(),
@@ -1940,6 +1964,7 @@ mod tests {
                 if_the_card_refuses: vec![VideoOutput::Encode(
                     melyxar_ffmpeg::command::VideoEncode::software_h264(),
                 )],
+                taken_of_a_card: None,
             },
             directory.path().join("session"),
             melyxar_ffmpeg::testing::tools(),
@@ -1983,6 +2008,7 @@ mod tests {
                 if_the_card_refuses: vec![VideoOutput::Encode(
                     melyxar_ffmpeg::command::VideoEncode::software_h264(),
                 )],
+                taken_of_a_card: None,
             },
             directory.path().join("session"),
             melyxar_ffmpeg::testing::tools(),
@@ -2032,6 +2058,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: Vec::new(),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             directory.path().join("session"),
             melyxar_ffmpeg::testing::tools(),
@@ -2116,6 +2143,7 @@ mod tests {
                     where_the_viewer_starts: Millis::ZERO,
                     where_it_can_be_started: Vec::new(),
                     if_the_card_refuses: Vec::new(),
+                    taken_of_a_card: None,
                 },
                 directory.path().join(format!("session-{attempt}")),
                 melyxar_ffmpeg::testing::tools(),
@@ -2481,6 +2509,7 @@ mod tests {
                 where_the_viewer_starts: Millis::new(20_000),
                 where_it_can_be_started: Vec::new(),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             directory.path().join("session"),
             melyxar_ffmpeg::testing::tools(),
@@ -2527,6 +2556,7 @@ mod tests {
                     where_the_viewer_starts: Millis::new(48_000),
                     where_it_can_be_started: Vec::new(),
                     if_the_card_refuses: Vec::new(),
+                    taken_of_a_card: None,
                 },
                 directory.path().join("session"),
                 melyxar_ffmpeg::testing::tools(),
@@ -2594,6 +2624,7 @@ mod tests {
                     where_the_viewer_starts: Millis::new(8_000),
                     where_it_can_be_started: Vec::new(),
                     if_the_card_refuses: Vec::new(),
+                    taken_of_a_card: None,
                 },
                 directory.path().join("session"),
                 melyxar_ffmpeg::testing::tools(),
@@ -2734,6 +2765,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: Vec::new(),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             directory.join("session"),
             melyxar_ffmpeg::testing::tools(),
@@ -3161,6 +3193,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: Vec::new(),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             directory.path().join("session"),
             melyxar_ffmpeg::testing::tools(),
@@ -3211,6 +3244,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: Vec::new(),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             directory.path().join("session"),
             melyxar_ffmpeg::testing::tools(),
@@ -3264,6 +3298,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: boundaries,
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             directory.path().join("session"),
             tools,
@@ -3354,6 +3389,7 @@ mod tests {
                 where_the_viewer_starts: Millis::ZERO,
                 where_it_can_be_started: melyxar_ffmpeg::probe::where_the_film_can_be_cut(&found),
                 if_the_card_refuses: Vec::new(),
+                taken_of_a_card: None,
             },
             directory.path().join("session"),
             tools,

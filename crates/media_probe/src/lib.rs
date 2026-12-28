@@ -201,6 +201,7 @@ fn video_details(stream: &ProbeStream) -> VideoDetails {
         reference_frames: stream.refs.filter(|value| *value > 0),
         hdr: detect_hdr(stream, &color),
         color,
+        asks_for_grain: stream.asks_for_grain,
     }
 }
 

@@ -50,6 +50,9 @@ pub async fn save(
     }
     database.save_preferences(user_id, &preferences).await?;
     crate::looks::account_moved(state, user_id);
+    if preferences.grain_reduction.is_on() {
+        crate::grain_proofs::prove_ahead(state);
+    }
     of(state, user_id).await
 }
 

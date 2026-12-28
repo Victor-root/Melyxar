@@ -1559,6 +1559,7 @@ mod tests {
                 reference_frames: None,
                 color: ColorInfo::default(),
                 hdr: Some(HdrFormat::DolbyVision { profile: Some(5) }),
+                asks_for_grain: None,
             }),
         }
     }

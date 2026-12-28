@@ -4,18 +4,20 @@
 //! with and asked is its path's business, and the search only runs the trials
 //! in order and keeps what each said.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use melyxar_core::user::WideGamutLevel;
 use serde::Serialize;
 
 use super::trials::{
-    looks_right, run_briefly, sample_in, try_it, try_reading, wide_gamut_sample, witness_writer,
-    writes_it_right, written_alike, Sample, TrialInput, LOOKED_AT_HEIGHT, TRIAL_HEIGHT, WIDE_GAMUT_CODEC,
+    keeps_wide_gamut, looks_right, run_briefly, sample_in, try_it, try_reading, wide_gamut_sample,
+    witness_writer, writes_it_right, written_alike, Sample, TrialInput, LOOKED_AT_HEIGHT,
+    TRIAL_HEIGHT, WIDE_GAMUT_CODEC,
 };
-use super::{encoder_name, Card, CardPath, ToneMapping};
+use super::{encoder_name, Card, CardPath, ToneMapping, Treatment};
 use crate::painting;
+use crate::ToolPaths;
 
 /// The codecs a card is asked about, cheapest for a viewer to decode last.
 ///
@@ -29,7 +31,7 @@ const WORTH_TRYING: &[&str] = &["h264", "hevc", "av1"];
 /// A card that cannot produce this one is not used at all: there would be
 /// clients it could serve nothing to, and falling back per client is a worse
 /// answer than a card that is simply not there.
-const THE_FLOOR: &str = "h264";
+pub(super) const THE_FLOOR: &str = "h264";
 
 /// One thing that was tried, and what came of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -102,7 +104,7 @@ impl CardSearch {
     /// `encoders` is what the tool was built with: there is no point trying a
     /// path the binary does not carry, and saying so is a clearer answer than
     /// a driver failure.
-    pub async fn run(ffmpeg: &Path, encoders: &BTreeSet<String>) -> Self {
+    pub async fn run(tools: &ToolPaths, encoders: &BTreeSet<String>) -> Self {
         let mut search = Self::default();
         let mut found = Vec::new();
 
@@ -122,23 +124,14 @@ impl CardSearch {
             return search;
         }
 
-        // Made once for every card: it stands in for a real wide gamut film
+        // Made once for every card: it stands in for a real wide gamut film,
         // and nothing about it depends on the card it is shown to.
-        let wide_gamut = wide_gamut_sample(ffmpeg).await;
-        if let Err(said) = &wide_gamut {
-            search.trials.push(Trial {
-                what: "make_a_wide_gamut_sample".to_string(),
-                device: String::new(),
-                worked: false,
-                said: said.clone(),
-            });
-        }
-        let wide_gamut = wide_gamut.ok();
+        let wide_gamut =
+            made(&mut search.trials, "wide_gamut", wide_gamut_sample(&tools.ffmpeg).await);
 
         for card in found {
-            if let Some(card) = search
-                .try_this_card(ffmpeg, card, encoders, wide_gamut.as_ref())
-                .await
+            if let Some(card) =
+                search.try_this_card(tools, card, encoders, wide_gamut.as_ref()).await
             {
                 search.cards.push(card);
             }
@@ -176,11 +169,12 @@ impl CardSearch {
     /// all.
     async fn try_this_card(
         &mut self,
-        ffmpeg: &Path,
+        tools: &ToolPaths,
         mut card: Card,
         built_with: &BTreeSet<String>,
         wide_gamut: Option<&Sample>,
     ) -> Option<Card> {
+        let ffmpeg = &tools.ffmpeg;
         let named = card.device.display().to_string();
 
         // Asked first, because it is what tells the two failures apart. A
@@ -220,7 +214,7 @@ impl CardSearch {
             }
             let (worked, said) = writes_it_right(
                 ffmpeg,
-                card.opening_arguments(false, false),
+                card.opening_arguments(false, &Treatment::default()),
                 &encoder,
                 "format=nv12,hwupload",
             )
@@ -244,12 +238,11 @@ impl CardSearch {
         // something that resembles it: a filter that works on its own and
         // refuses what comes out of the one before it is exactly the failure
         // that only shows up in the middle of somebody's film.
-        let chain = card
-            .chain(Some(TRIAL_HEIGHT).into(), None, WideGamutLevel::default(), false)
-            .join(",");
+        let plain = Treatment::default();
+        let chain = card.filters_for(Some(TRIAL_HEIGHT), &plain, false).join(",");
         let (can_scale, said) = try_it(
             ffmpeg,
-            card.opening_arguments(false, false),
+            card.opening_arguments(false, &plain),
             &floor,
             TrialInput::Generated,
             &chain,
@@ -269,9 +262,13 @@ impl CardSearch {
 
         card.picture_subtitle_layout = self.which_layout_it_paints_in(ffmpeg, &card, &floor).await;
 
+        let witnesses =
+            witnesses(&mut self.trials, ffmpeg, &card, built_with, wide_gamut).await;
         card.decoders = self
-            .which_codecs_it_reads(ffmpeg, &card, &floor, wide_gamut, &named, built_with)
+            .which_codecs_it_reads(ffmpeg, &card, &floor, &witnesses)
             .await;
+
+        card.ten_bit_encoders = self.what_it_writes_in_ten_bits(tools, &card, wide_gamut).await;
 
         Some(card)
     }
@@ -292,14 +289,17 @@ impl CardSearch {
         // Said once already, when the sample could not be made.
         let sample = wide_gamut?;
 
+        let converted = Treatment::converted(WideGamutLevel::default());
         for recipe in card.way.driver().recipes() {
             let reads = recipe.read_in_its_trial();
-            let chain = card
-                .chain(Some(TRIAL_HEIGHT).into(), Some(*recipe), WideGamutLevel::default(), reads)
-                .join(",");
+            let trying = Card {
+                tone_mapping: Some(*recipe),
+                ..card.clone()
+            };
+            let chain = trying.filters_for(Some(TRIAL_HEIGHT), &converted, reads).join(",");
             let (worked, said) = try_it(
                 ffmpeg,
-                card.opening(reads, Some(*recipe)),
+                trying.opening_arguments(reads, &converted),
                 floor,
                 TrialInput::File(sample.path()),
                 &chain,
@@ -311,7 +311,7 @@ impl CardSearch {
                 worked,
                 said,
             });
-            if worked && self.it_looks_right_and_paints(ffmpeg, card, floor, sample, *recipe).await {
+            if worked && self.it_looks_right_and_paints(ffmpeg, &trying, floor, sample, *recipe).await {
                 return Some(*recipe);
             }
         }
@@ -331,7 +331,7 @@ impl CardSearch {
     async fn it_looks_right_and_paints(
         &mut self,
         ffmpeg: &Path,
-        card: &Card,
+        trying: &Card,
         floor: &str,
         sample: &Sample,
         recipe: ToneMapping,
@@ -344,12 +344,11 @@ impl CardSearch {
             true => LOOKED_AT_HEIGHT,
             false => TRIAL_HEIGHT,
         };
-        let chain = card
-            .chain(Some(height).into(), Some(recipe), WideGamutLevel::default(), reads)
-            .join(",");
+        let converted = Treatment::converted(WideGamutLevel::default());
+        let chain = trying.filters_for(Some(height), &converted, reads).join(",");
         let (looks, said) = looks_right(
             ffmpeg,
-            card.opening(reads, Some(recipe)),
+            trying.opening_arguments(reads, &converted),
             floor,
             sample.path(),
             &chain,
@@ -357,7 +356,7 @@ impl CardSearch {
         .await;
         self.trials.push(Trial {
             what: format!("{}_looks_right", recipe.trial_name()),
-            device: card.device.display().to_string(),
+            device: trying.device.display().to_string(),
             worked: looks,
             said: format!("at {height} lines, {said}"),
         });
@@ -365,16 +364,12 @@ impl CardSearch {
             return looks;
         }
 
-        let trying = Card {
-            tone_mapping: Some(recipe),
-            ..card.clone()
-        };
         let by_the_card = Sample::named("melyxar-card-painted");
         let by_the_processor = Sample::named("melyxar-processor-painted");
         let (paints, said) = match (
             run_briefly(
                 ffmpeg,
-                painting::trial_on_vulkan_arguments(&trying, floor, by_the_card.path()),
+                painting::trial_on_vulkan_arguments(trying, floor, by_the_card.path()),
             )
             .await,
             run_briefly(
@@ -393,7 +388,7 @@ impl CardSearch {
         };
         self.trials.push(Trial {
             what: format!("{}_paints", recipe.trial_name()),
-            device: card.device.display().to_string(),
+            device: trying.device.display().to_string(),
             worked: paints,
             said: format!("at {LOOKED_AT_HEIGHT} lines, {said}"),
         });
@@ -436,48 +431,16 @@ impl CardSearch {
     ///
     /// Reading is asked separately from writing because they are separate
     /// abilities, and the only honest way to ask is to hand the card a film in
-    /// that codec and see. Each sample is written first, by a software encoder
-    /// of the build where it carries one, since that is the shape a real film
-    /// arrives in, and by the card itself otherwise, so the question does not
-    /// become "is this build carrying a software encoder for that codec".
+    /// that codec and see.
     async fn which_codecs_it_reads(
         &mut self,
         ffmpeg: &Path,
         card: &Card,
         floor: &str,
-        wide_gamut: Option<&Sample>,
-        named: &str,
-        built_with: &BTreeSet<String>,
+        witnesses: &BTreeMap<&'static str, Kept<'_>>,
     ) -> BTreeSet<String> {
         let mut reads = BTreeSet::new();
-
-        for codec in WORTH_TRYING {
-            // A wide gamut sample carries ten bits to a channel, which is what
-            // every film worth the card is, and reading eight proves nothing
-            // about reading ten. Where one exists it is the better witness.
-            let sample = match (*codec == WIDE_GAMUT_CODEC, wide_gamut) {
-                (true, Some(sample)) => Some(Kept::Borrowed(sample)),
-                _ => match witness_writer(codec, card, built_with) {
-                    Some(writer) => match sample_in(ffmpeg, card, &writer).await {
-                        Ok(made) => Some(Kept::Owned(made)),
-                        Err(said) => {
-                            self.trials.push(Trial {
-                                what: format!("make_a_{codec}_sample"),
-                                device: named.to_string(),
-                                worked: false,
-                                said,
-                            });
-                            None
-                        }
-                    },
-                    // Nothing here can write this codec, so nothing here can
-                    // ask whether the card reads it. Said plainly rather than
-                    // recorded as a refusal it never made.
-                    None => None,
-                },
-            };
-            let Some(sample) = sample else { continue };
-
+        for (codec, witness) in witnesses {
             // Run through the chain a real film in that codec runs: the wide
             // gamut one is a wide gamut film and goes through the conversion,
             // the others through what an ordinary film goes through. A card
@@ -488,44 +451,152 @@ impl CardSearch {
             // What is asked here is what the card's own reader reads, so the
             // wide gamut sample is converted only by a recipe that reader
             // feeds: a recipe that reads for itself is proved to with that recipe.
-            let tone_map = *codec == WIDE_GAMUT_CODEC
+            let converts = *codec == WIDE_GAMUT_CODEC
                 && card
                     .tone_mapping
                     .is_some_and(ToneMapping::fed_by_the_cards_own_reader);
-            let chain = card
-                .filters_for(None, tone_map.then_some(WideGamutLevel::default()), true)
-                .join(",");
-            let (worked, said) = try_reading(
+            let treatment = match converts {
+                true => Treatment::converted(WideGamutLevel::default()),
+                false => Treatment::default(),
+            };
+            let chain = card.filters_for(None, &treatment, true).join(",");
+            let read = try_reading(
                 ffmpeg,
-                card.opening_arguments(true, tone_map),
+                card.opening_arguments(true, &treatment),
                 floor,
-                sample.path(),
+                witness.path(),
                 &chain,
             )
             .await;
-            self.trials.push(Trial {
-                what: format!("read_{codec}"),
-                device: named.to_string(),
-                worked,
-                said,
-            });
-            if worked {
+            if tried(&mut self.trials, format!("read_{codec}"), card, read) {
                 reads.insert((*codec).to_string());
             }
         }
-
         reads
+    }
+
+    /// Establishes which codecs the card writes in ten bits with a film's wide
+    /// gamut colour left as it is, sized on the way as a film can be.
+    ///
+    /// The codec every client reads is not among them: the ones that show wide
+    /// gamut colour do not show it in that one.
+    async fn what_it_writes_in_ten_bits(
+        &mut self,
+        tools: &ToolPaths,
+        card: &Card,
+        wide_gamut: Option<&Sample>,
+    ) -> BTreeSet<String> {
+        let mut writes = BTreeSet::new();
+        let Some(sample) = wide_gamut else {
+            return writes;
+        };
+        let kept = Treatment {
+            ten_bits: true,
+            ..Treatment::default()
+        };
+        let reads = card.reads_for(WIDE_GAMUT_CODEC, &kept);
+        for (codec, encoder) in card.encoders.iter().filter(|(codec, _)| *codec != THE_FLOOR) {
+            let written = keeps_wide_gamut(
+                tools,
+                card.opening_arguments(reads, &kept),
+                encoder,
+                sample.path(),
+                &card.filters_for(Some(TRIAL_HEIGHT), &kept, reads).join(","),
+            )
+            .await;
+            if tried(&mut self.trials, format!("keep_wide_gamut_in_{codec}"), card, written) {
+                writes.insert(codec.clone());
+            }
+        }
+        writes
     }
 }
 
+/// A sample made for the trials, or word of why there is none.
+pub(super) fn made(
+    trials: &mut Vec<Trial>,
+    which: &str,
+    sample: std::result::Result<Sample, String>,
+) -> Option<Sample> {
+    sample
+        .map_err(|said| {
+            trials.push(Trial {
+                what: format!("make_a_{which}_sample"),
+                device: String::new(),
+                worked: false,
+                said,
+            });
+        })
+        .ok()
+}
+
+/// Writes down what came of one trial of a card, and says whether it worked.
+pub(super) fn tried(
+    trials: &mut Vec<Trial>,
+    what: impl Into<String>,
+    card: &Card,
+    (worked, said): (bool, String),
+) -> bool {
+    trials.push(Trial {
+        what: what.into(),
+        device: card.device.display().to_string(),
+        worked,
+        said,
+    });
+    worked
+}
+
+/// A film in each codec worth reading, for a card to be asked whether it reads
+/// it.
+///
+/// Each is written first, by a software encoder of the build where it carries
+/// one, since that is the shape a real film arrives in, and by the card itself
+/// otherwise, so the question does not become "is this build carrying a
+/// software encoder for that codec".
+pub(super) async fn witnesses<'a>(
+    trials: &mut Vec<Trial>,
+    ffmpeg: &Path,
+    card: &Card,
+    built_with: &BTreeSet<String>,
+    wide_gamut: Option<&'a Sample>,
+) -> BTreeMap<&'static str, Kept<'a>> {
+    let mut witnesses = BTreeMap::new();
+    for codec in WORTH_TRYING {
+        // A wide gamut sample carries ten bits to a channel, which is what
+        // every film worth the card is, and reading eight proves nothing about
+        // reading ten. Where one exists it is the better witness.
+        if *codec == WIDE_GAMUT_CODEC
+            && let Some(sample) = wide_gamut
+        {
+            witnesses.insert(*codec, Kept::Borrowed(sample));
+            continue;
+        }
+        // Nothing here can write this codec, so nothing here can ask whether
+        // the card reads it. Left out rather than recorded as a refusal it
+        // never made.
+        let Some(writer) = witness_writer(codec, card, built_with) else {
+            continue;
+        };
+        match sample_in(ffmpeg, card, &writer).await {
+            Ok(made) => {
+                witnesses.insert(*codec, Kept::Owned(made));
+            }
+            Err(said) => {
+                tried(trials, format!("make_a_{codec}_sample"), card, (false, said));
+            }
+        }
+    }
+    witnesses
+}
+
 /// A sample this trial owns, or one it was lent.
-enum Kept<'a> {
+pub(super) enum Kept<'a> {
     Owned(Sample),
     Borrowed(&'a Sample),
 }
 
 impl Kept<'_> {
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         match self {
             Self::Owned(sample) => sample.path(),
             Self::Borrowed(sample) => sample.path(),
@@ -673,7 +744,7 @@ mod tests {
         let encoders = ["h264_vaapi".to_string(), "h264_nvenc".to_string()]
             .into_iter()
             .collect();
-        let search = CardSearch::run(&tools.ffmpeg, &encoders).await;
+        let search = CardSearch::run(&tools, &encoders).await;
 
         if search.devices.is_empty() {
             assert!(search.cards.is_empty(), "there is no device to have used");

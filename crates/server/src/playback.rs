@@ -19,14 +19,16 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use melyxar_app::playback::{
-    ClientProfile, PlayPlan, PlayRequest, Preparation, Producing, Session, StreamAction,
-    SubtitleAsked, SubtitleDelivery, SEGMENT_DURATION,
+    ClientProfile, GrainOutcome, GrainStays, PlayPlan, PlayRequest, Preparation, Producing,
+    Session, StreamAction, SubtitleAsked, SubtitleDelivery, SEGMENT_DURATION,
 };
 use melyxar_app::AppState;
 use melyxar_core::id::MediaSourceId;
 use melyxar_core::media::{Generated, TrackKind};
 use melyxar_core::time::{Millis, Timestamp};
-use melyxar_core::user::{User, WideGamutBrightness, WideGamutChoice, WideGamutLevel};
+use melyxar_core::user::{
+    GrainReduction, User, WideGamutBrightness, WideGamutChoice, WideGamutLevel,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, ServerError};
@@ -147,6 +149,10 @@ struct PlanBody {
     /// alone. Absent leaves it where the account keeps it.
     #[serde(default)]
     wide_gamut_custom_level: Option<i64>,
+    /// How much of the grain of the film to take off, for this playback alone,
+    /// over the account's own choice. Absent leaves it to that choice.
+    #[serde(default)]
+    grain_reduction: Option<String>,
     /// Sent by a player about to show the film, rather than by a page asking
     /// only where it would resume: what is being watched starts here.
     #[serde(default)]
@@ -202,6 +208,15 @@ impl PlanBody {
                 })
                 .transpose()?,
             wide_gamut_custom_level: self.wide_gamut_custom_level.map(WideGamutLevel::new),
+            grain_reduction: self
+                .grain_reduction
+                .as_deref()
+                .map(|step| {
+                    GrainReduction::parse(step).ok_or_else(|| {
+                        ServerError::invalid_input("no reduction of grain goes by that name")
+                    })
+                })
+                .transpose()?,
             sound_offset: self
                 .sound_offset_seconds
                 .map(melyxar_app::playback::sync_offset)
@@ -235,6 +250,9 @@ struct PlanView {
     chosen_subtitle_id: Option<String>,
     /// direct_play, remux, transcode_audio or full_transcode.
     method: &'static str,
+    /// What becomes of the sound, which the method does not say of a picture
+    /// made again.
+    sound: StreamAction,
     /// Whether anything has to be decoded, which is what a limit applies to.
     expensive: bool,
     /// Every reason behind the answer, as codes a page turns into sentences.
@@ -275,6 +293,8 @@ struct PlanView {
     film: FilmView,
     /// What is done with the film's wide gamut colour, when it has any.
     wide_gamut: Option<WideGamutView>,
+    /// What is done about its grain, when it holds a picture.
+    grain: Option<GrainView>,
     /// How far the sound is moved against the picture in this answer, and
     /// how far this account keeps the subtitles of this file moved, which the
     /// player applies itself. Later when positive.
@@ -301,6 +321,24 @@ struct WideGamutView {
     /// Why the picture is rebuilt whatever is chosen, when it is: what a
     /// player says in place of the choices it cannot offer.
     rebuilt_for: Vec<serde_json::Value>,
+}
+
+/// What is done about the grain of a film.
+#[derive(Debug, Serialize)]
+struct GrainView {
+    /// How much of it was asked to go, and the steps a player offers to change
+    /// it to.
+    reduction: &'static str,
+    choices: Vec<&'static str>,
+    /// left_alone, taken_off, no_longer_added or stays.
+    outcome: &'static str,
+    /// Why it stays although it was asked to go.
+    stays_because: Option<GrainStays>,
+    /// card, card_lightly or processor, where something takes it off.
+    taken_off_by: Option<&'static str>,
+    /// Whether the picture is made smaller than was asked, for what takes the
+    /// grain off to keep up.
+    made_smaller_for_it: bool,
 }
 
 /// What the file holds, as the analyser read it.
@@ -419,6 +457,10 @@ struct RebuildView {
     height: Option<i32>,
     /// Rate the picture is held to, in bits per second.
     bitrate: Option<i64>,
+    bit_depth: i32,
+    /// The wide gamut colour of the film, when the picture made again keeps
+    /// it: hdr10, hlg or dolby_vision.
+    hdr: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -457,7 +499,7 @@ async fn plan(
     if watching {
         melyxar_app::watching::may_start(&state, &who, watcher.device)?;
     }
-    let plan = melyxar_app::playback::plan(&state, &who, &request).await?;
+    let plan = melyxar_app::playback::plan(&state, &who, watcher.device, &request).await?;
     if watching {
         melyxar_app::watching::starting(&state, watcher, &plan);
     }
@@ -533,6 +575,7 @@ fn plan_view(plan: &PlayPlan) -> PlanView {
         chosen_audio_id,
         chosen_subtitle_id,
         method: plan.decision.method.as_str(),
+        sound: plan.decision.audio,
         expensive: plan.decision.method.is_expensive(),
         reasons: reasons_of(plan),
         duration_minutes: plan.duration.map(whole_minutes),
@@ -581,10 +624,33 @@ fn plan_view(plan: &PlayPlan) -> PlanView {
                     .map(|reason| serde_json::to_value(reason).unwrap_or(serde_json::Value::Null))
                     .collect(),
             }),
+        grain: grain_view(plan),
         film,
         sound_offset_seconds: plan.sync.sound.as_seconds_f64(),
         words_offset_seconds: plan.sync.words.as_seconds_f64(),
     }
+}
+
+/// Nothing for a file that holds no picture.
+fn grain_view(plan: &PlayPlan) -> Option<GrainView> {
+    plan.tracks
+        .iter()
+        .find(|track| matches!(track.kind, TrackKind::Video(_)))?;
+    let (outcome, stays_because) = match plan.decision.grain {
+        GrainOutcome::LeftAlone => ("left_alone", None),
+        GrainOutcome::TakenOff => ("taken_off", None),
+        GrainOutcome::NoLongerAdded => ("no_longer_added", None),
+        GrainOutcome::Stays(why) => ("stays", Some(why)),
+    };
+    let work = plan.rebuild.as_ref().and_then(|rebuild| rebuild.grain);
+    Some(GrainView {
+        reduction: plan.grain_reduction.as_str(),
+        choices: GrainReduction::every().map(GrainReduction::as_str).to_vec(),
+        outcome,
+        stays_because,
+        taken_off_by: work.map(|work| work.done_by()),
+        made_smaller_for_it: work.is_some_and(|work| work.made_smaller),
+    })
 }
 
 /// Every reason behind the answer, as codes a page turns into sentences.
@@ -597,6 +663,7 @@ fn reasons_of(plan: &PlayPlan) -> Vec<serde_json::Value> {
 }
 
 fn rebuild_view(plan: &PlayPlan) -> Option<RebuildView> {
+    let film_hdr = film_view(plan).picture.and_then(|picture| picture.hdr);
     plan.rebuild.as_ref().map(|rebuild| RebuildView {
         by: match rebuild.on_a_card() {
             true => "card",
@@ -605,6 +672,8 @@ fn rebuild_view(plan: &PlayPlan) -> Option<RebuildView> {
         codec: rebuild.codec.clone(),
         height: rebuild.height,
         bitrate: rebuild.bitrate,
+        bit_depth: if rebuild.ten_bits { 10 } else { 8 },
+        hdr: film_hdr.filter(|_| rebuild.ten_bits && !rebuild.tone_map),
     })
 }
 
@@ -900,6 +969,7 @@ async fn open_session(
     let plan = melyxar_app::playback::plan(
         &state,
         &who,
+        watcher.device,
         &body.wanted.clone().asked_for(source_id)?,
     )
     .await?;
@@ -1491,6 +1561,7 @@ struct DecisionView {
     sound: StreamAction,
     subtitles: SubtitleDelivery,
     tone_map: bool,
+    grain: Option<GrainView>,
 }
 
 fn decision_view(plan: &PlayPlan) -> DecisionView {
@@ -1509,6 +1580,7 @@ fn decision_view(plan: &PlayPlan) -> DecisionView {
         sound: plan.decision.audio,
         subtitles: plan.decision.subtitles,
         tone_map: plan.decision.tone_map,
+        grain: grain_view(plan),
     }
 }
 
@@ -1790,6 +1862,42 @@ mod tests {
     }
 
     #[test]
+    fn how_much_grain_goes_is_asked_for_by_its_name() {
+        let asked = |body: &str| {
+            serde_json::from_str::<PlanBody>(body)
+                .expect("the body is read")
+                .asked_for(MediaSourceId::new())
+                .map(|request| request.grain_reduction)
+        };
+        assert_eq!(asked("{}").ok(), Some(None), "left to the account");
+        for step in GrainReduction::every() {
+            let body = format!(r#"{{"grain_reduction":"{}"}}"#, step.as_str());
+            assert_eq!(asked(&body).ok(), Some(Some(step)));
+        }
+        assert!(asked(r#"{"grain_reduction":"completely"}"#).is_err());
+    }
+
+    #[test]
+    fn a_page_is_told_what_became_of_the_grain() {
+        let said = |plan: &PlayPlan| {
+            serde_json::to_value(plan_view(plan).grain).expect("the answer is written")
+        };
+        let mut plan = film_with_a_separate_subtitle();
+        assert_eq!(said(&plan)["outcome"], "left_alone");
+        assert_eq!(said(&plan)["choices"], serde_json::json!(["off", "light", "normal", "strong"]));
+
+        plan.grain_reduction = GrainReduction::Normal;
+        plan.decision.grain = GrainOutcome::Stays(GrainStays::TakenByOtherFilms);
+        assert_eq!(said(&plan)["reduction"], "normal");
+        assert_eq!(said(&plan)["outcome"], "stays");
+        assert_eq!(said(&plan)["stays_because"], "taken_by_other_films");
+        assert_eq!(said(&plan)["taken_off_by"], serde_json::Value::Null);
+
+        plan.tracks.retain(|track| !matches!(track.kind, TrackKind::Video(_)));
+        assert!(plan_view(&plan).grain.is_none(), "nothing to say of what has no picture");
+    }
+
+    #[test]
     fn a_body_that_names_no_codec_leaves_the_choice_to_the_usual_negotiation() {
         let body: PlanBody = serde_json::from_str("{}").expect("an empty body is read");
         assert_eq!(body.preferred_video_codec, None);
@@ -1847,6 +1955,7 @@ mod tests {
                 reference_frames: None,
                 color: Default::default(),
                 hdr: None,
+                asks_for_grain: None,
             }),
         };
         let words = Track {
@@ -1892,6 +2001,7 @@ mod tests {
                 bitrate_ceiling: None,
                 tone_map: false,
                 wide_gamut_follows_choice: false,
+                grain: GrainOutcome::LeftAlone,
                 reasons: Vec::new(),
             },
             resume_from: None,
@@ -1901,6 +2011,7 @@ mod tests {
             wide_gamut_brightness: WideGamutBrightness::Standard,
             wide_gamut_level: WideGamutLevel::STANDARD,
             wide_gamut_custom_level: WideGamutLevel::STANDARD,
+            grain_reduction: GrainReduction::Off,
             rebuild: None,
             thumbnails: None,
             chapters: vec![

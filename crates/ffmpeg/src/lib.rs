@@ -17,6 +17,7 @@ pub mod calibration;
 pub mod camera;
 pub mod capabilities;
 pub mod command;
+pub mod grain;
 pub mod hardware;
 pub mod images;
 pub mod listening;
@@ -38,7 +39,11 @@ use std::path::PathBuf;
 
 pub use capabilities::{Capabilities, HardwareAcceleration};
 pub use command::{AudioOutput, Command, Input, Output, StreamSelection, VideoOutput};
-pub use hardware::{Card, CardPath, CardSearch, ToneMapping, WorkTally};
+pub use grain::{Degrain, Effort};
+pub use hardware::{
+    Card, CardPath, CardSearch, GrainPace, GrainRecipe, GrainRemoval, GrainSearch, ToneMapping,
+    Treatment, WorkTally,
+};
 pub use probe::{ProbeReport, ProbeStream};
 pub use process::{AskedToStop, Progress, RunningProcess};
 

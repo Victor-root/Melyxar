@@ -5,18 +5,18 @@
 //! cannot reach Intel's or AMD's.
 //!
 //! The official tool carries no colour conversion of its own for these cards,
-//! so wide gamut colour goes through Vulkan opened on the same card. It cannot
-//! hand a picture from Nvidia's reader to Vulkan either, so Vulkan reads such a
-//! film itself, or the processor does.
+//! so wide gamut colour goes through Vulkan opened on the same card, and so
+//! does the grain of a film, whose filter runs there. It cannot hand a picture
+//! from Nvidia's reader to Vulkan either, so Vulkan reads such a film itself,
+//! or the processor does.
 
 use std::path::Path;
 
-use melyxar_core::user::WideGamutLevel;
-
 use super::trials::WIDE_GAMUT_CODEC;
 use super::{
-    converted_by_vulkan_and_brought_down, handed_up_and_made_smaller, opening_with, vulkan_on_the_card, Card,
-    CardPath, Driver, Sizing, ToneMapping, WorkTally, DEVICE_NAME, VULKAN_DEVICE_NAME,
+    cleaned_by_vulkan, cleaned_by_vulkan_and_brought_down, converted_by_vulkan_and_brought_down,
+    handed_up_and_made_smaller, handed_up_whole, opening_with, vulkan_on_the_card, Card, CardPath,
+    Driver, GrainRecipe, Sizing, ToneMapping, Treatment, WorkTally, DEVICE_NAME, VULKAN_DEVICE_NAME,
 };
 use crate::painting::{AT_THE_FOOT, PAINTED};
 
@@ -55,55 +55,75 @@ impl Driver for Cuda {
         ]
     }
 
-    // Converting colour through Vulkan opens Vulkan on the same card as well,
-    // and then it is Vulkan that reads and filters.
-    fn opening(
-        &self,
-        card: &Card,
-        reads_the_film: bool,
-        recipe: Option<ToneMapping>,
-    ) -> Vec<String> {
-        match recipe {
-            Some(ToneMapping::ThroughVulkan { .. }) => opening_with(
+    fn grain_recipes(&self, _card: &Card) -> &'static [GrainRecipe] {
+        &[GrainRecipe::ThroughVulkan]
+    }
+
+    // Working through Vulkan opens it on the same card as well, and then it is
+    // Vulkan that reads and filters.
+    fn opening(&self, card: &Card, reads_the_film: bool, treatment: &Treatment) -> Vec<String> {
+        match works_on_vulkan(card, treatment) {
+            true => opening_with(
                 card,
                 &vulkan_on_the_card(),
                 VULKAN_DEVICE_NAME,
                 ("vulkan", VULKAN_DEVICE_NAME),
                 reads_the_film,
             ),
-            _ => opening_with(card, &[], DEVICE_NAME, ("cuda", DEVICE_NAME), reads_the_film),
+            false => opening_with(card, &[], DEVICE_NAME, ("cuda", DEVICE_NAME), reads_the_film),
         }
     }
 
-    // Vulkan takes the picture from wherever it was read, makes it smaller
-    // and converts it in one pass, and hands it down at its final size.
+    // Vulkan takes the picture from wherever it was read, cleans it when it is
+    // to, makes it smaller, converts it when it is to, and hands it down at
+    // its final size.
     fn chain(
         &self,
         card: &Card,
         sizing: Sizing,
-        recipe: Option<ToneMapping>,
-        brightness: WideGamutLevel,
+        treatment: &Treatment,
         reads_the_film: bool,
     ) -> Vec<String> {
-        match recipe {
-            Some(ToneMapping::ThroughVulkan { .. }) => {
-                converted_by_vulkan_and_brought_down(sizing, brightness)
+        let grain = treatment.grain.filter(|_| card.grain_recipe(treatment).is_some());
+        match (card.conversion(treatment).and(treatment.tone_map), grain) {
+            (Some(brightness), None) => converted_by_vulkan_and_brought_down(sizing, brightness),
+            (Some(brightness), Some(grain)) => {
+                let mut filters = Vec::new();
+                if !reads_the_film {
+                    filters.extend(handed_up_whole());
+                }
+                let (cleaned, left) = cleaned_by_vulkan(sizing, grain, None);
+                filters.extend(cleaned);
+                filters.extend(converted_by_vulkan_and_brought_down(left, brightness));
+                filters
             }
-            _ => handed_up_and_made_smaller(card, sizing, false, reads_the_film),
+            (None, Some(grain)) => cleaned_by_vulkan_and_brought_down(
+                sizing,
+                grain,
+                treatment.layout(),
+                reads_the_film,
+            ),
+            (None, None) => {
+                handed_up_and_made_smaller(card, sizing, Some(treatment.layout()), reads_the_film)
+            }
         }
     }
 
     // Nvidia's encoders take a picture that came down to the processor as it
     // is.
-    fn back_up(&self, _recipe: Option<ToneMapping>) -> Option<&'static str> {
+    fn back_up(&self, _card: &Card, _treatment: &Treatment) -> Option<&'static str> {
         None
     }
 
-    // Through Vulkan it is Vulkan that reads, and it was proved to on the
-    // wide gamut sample alone.
-    fn reads_for(&self, card: &Card, codec: &str, recipe: Option<ToneMapping>) -> bool {
-        match recipe {
-            Some(ToneMapping::ThroughVulkan { reads }) => reads && codec == WIDE_GAMUT_CODEC,
+    // Through Vulkan it is Vulkan that reads: to convert colour it was proved
+    // to on the wide gamut sample alone, to clean a picture codec by codec.
+    fn reads_for(&self, card: &Card, codec: &str, treatment: &Treatment) -> bool {
+        let cleans = card.grain_recipe(treatment).is_some();
+        match card.conversion(treatment) {
+            Some(ToneMapping::ThroughVulkan { reads }) => {
+                reads && codec == WIDE_GAMUT_CODEC && (!cleans || card.vulkan_reads_to_clean(codec))
+            }
+            None if cleans => card.vulkan_reads_to_clean(codec),
             _ => card.reads(codec),
         }
     }
@@ -169,6 +189,11 @@ impl Driver for Cuda {
     }
 }
 
+/// Whether the filters work on Vulkan rather than on the card itself.
+fn works_on_vulkan(card: &Card, treatment: &Treatment) -> bool {
+    card.conversion(treatment).is_some() || card.grain_recipe(treatment).is_some()
+}
+
 /// The cards Nvidia's driver lists, numbered in the order of where they sit
 /// on the machine.
 ///
@@ -227,7 +252,10 @@ fn nvidia_information(text: &str) -> NvidiaInformation {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_cards::{intel as card, nvidia as nvidia_card, CONVERTED};
+    use super::super::test_cards::{
+        intel as card, nvidia as nvidia_card, takes_grain_off, CLEANED, CONVERTED, PLAIN,
+    };
+    use melyxar_core::user::WideGamutLevel;
     use super::*;
 
     fn through_vulkan(reads: bool) -> Card {
@@ -244,7 +272,7 @@ mod tests {
         // path.
         let card = nvidia_card();
         assert_eq!(
-            card.opening_arguments(true, false),
+            card.opening_arguments(true, &PLAIN),
             vec![
                 "-init_hw_device".to_string(),
                 "cuda=card:0".to_string(),
@@ -263,11 +291,11 @@ mod tests {
     #[test]
     fn an_nvidia_card_makes_a_picture_smaller_with_its_own_filter() {
         assert_eq!(
-            nvidia_card().filters_for(Some(1080), None, true),
+            nvidia_card().filters_for(Some(1080), &PLAIN, true),
             vec!["scale_cuda=w=-2:h=1080:format=nv12".to_string()]
         );
         assert_eq!(
-            nvidia_card().filters_for(None, None, false),
+            nvidia_card().filters_for(None, &PLAIN, false),
             vec!["format=nv12".to_string(), "hwupload".to_string()]
         );
     }
@@ -276,7 +304,7 @@ mod tests {
     fn a_card_with_no_way_to_convert_colour_is_never_asked_to() {
         // A chain asking for a conversion the card was never proved to make
         // would be refused in the middle of a film.
-        let filters = nvidia_card().filters_for(Some(1080), CONVERTED, true);
+        let filters = nvidia_card().filters_for(Some(1080), &CONVERTED, true);
         assert!(
             !filters.iter().any(|value| value.contains("tonemap") || value.contains("libplacebo")),
             "{filters:?}"
@@ -300,7 +328,7 @@ mod tests {
     #[test]
     fn through_vulkan_the_film_is_opened_and_read_by_vulkan_on_the_same_card() {
         assert_eq!(
-            through_vulkan(true).opening_arguments(true, true),
+            through_vulkan(true).opening_arguments(true, &CONVERTED),
             vec![
                 "-init_hw_device".to_string(),
                 "cuda=card:0".to_string(),
@@ -318,8 +346,8 @@ mod tests {
         );
         // A film whose colours are left alone opens the card as before.
         assert_eq!(
-            through_vulkan(true).opening_arguments(true, false),
-            nvidia_card().opening_arguments(true, false)
+            through_vulkan(true).opening_arguments(true, &PLAIN),
+            nvidia_card().opening_arguments(true, &PLAIN)
         );
     }
 
@@ -327,14 +355,14 @@ mod tests {
     fn through_vulkan_the_picture_comes_down_at_its_final_size() {
         // In one plane, then to the layout the encoder takes on the way: a
         // picture of two planes came out of Vulkan green.
-        let down = through_vulkan(true).filters_for(Some(1080), CONVERTED, true);
+        let down = through_vulkan(true).filters_for(Some(1080), &CONVERTED, true);
         assert_eq!(down, converted_by_vulkan_and_brought_down(Some(1080).into(), WideGamutLevel::default()));
         assert!(down[0].contains("format=rgba"), "{down:?}");
         assert_eq!(down.last().map(String::as_str), Some("format=nv12"));
         // Read by the processor, the same chain: Vulkan takes the picture
         // from wherever it was read.
         assert_eq!(
-            through_vulkan(false).filters_for(None, CONVERTED, false),
+            through_vulkan(false).filters_for(None, &CONVERTED, false),
             converted_by_vulkan_and_brought_down(Sizing::default(), WideGamutLevel::default())
         );
     }
@@ -342,12 +370,52 @@ mod tests {
     #[test]
     fn what_vulkan_reads_is_told_apart_from_what_nvidias_reader_reads() {
         let reading = through_vulkan(true);
-        assert!(reading.reads_for("hevc", true), "proved on the wide gamut sample");
-        assert!(!reading.reads_for("av1", true), "never proved through Vulkan");
-        assert!(reading.reads_for("av1", false), "Nvidia's reader was");
-        assert!(!through_vulkan(false).reads_for("hevc", true));
+        assert!(reading.reads_for("hevc", &CONVERTED), "proved on the wide gamut sample");
+        assert!(!reading.reads_for("av1", &CONVERTED), "never proved through Vulkan");
+        assert!(reading.reads_for("av1", &PLAIN), "Nvidia's reader was");
+        assert!(!through_vulkan(false).reads_for("hevc", &CONVERTED));
         // The card's own filter is fed by the card's own reader.
-        assert!(card(true, true).reads_for("hevc", true));
+        assert!(card(true, true).reads_for("hevc", &CONVERTED));
+    }
+
+    #[test]
+    fn the_grain_of_a_film_goes_through_vulkan_and_the_picture_comes_down_to_the_encoder() {
+        let cleaning = Card {
+            grain: takes_grain_off(GrainRecipe::ThroughVulkan),
+            ..through_vulkan(true)
+        };
+        assert!(cleaning
+            .opening_arguments(true, &CLEANED)
+            .contains(&"vulkan=vk@card".to_string()));
+        assert_eq!(
+            cleaning.filters_for(Some(1080), &Treatment { ten_bits: true, ..CLEANED }, true),
+            vec![
+                "scale_vulkan=w=-2:h=1080".to_string(),
+                "degrain_vulkan=strength=1.1:quality=full:format=p010".to_string(),
+                "hwdownload".to_string(),
+                "format=p010".to_string(),
+            ]
+        );
+        // Cleaned first, converted next, on the same device.
+        let filters =
+            cleaning.filters_for(None, &Treatment { grain: CLEANED.grain, ..CONVERTED }, false);
+        assert_eq!(
+            filters[..3],
+            ["format=p010", "hwupload", "degrain_vulkan=strength=1.1:quality=full"]
+        );
+        assert!(filters[3].starts_with("libplacebo="), "{filters:?}");
+        assert!(cleaning.reads_for("h264", &CLEANED), "Vulkan was proved to for that");
+        assert!(!cleaning.reads_for("av1", &CLEANED), "and never for this");
+        assert!(cleaning.reads_for("av1", &PLAIN), "Nvidia's own reader is what reads it then");
+    }
+
+    #[test]
+    fn a_film_kept_in_ten_bits_is_read_and_written_without_leaving_the_card() {
+        let kept = Treatment { ten_bits: true, ..PLAIN };
+        assert_eq!(
+            nvidia_card().filters_for(None, &kept, true),
+            vec!["scale_cuda=format=p010".to_string()]
+        );
     }
 
     #[test]

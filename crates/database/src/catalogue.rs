@@ -2494,6 +2494,7 @@ pub(crate) mod tests {
                     bit_depth: Some(10),
                 },
                 hdr: Some(HdrFormat::DolbyVision { profile: Some(5) }),
+                asks_for_grain: None,
             }),
         }
     }

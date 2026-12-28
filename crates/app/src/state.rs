@@ -85,6 +85,8 @@ struct Inner {
     maintenance: crate::maintenance::Held,
     /// The devices waiting at the door to be let in from elsewhere.
     links: crate::linking::Links,
+    /// What each card does about the grain of films, once it was asked.
+    grain_proofs: crate::grain_proofs::GrainProofs,
 }
 
 impl AppState {
@@ -159,6 +161,7 @@ impl AppState {
                 mark_moves: crate::marks::Moves::default(),
                 maintenance: crate::maintenance::Held::default(),
                 links: crate::linking::Links::default(),
+                grain_proofs: crate::grain_proofs::GrainProofs::default(),
             }),
         }
     }
@@ -197,6 +200,10 @@ impl AppState {
 
     pub(crate) fn links(&self) -> &crate::linking::Links {
         &self.inner.links
+    }
+
+    pub(crate) fn grain_proofs(&self) -> &crate::grain_proofs::GrainProofs {
+        &self.inner.grain_proofs
     }
 
     pub(crate) fn maintenance(&self) -> &crate::maintenance::Held {

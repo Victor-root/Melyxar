@@ -97,6 +97,14 @@ pub struct RebuiltCapability {
     /// not punished for a browser that simply does not say.
     #[serde(default)]
     pub power_efficient: Option<bool>,
+    /// Whether the client takes it in ten bits to a channel as well as in
+    /// eight.
+    ///
+    /// Asked apart, because a decoder that takes the one can refuse the other.
+    /// Absent means it was never asked, which is taken as no: a picture in
+    /// eight bits shows everywhere.
+    #[serde(default)]
+    pub ten_bits: Option<bool>,
 }
 
 impl RebuiltCapability {
@@ -105,6 +113,7 @@ impl RebuiltCapability {
             codec: codec.into(),
             max_height: None,
             power_efficient: None,
+            ten_bits: None,
         }
     }
 
@@ -259,6 +268,13 @@ impl ClientProfile {
             .and_then(|known| known.max_height)
     }
 
+    /// Whether a stream rebuilt into this codec can come in ten bits.
+    pub fn takes_ten_bits(&self, codec: &str) -> bool {
+        self.rebuilt_video
+            .iter()
+            .any(|known| known.codec.eq_ignore_ascii_case(codec) && known.ten_bits == Some(true))
+    }
+
     /// Whether this client's decode of a codec is trusted, on its own,
     /// without a height attached.
     ///
@@ -374,6 +390,17 @@ mod tests {
     }
 
     #[test]
+    fn ten_bits_are_only_sent_to_a_client_that_said_it_takes_them() {
+        let mut profile = ClientProfile::conservative_browser();
+        assert!(!profile.takes_ten_bits("hevc"), "never mentioned");
+        profile.rebuilt_video = vec![RebuiltCapability::any("hevc")];
+        assert!(!profile.takes_ten_bits("hevc"), "never asked");
+        profile.rebuilt_video[0].ten_bits = Some(true);
+        assert!(profile.takes_ten_bits("HEVC"));
+        assert!(!profile.takes_ten_bits("av1"), "another codec");
+    }
+
+    #[test]
     fn a_capability_without_restrictions_covers_any_profile_and_level() {
         let capability = VideoCapability::any("h264");
         assert!(capability.covers("h264", Some("High"), Some(51)));
@@ -464,6 +491,7 @@ mod tests {
                     codec: "av1".into(),
                     max_height: Some(1080),
                     power_efficient: None,
+                    ten_bits: None,
                 },
             ],
             ..ClientProfile::conservative_browser()
@@ -499,6 +527,7 @@ mod tests {
                     codec: "av1".into(),
                     max_height: Some(2160),
                     power_efficient: Some(false),
+                    ten_bits: None,
                 },
             ],
             ..ClientProfile::conservative_browser()
@@ -537,6 +566,7 @@ mod tests {
                 codec: "h264".into(),
                 max_height: Some(2160),
                 power_efficient: Some(false),
+                ten_bits: None,
             }],
             ..ClientProfile::conservative_browser()
         };

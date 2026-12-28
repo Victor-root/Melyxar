@@ -454,6 +454,17 @@ impl Database {
         }
     }
 
+    /// Whether any account wants the grain of films taken off.
+    pub async fn somebody_wants_the_grain_gone(&self) -> Result<bool> {
+        let wants: i64 = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM user_preferences WHERE grain_reduction <> ?)",
+        )
+        .bind(GrainReduction::Off.as_str())
+        .fetch_one(self.reader())
+        .await?;
+        Ok(int_to_bool(wants))
+    }
+
     /// Saves the preferences of one account, after clamping the values a
     /// client may have sent out of range.
     pub async fn save_preferences(&self, id: UserId, preferences: &Preferences) -> Result<()> {
@@ -1677,6 +1688,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_account_wanting_the_grain_gone_is_enough_for_the_server_to_know() {
+        let database = Database::open_in_memory().await.expect("database opens");
+        let mut accounts = Vec::new();
+        for name in ["virgil", "nora"] {
+            let account = database.create_user(name, None, &Permissions::viewer()).await;
+            accounts.push(account.expect("account created"));
+        }
+        assert!(!database.somebody_wants_the_grain_gone().await.expect("read"));
+
+        let nora = &accounts[1];
+        for (reduction, wanted) in [(GrainReduction::Light, true), (GrainReduction::Off, false)] {
+            let preferences = Preferences {
+                grain_reduction: reduction,
+                ..nora.preferences.clone()
+            };
+            database.save_preferences(nora.id, &preferences).await.expect("saved");
+            assert_eq!(database.somebody_wants_the_grain_gone().await.expect("read"), wanted);
+        }
+    }
+
+    #[tokio::test]
     async fn preferences_are_clamped_on_the_way_in_and_on_the_way_out() {
         let database = database().await;
         let (anime, films) = (LibraryId::new(), LibraryId::new());
@@ -1974,6 +2006,7 @@ mod tests {
                             reference_frames: None,
                             color: Default::default(),
                             hdr: None,
+                            asks_for_grain: None,
                         }),
                     },
                     sound(source_id, 1, Some("fre")),

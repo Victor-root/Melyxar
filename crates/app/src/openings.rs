@@ -1829,6 +1829,7 @@ mod tests {
             hdr: None,
             bitrate: None,
             margins: None,
+            asks_for_grain: None,
         }
     }
 

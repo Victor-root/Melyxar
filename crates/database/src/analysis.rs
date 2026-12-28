@@ -215,6 +215,40 @@ impl Database {
         Ok(marked)
     }
 
+    /// The AV1 films nobody has asked yet whether they want grain laid over
+    /// them: those analysed before the question was put.
+    pub async fn pictures_not_asked_about_grain(&self) -> Result<Vec<PictureToAsk>> {
+        let rows = sqlx::query(
+            "SELECT tracks.id, tracks.source_id, tracks.stream_index
+             FROM tracks
+             JOIN media_sources ON media_sources.id = tracks.source_id
+             WHERE tracks.kind = 'video' AND tracks.codec = 'av1'
+               AND tracks.asks_for_grain IS NULL
+               AND media_sources.missing_since IS NULL",
+        )
+        .fetch_all(self.reader())
+        .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(PictureToAsk {
+                    track_id: parse_id(&row.try_get::<String, _>("id")?)?,
+                    source_id: parse_id(&row.try_get::<String, _>("source_id")?)?,
+                    stream_index: row.try_get("stream_index")?,
+                })
+            })
+            .collect()
+    }
+
+    /// Keeps whether one picture asks the player for grain.
+    pub async fn store_whether_it_asks_for_grain(&self, track_id: TrackId, asks: bool) -> Result<()> {
+        sqlx::query("UPDATE tracks SET asks_for_grain = ? WHERE id = ?")
+            .bind(bool_to_int(asks))
+            .bind(track_id.to_db_string())
+            .execute(self.writer())
+            .await?;
+        Ok(())
+    }
+
     /// Chapters of one source, in order.
     pub async fn chapters_of_source(&self, source_id: MediaSourceId) -> Result<Vec<Chapter>> {
         let rows = sqlx::query(
@@ -238,6 +272,14 @@ impl Database {
         }
         Ok(chapters)
     }
+}
+
+/// One picture still to be asked whether it wants grain laid over it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PictureToAsk {
+    pub track_id: TrackId,
+    pub source_id: MediaSourceId,
+    pub stream_index: i32,
 }
 
 /// Writes down why a file could not be described, cut to a length a report
@@ -403,7 +445,7 @@ pub(crate) async fn insert_track(
             loudness_integrated_lufs, loudness_true_peak_dbfs, loudness_range_lu,
             subtitle_layout, is_hearing_impaired, is_external, external_relative_path,
             downloaded_file, margin_top, margin_bottom, margin_left, margin_right,
-            is_generated
+            is_generated, asks_for_grain
          ) VALUES (
             ?, ?, ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?,
@@ -414,7 +456,7 @@ pub(crate) async fn insert_track(
             ?, ?, ?,
             ?, ?, ?, ?,
             ?, ?, ?, ?, ?,
-            ?
+            ?, ?
          )",
     )
     .bind(track.id.to_db_string())
@@ -482,6 +524,7 @@ pub(crate) async fn insert_track(
         Some(Generated::Heard) => 1,
         Some(Generated::Translated) => 2,
     })
+    .bind(video.and_then(|details| details.asks_for_grain).map(bool_to_int))
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -533,6 +576,9 @@ fn track_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<Track> {
                 bit_depth: row.try_get("bit_depth")?,
             },
             hdr: hdr_from_row(row)?,
+            asks_for_grain: row
+                .try_get::<Option<i64>, _>("asks_for_grain")?
+                .map(int_to_bool),
         }),
         "audio" => TrackKind::Audio(AudioDetails {
             codec,
@@ -834,6 +880,43 @@ mod tests {
             panic!("the first stream is the video one");
         };
         assert_eq!(details.hdr, None);
+    }
+
+    #[tokio::test]
+    async fn an_av1_film_is_asked_once_whether_it_wants_grain() {
+        let (database, library_id, root_id) = library().await;
+        for (name, codec, asks) in [
+            ("Quiet.Harbour.2019.mkv", "av1", None),
+            ("Amber.Field.2020.mkv", "av1", Some(true)),
+            // No other codec can ask for any, so nobody asks it.
+            ("Winter.Signal.mkv", "hevc", None),
+        ] {
+            let (_, source_id) = work_with_source(&database, library_id, root_id, name).await;
+            let mut track = video_track(source_id);
+            if let TrackKind::Video(details) = &mut track.kind {
+                details.codec = codec.to_string();
+                details.asks_for_grain = asks;
+            }
+            database
+                .store_analysis(source_id, &SourceAnalysis::default(), std::slice::from_ref(&track), &[])
+                .await
+                .expect("analysis stored");
+            assert_eq!(database.tracks_of_source(source_id).await.expect("read"), vec![track]);
+        }
+
+        let waiting = database.pictures_not_asked_about_grain().await.expect("read");
+        assert_eq!(waiting.len(), 1);
+        database
+            .store_whether_it_asks_for_grain(waiting[0].track_id, false)
+            .await
+            .expect("kept");
+        assert!(database.pictures_not_asked_about_grain().await.expect("read").is_empty());
+        let asked = database.tracks_of_source(waiting[0].source_id).await.expect("read");
+        assert_eq!(asked[0].stream_index, waiting[0].stream_index);
+        assert!(matches!(
+            &asked[0].kind,
+            TrackKind::Video(details) if details.asks_for_grain == Some(false)
+        ));
     }
 
     #[tokio::test]

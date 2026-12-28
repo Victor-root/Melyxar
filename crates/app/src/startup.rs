@@ -66,6 +66,44 @@ pub async fn mark_subtitles_titled_forced(state: &AppState) {
     }
 }
 
+/// Asks the AV1 films analysed before the question was put whether they want
+/// grain laid over them by the player.
+///
+/// On the side, since a disk asleep takes its time to answer. A film that
+/// could not be read is asked again at the next start.
+pub fn ask_films_about_their_grain(state: &AppState) -> tokio::task::JoinHandle<()> {
+    let state = state.clone();
+    tokio::spawn(async move {
+        let Some(tools) = state.tools() else { return };
+        let waiting = match state.database().pictures_not_asked_about_grain().await {
+            Ok(waiting) => waiting,
+            Err(error) => {
+                tracing::warn!(%error, "the films to ask about their grain could not be listed");
+                return;
+            }
+        };
+        let mut answered = 0;
+        for picture in &waiting {
+            let Ok(Some(source)) = state.database().playable_source(picture.source_id).await else {
+                continue;
+            };
+            let asks =
+                melyxar_ffmpeg::probe::asks_for_grain(tools, &source.path, picture.stream_index).await;
+            let Ok(asks) = asks else { continue };
+            match state.database().store_whether_it_asks_for_grain(picture.track_id, asks).await {
+                Ok(()) => answered += 1,
+                Err(error) => {
+                    tracing::warn!(%error, "whether a film asks for grain could not be kept");
+                    return;
+                }
+            }
+        }
+        if !waiting.is_empty() {
+            tracing::info!(answered, of = waiting.len(), "AV1 films asked about their grain");
+        }
+    })
+}
+
 /// Starts again what a restart cut short, and says how many that was.
 ///
 /// Only the server calls this, and only for a job a restart ended: one that
@@ -306,33 +344,7 @@ pub async fn media_tools(
 /// of those can be told apart from "no card" without these lines.
 fn report_the_card(capabilities: &Capabilities) {
     let search = &capabilities.card_search;
-
-    for trial in &search.trials {
-        if trial.worked && !trial.said.is_empty() {
-            // What a trial that looks at the picture saw, kept beside the
-            // verdict: a card's colours a few steps from the line are worth
-            // knowing before they are the wrong side of it.
-            tracing::info!(
-                what = trial.what,
-                device = trial.device,
-                said = trial.said,
-                "the card can do this"
-            );
-        } else if trial.worked {
-            tracing::info!(
-                what = trial.what,
-                device = trial.device,
-                "the card can do this"
-            );
-        } else {
-            tracing::warn!(
-                what = trial.what,
-                device = trial.device,
-                said = trial.said,
-                "the card would not do this"
-            );
-        }
-    }
+    report_the_trials(&search.trials);
 
     for card in &search.cards {
         tracing::info!(
@@ -341,6 +353,7 @@ fn report_the_card(capabilities: &Capabilities) {
             device = %card.device.display(),
             way = card.way.as_str(),
             writes = ?card.encoders.keys().collect::<Vec<_>>(),
+            writes_in_ten_bits = ?card.ten_bit_encoders,
             reads = ?card.decoders.iter().collect::<Vec<_>>(),
             can_scale = card.can_scale,
             converts_wide_gamut_by = ?card.tone_mapping,
@@ -383,6 +396,36 @@ fn report_the_card(capabilities: &Capabilities) {
             "the graphics device is there and this server is not allowed to open it, so the \
              processor rebuilds every picture"
         );
+    }
+}
+
+/// One line a trial, with what the tool said when it refused.
+pub(crate) fn report_the_trials(trials: &[melyxar_ffmpeg::hardware::Trial]) {
+    for trial in trials {
+        if trial.worked && !trial.said.is_empty() {
+            // What a trial that looks at the picture saw, kept beside the
+            // verdict: a card's colours a few steps from the line are worth
+            // knowing before they are the wrong side of it.
+            tracing::info!(
+                what = trial.what,
+                device = trial.device,
+                said = trial.said,
+                "the card can do this"
+            );
+        } else if trial.worked {
+            tracing::info!(
+                what = trial.what,
+                device = trial.device,
+                "the card can do this"
+            );
+        } else {
+            tracing::warn!(
+                what = trial.what,
+                device = trial.device,
+                said = trial.said,
+                "the card would not do this"
+            );
+        }
     }
 }
 

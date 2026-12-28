@@ -42,13 +42,16 @@ pub struct CardOffered {
     pub reads: Vec<String>,
     pub converts_wide_gamut: bool,
     pub paints_picture_subtitles: bool,
+    /// Whether it takes the grain off films. Absent until somebody wants it
+    /// gone, since the card is only asked then.
+    pub takes_grain_off: Option<bool>,
     /// Whether the machine lets it fall asleep when idle, which slows its
     /// first films to a crawl.
     pub left_to_sleep: bool,
 }
 
 impl CardOffered {
-    fn of(card: &Card) -> Self {
+    fn of(state: &AppState, card: &Card) -> Self {
         Self {
             key: card.key.clone(),
             name: card.name.clone(),
@@ -57,6 +60,8 @@ impl CardOffered {
             reads: card.decoders.iter().cloned().collect(),
             converts_wide_gamut: card.can_tone_map(),
             paints_picture_subtitles: card.picture_subtitle_layout().is_some(),
+            takes_grain_off: crate::grain_proofs::known(state, &card.key)
+                .map(|search| search.removal.is_some()),
             left_to_sleep: card.left_to_sleep(),
         }
     }
@@ -65,34 +70,46 @@ impl CardOffered {
 /// The card that converts one film: the one in use when it takes the film,
 /// otherwise, when that was asked for, the first other card that does.
 ///
-/// `takes` says whether a card can take this film. A film no card takes is
-/// still answered with the card in use, which turns it down and leaves the
-/// film to the processor.
-pub async fn for_this_film(state: &AppState, takes: impl Fn(&Card) -> bool) -> Result<Option<Card>> {
+/// `takes` says whether a card can take this film, and `its_grain_goes`
+/// whether its grain is to be taken off, which a card is only asked about then.
+/// A film no card takes is still answered with the card in use, which turns it
+/// down and leaves the film to the processor.
+pub async fn for_this_film(
+    state: &AppState,
+    its_grain_goes: bool,
+    takes: impl Fn(&Card) -> bool,
+) -> Result<Option<Card>> {
+    let told_apart = |card: Card| async {
+        match its_grain_goes {
+            true => crate::grain_proofs::proved(state, card).await,
+            false => card,
+        }
+    };
     let Some(in_use) = in_use(state).await? else {
         return Ok(None);
     };
+    let in_use = told_apart(in_use).await;
     if takes(&in_use) || !state.database().transcoding_card_fallback().await? {
         return Ok(Some(in_use));
     }
-    let instead = state
+    let others = state
         .capabilities()
         .map(melyxar_ffmpeg::Capabilities::cards)
         .unwrap_or_default()
         .iter()
-        .find(|card| card.key != in_use.key && takes(card))
-        .cloned();
-    match instead {
-        Some(card) => {
+        .filter(|card| card.key != in_use.key);
+    for card in others {
+        let card = told_apart(card.clone()).await;
+        if takes(&card) {
             tracing::info!(
                 in_use = in_use.name,
                 instead = card.name,
                 "the card in use cannot take this film, so another card takes it"
             );
-            Ok(Some(card))
+            return Ok(Some(card));
         }
-        None => Ok(Some(in_use)),
     }
+    Ok(Some(in_use))
 }
 
 /// The cards there are to choose from, and where the choice stands.
@@ -133,7 +150,7 @@ pub async fn choice(state: &AppState) -> Result<CardChoice> {
         .and_then(|capabilities| capabilities.card(chosen.as_deref()))
         .map(|card| card.key.clone());
     Ok(CardChoice {
-        cards: cards.iter().map(CardOffered::of).collect(),
+        cards: cards.iter().map(|card| CardOffered::of(state, card)).collect(),
         chosen,
         in_use,
         other_card_when_refused,
@@ -178,6 +195,7 @@ pub async fn choose(
         processor_when_refused,
         "the card that converts films was chosen"
     );
+    crate::grain_proofs::prove_ahead(state);
     Ok(choice)
 }
 
@@ -194,6 +212,7 @@ mod tests {
             reads: Vec::new(),
             converts_wide_gamut: false,
             paints_picture_subtitles: false,
+            takes_grain_off: None,
             left_to_sleep: false,
         }
     }
@@ -236,6 +255,8 @@ mod tests {
             can_scale: true,
             tone_mapping: converts_colour.then_some(melyxar_ffmpeg::ToneMapping::OwnFilter),
             picture_subtitle_layout: None,
+            ten_bit_encoders: Default::default(),
+            grain: None,
         }
     }
 
@@ -266,18 +287,18 @@ mod tests {
 
         choose(&state, Some("plain"), false, false).await.expect("chosen");
         assert_eq!(
-            key(for_this_film(&state, wide_gamut).await.expect("read")).as_deref(),
+            key(for_this_film(&state, false, wide_gamut).await.expect("read")).as_deref(),
             Some("plain"),
             "left off, choosing a card is choosing that card"
         );
 
         choose(&state, Some("plain"), true, true).await.expect("turned on");
         assert_eq!(
-            key(for_this_film(&state, wide_gamut).await.expect("read")).as_deref(),
+            key(for_this_film(&state, false, wide_gamut).await.expect("read")).as_deref(),
             Some("converts")
         );
         assert_eq!(
-            key(for_this_film(&state, |_| true).await.expect("read")).as_deref(),
+            key(for_this_film(&state, false, |_| true).await.expect("read")).as_deref(),
             Some("plain"),
             "a film the chosen card takes stays on it"
         );

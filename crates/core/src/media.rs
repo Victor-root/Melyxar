@@ -426,6 +426,9 @@ pub struct VideoDetails {
     pub reference_frames: Option<i32>,
     pub color: ColorInfo,
     pub hdr: Option<HdrFormat>,
+    /// Whether the film carries no grain and asks the player to add some,
+    /// which an AV1 film can. Nothing when it was never read for it.
+    pub asks_for_grain: Option<bool>,
 }
 
 /// The name a box gives a picture of that size: 4K, 1080p and the rest.
@@ -637,6 +640,7 @@ mod tests {
             reference_frames: None,
             color: ColorInfo::default(),
             hdr,
+            asks_for_grain: None,
         }
     }
 

@@ -119,6 +119,11 @@ pub struct ProbeStream {
     /// itself here rather than through the colour fields.
     #[serde(default)]
     pub side_data_list: Vec<HashMap<String, serde_json::Value>>,
+    /// Whether the picture asks the player to lay grain over it. Nothing for
+    /// every codec but AV1, and for an AV1 one that could not be asked: the
+    /// analyser does not say it, [`asks_for_grain`] does.
+    #[serde(skip)]
+    pub asks_for_grain: Option<bool>,
 }
 
 impl ProbeStream {
@@ -132,6 +137,12 @@ impl ProbeStream {
 
     pub fn is_subtitle(&self) -> bool {
         self.codec_type.as_deref() == Some("subtitle")
+    }
+
+    /// Whether this is a picture whose codec can ask for grain to be laid over
+    /// it by the player.
+    fn could_ask_for_grain(&self) -> bool {
+        self.is_video() && self.codec_name.as_deref() == Some("av1")
     }
 
     /// Where the stream starts, in milliseconds, when the container says.
@@ -279,11 +290,61 @@ fn seconds_to_ms(value: &str) -> Option<i64> {
         .then(|| (seconds * 1000.0).round() as i64)
 }
 
+/// Reads everything the media tools say about a file.
+pub async fn probe(tools: &crate::ToolPaths, media: &Path) -> Result<ProbeReport> {
+    let mut report = described_by_the_analyser(tools, media).await?;
+    for stream in &mut report.streams {
+        if !stream.could_ask_for_grain() {
+            continue;
+        }
+        match asks_for_grain(tools, media, stream.index).await {
+            Ok(asks) => stream.asks_for_grain = Some(asks),
+            Err(error) => tracing::warn!(
+                file = %melyxar_core::media_log::file_name_of(media),
+                %error,
+                "whether this film asks the player for grain could not be read"
+            ),
+        }
+    }
+    Ok(report)
+}
+
+/// Whether an AV1 picture asks the player to lay grain over it.
+///
+/// Such a film is stored without its grain, and whatever reads it makes some
+/// up and puts it back. Asked of the header the picture opens with, which says
+/// it for the film as a whole: one that begins in the dark asks for nothing on
+/// its first pictures, so looking at those would answer wrong.
+pub async fn asks_for_grain(tools: &crate::ToolPaths, media: &Path, stream_index: i32) -> Result<bool> {
+    let output = TokioCommand::new(&tools.ffmpeg)
+        .args(["-nostdin", "-hide_banner", "-loglevel", "info"])
+        .args(crate::formats::only_as(tools.allowed_formats()))
+        .arg("-i")
+        .arg(media)
+        .args(["-map", &format!("0:{stream_index}")])
+        .args(["-c", "copy", "-bsf:v", "trace_headers", "-frames:v", "1", "-f", "null", "-"])
+        .stdin(Stdio::null())
+        .output()
+        .await?;
+    if !output.status.success() {
+        return Err(FfmpegError::from_output("ffmpeg", &output));
+    }
+    Ok(a_header_asks_for_grain(&String::from_utf8_lossy(&output.stderr)))
+}
+
+/// Finds the request for grain in the listing of a header, one field a line:
+/// where it sits, its name, its bits, then `= ` and its value.
+fn a_header_asks_for_grain(listing: &str) -> bool {
+    listing
+        .lines()
+        .any(|line| line.contains("film_grain_params_present") && line.trim_end().ends_with("= 1"))
+}
+
 /// Runs the analyser on a file and parses its report.
 ///
 /// The path is handed over as a path rather than as text, so that a name
 /// beginning with a dash cannot be read as an option.
-pub async fn probe(tools: &crate::ToolPaths, media: &Path) -> Result<ProbeReport> {
+async fn described_by_the_analyser(tools: &crate::ToolPaths, media: &Path) -> Result<ProbeReport> {
     let output = TokioCommand::new(&tools.ffprobe)
         .args([
             "-hide_banner",
@@ -1162,6 +1223,40 @@ mod tests {
             .expect("an audio track is present");
         assert_eq!(audio.channels, Some(6), "the multichannel layout survived");
         assert_eq!(audio.tag("language"), Some("fre"));
+    }
+
+    /// Builds a second of AV1, asking for `grain` to be laid over it.
+    async fn make_av1(path: &Path, grain: u32) {
+        let status = TokioCommand::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            // Dark to begin with, where nothing is asked for on the pictures
+            // themselves.
+            .arg("color=black:size=320x180:rate=24:duration=1")
+            .args(["-c:v", "libsvtav1", "-preset", "12", "-svtav1-params"])
+            .arg(format!("film-grain={grain}"))
+            .arg(path)
+            .stderr(Stdio::null())
+            .status()
+            .await
+            .expect("the tool runs");
+        assert!(status.success());
+    }
+
+    #[tokio::test]
+    async fn an_av1_film_says_whether_it_wants_grain_laid_over_it() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let tools = crate::testing::tools();
+        for (grain, asks) in [(8, true), (0, false)] {
+            let film = directory.path().join(format!("grain-{grain}.mkv"));
+            make_av1(&film, grain).await;
+            let report = probe(&tools, &film).await.expect("the film is described");
+            assert_eq!(report.streams[0].asks_for_grain, Some(asks), "grain {grain}");
+        }
+
+        let other_codec = directory.path().join("sample.mp4");
+        make_clip(&other_codec).await;
+        let report = probe(&tools, &other_codec).await.expect("the film is described");
+        assert!(report.streams.iter().all(|stream| stream.asks_for_grain.is_none()));
     }
 
     #[tokio::test]

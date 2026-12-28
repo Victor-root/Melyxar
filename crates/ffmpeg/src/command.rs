@@ -17,7 +17,8 @@ use std::path::PathBuf;
 use melyxar_core::time::Millis;
 use melyxar_core::user::{DownmixMethod, WideGamutLevel};
 
-use crate::hardware::{Card, Cut, Sizing};
+use crate::grain::{processor_filter, Degrain};
+use crate::hardware::{Card, Cut, Sizing, Treatment};
 use crate::painting;
 
 /// The input file and where to start reading it.
@@ -60,8 +61,19 @@ pub enum VideoOutput {
     /// Carry the stream over untouched. No decoding, no re-encoding, which is
     /// what makes remuxing nearly free.
     Copy,
+    /// Carry an AV1 stream over without the grain it asks the player to add
+    /// while it shows it: as nearly free as the other, and nothing of the
+    /// picture itself is lost.
+    CopyWithoutAddedGrain,
     /// Decode and encode again.
     Encode(VideoEncode),
+}
+
+impl VideoOutput {
+    /// Whether the picture is carried over rather than made again.
+    pub fn is_a_copy(&self) -> bool {
+        matches!(self, Self::Copy | Self::CopyWithoutAddedGrain)
+    }
 }
 
 /// Who rebuilds the picture, which is what decides the options the tool takes.
@@ -142,6 +154,15 @@ pub struct VideoEncode {
     /// What the film says to cut off each edge of the frame its picture is
     /// carried in, when it says so.
     pub margins: Option<melyxar_core::media::Margins>,
+    /// Take the grain off the picture, and who does.
+    pub grain: Option<Degrain>,
+    /// Write ten bits to a channel rather than eight, on a card: what a
+    /// picture keeping its wide gamut colour needs, and what keeps a sky
+    /// smooth once no grain hides its steps.
+    pub ten_bits: bool,
+    /// Read an AV1 film without the grain it asks the player to add, for a
+    /// picture that is to come out without any.
+    pub leaves_out_added_grain: bool,
 }
 
 /// How often the tool is asked to say where it has got to, in seconds.
@@ -180,6 +201,9 @@ impl VideoEncode {
             burn_in_subtitle: None,
             picture_size: None,
             margins: None,
+            grain: None,
+            ten_bits: false,
+            leaves_out_added_grain: false,
         }
     }
 
@@ -203,7 +227,39 @@ impl VideoEncode {
             burn_in_subtitle: None,
             picture_size: None,
             margins: None,
+            grain: None,
+            ten_bits: false,
+            leaves_out_added_grain: false,
         })
+    }
+
+    /// What the card is asked to do to the picture, beyond its size. The
+    /// grain the processor takes off is off before the picture reaches it.
+    pub fn treatment(&self) -> Treatment {
+        Treatment {
+            tone_map: self.tone_map,
+            grain: match self.grain {
+                Some(Degrain::OnTheCard(reduction, effort)) => Some((reduction, effort)),
+                _ => None,
+            },
+            ten_bits: self.ten_bits,
+        }
+    }
+
+    /// What the processor does to the picture before it is handed up to a
+    /// card or written, for a grain it takes off itself: at its final size,
+    /// since every point costs it.
+    fn cleaned_by_the_processor(&self) -> Option<Vec<String>> {
+        let Some(Degrain::OnTheProcessor(reduction)) = self.grain else {
+            return None;
+        };
+        Some(
+            self.scale_to_height
+                .map(|height| format!("scale=-2:{height}"))
+                .into_iter()
+                .chain([processor_filter(reduction).to_string()])
+                .collect(),
+        )
     }
 
     /// How large the picture comes out, when the size it is read at is known.
@@ -426,6 +482,10 @@ const SHORTER_THAN_ANY_PICTURE: Millis = Millis::new(1);
 /// what follows keeps its own time.
 const COPIED_LASTS_UNTIL_THE_NEXT: &str = r"setts=pts=PTS:dts=DTS:duration=if(eq(DTS\,NOPTS)+eq(NEXT_DTS\,NOPTS)\,DURATION\,NEXT_DTS-DTS)";
 
+/// What stops an AV1 film from asking the player to add grain, an option of
+/// ffmpeg-melyxar's own.
+const DROPS_THE_ADDED_GRAIN: &str = "av1_metadata=drop_grain=1";
+
 /// A full invocation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Command {
@@ -641,9 +701,17 @@ impl Command {
         if let VideoOutput::Encode(encode) = &self.video
             && let Some((card, reads_the_film)) = encode.card()
         {
-            for argument in card.opening_arguments(reads_the_film, encode.tone_map.is_some()) {
+            for argument in card.opening_arguments(reads_the_film, &encode.treatment()) {
                 push!(&argument);
             }
+        }
+        if let VideoOutput::Encode(encode) = &self.video
+            && encode.leaves_out_added_grain
+        {
+            // Asked for apart from the picture, the grain is no longer laid
+            // on it, whoever reads the film.
+            push!("-export_side_data");
+            push!("film_grain");
         }
 
         if self.report_progress {
@@ -683,7 +751,7 @@ impl Command {
                 // the picture is copied: a picture being rebuilt starts
                 // exactly where it was asked to, and trimming is what makes
                 // that true.
-                if matches!(self.video, VideoOutput::Copy) {
+                if self.video.is_a_copy() {
                     push!("-noaccurate_seek");
                 }
             }
@@ -739,7 +807,7 @@ impl Command {
         // the way out, and putting the film's own clock back keeps both where
         // they belong.
         if let (Some(start), Output::Segments { .. }) = (self.input.start_at, &self.output)
-            && !matches!(self.video, VideoOutput::Copy)
+            && !self.video.is_a_copy()
         {
             push!("-ss");
             push!(&format_seconds(start));
@@ -808,12 +876,21 @@ impl Command {
 
         match &self.video {
             VideoOutput::None => {}
-            VideoOutput::Copy => {
+            VideoOutput::Copy | VideoOutput::CopyWithoutAddedGrain => {
                 push!("-c:v");
                 push!("copy");
-                if matches!(self.output, Output::Segments { .. }) {
+                let chain: Vec<&str> = [
+                    matches!(self.video, VideoOutput::CopyWithoutAddedGrain)
+                        .then_some(DROPS_THE_ADDED_GRAIN),
+                    matches!(self.output, Output::Segments { .. })
+                        .then_some(COPIED_LASTS_UNTIL_THE_NEXT),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                if !chain.is_empty() {
                     push!("-bsf:v");
-                    push!(COPIED_LASTS_UNTIL_THE_NEXT);
+                    push!(&chain.join(","));
                 }
             }
             VideoOutput::Encode(encode) => {
@@ -1112,19 +1189,22 @@ pub(crate) fn labelled(encoder: &str) -> &'static [&'static str] {
 /// `until_it_comes_down` stops a card's chain where the picture comes down to
 /// the processor, for a subtitle laid there before it goes back up.
 fn picture_filter_chain(encode: &VideoEncode, until_it_comes_down: bool) -> Option<String> {
+    let cleaned = encode.cleaned_by_the_processor();
+
     if let Some((card, reads_the_film)) = encode.card() {
-        let filters = match until_it_comes_down {
-            true => card.filters_until_it_comes_down(
-                encode.sizing(),
-                encode.tone_map,
-                reads_the_film,
-            ),
-            false => card.filters_for(encode.sizing(), encode.tone_map, reads_the_film),
+        let treatment = encode.treatment();
+        // Already at its size when the processor cleaned it.
+        let sizing = match cleaned {
+            Some(_) => Sizing::default(),
+            None => encode.sizing(),
         };
+        let mut filters = cleaned.unwrap_or_default();
+        filters.extend(match until_it_comes_down {
+            true => card.filters_until_it_comes_down(sizing, &treatment, reads_the_film),
+            false => card.filters_for(sizing, &treatment, reads_the_film),
+        });
         return (!filters.is_empty()).then(|| filters.join(","));
     }
-
-    let mut filters: Vec<String> = Vec::new();
 
     // Made smaller first, converted afterwards. Converting colours is the most
     // expensive thing done to a picture, since every pixel passes through a
@@ -1136,9 +1216,13 @@ fn picture_filter_chain(encode: &VideoEncode, until_it_comes_down: bool) -> Opti
     // The other order is marginally more correct on paper, the picture being
     // resized while still in its wide range. Nobody can see the difference,
     // and everybody can see a film that stutters.
-    if let Some(height) = encode.scale_to_height {
-        filters.push(format!("scale=-2:{height}"));
-    }
+    let mut filters = cleaned.unwrap_or_else(|| {
+        encode
+            .scale_to_height
+            .map(|height| format!("scale=-2:{height}"))
+            .into_iter()
+            .collect()
+    });
     if let Some(brightness) = encode.tone_map {
         filters.push(crate::wide_gamut::processor_filter(brightness));
     }
@@ -1243,7 +1327,10 @@ fn format_seconds(value: Millis) -> String {
 
 #[cfg(test)]
 mod tests {
+    use melyxar_core::user::GrainReduction;
+
     use super::*;
+    use crate::grain::Effort;
 
     fn arguments(command: &Command) -> Vec<String> {
         command
@@ -1949,6 +2036,81 @@ mod tests {
         assert!(!filters.contains("hwupload"), "{filters}");
     }
 
+    /// The picture filters of a film made again this way.
+    fn picture_filters(encode: VideoEncode) -> String {
+        let args = arguments(
+            &Command::new(
+                Input::new("/media/film.mkv"),
+                Output::File(PathBuf::from("/tmp/out.mp4")),
+            )
+            .with_video(VideoOutput::Encode(encode)),
+        );
+        args[position(&args, "-vf").expect("a filter chain is present") + 1].clone()
+    }
+
+    #[test]
+    fn grain_the_processor_takes_off_is_gone_before_the_card_is_handed_the_picture() {
+        let cleaned = |encode: VideoEncode| VideoEncode {
+            grain: Some(Degrain::OnTheProcessor(GrainReduction::Normal)),
+            scale_to_height: Some(720),
+            ..encode
+        };
+        // At its final size, and that size given once.
+        let on_a_card = VideoEncode::on_a_card(&a_card(), "h264", false).expect("proved");
+        assert_eq!(
+            picture_filters(cleaned(on_a_card)),
+            "scale=-2:720,hqdn3d=5:4:9:7,format=nv12,hwupload"
+        );
+        // And before the colours are converted, where no card has a part.
+        let converted = VideoEncode {
+            tone_map: Some(WideGamutLevel::default()),
+            ..cleaned(VideoEncode::software_h264())
+        };
+        let filters = picture_filters(converted);
+        assert!(filters.starts_with("scale=-2:720,hqdn3d=5:4:9:7,zscale="), "{filters}");
+        assert_eq!(filters.matches("scale=-2:").count(), 1, "{filters}");
+    }
+
+    #[test]
+    fn grain_the_card_takes_off_leaves_the_picture_on_it_in_the_bits_asked_for() {
+        let card = Card {
+            grain: crate::hardware::test_cards::takes_grain_off(crate::hardware::GrainRecipe::WhereItIs),
+            ..a_card()
+        };
+        let encode = VideoEncode {
+            grain: Some(Degrain::OnTheCard(GrainReduction::Strong, Effort::Light)),
+            ten_bits: true,
+            ..VideoEncode::on_a_card(&card, "hevc", true).expect("proved")
+        };
+        assert_eq!(
+            picture_filters(encode),
+            "hwmap=derive_device=vulkan,degrain_vulkan=strength=1.4:quality=light:format=p010,\
+             hwmap=derive_device=vaapi:reverse=1,format=vaapi"
+        );
+    }
+
+    #[test]
+    fn a_film_asking_for_grain_is_read_without_it_when_it_is_made_again() {
+        let read = |leaves_out_added_grain| {
+            let encode = VideoEncode {
+                leaves_out_added_grain,
+                ..VideoEncode::on_a_card(&a_card(), "h264", true).expect("proved")
+            };
+            arguments(
+                &Command::new(
+                    Input::new("/media/film.mkv"),
+                    Output::File(PathBuf::from("/tmp/out.mp4")),
+                )
+                .with_video(VideoOutput::Encode(encode)),
+            )
+        };
+        let args = read(true);
+        let said = position(&args, "-export_side_data").expect("the grain is set aside");
+        assert_eq!(args[said + 1], "film_grain");
+        assert!(said < position(&args, "-i").expect("an input"), "said of the film before it is opened");
+        assert_eq!(position(&read(false), "-export_side_data"), None);
+    }
+
     /// The picture filters of a film framed 1920 by 1080 whose picture is the
     /// 800 lines in the middle, rebuilt by `card`.
     fn cut_filters(card: &Card, reads_the_film: bool, tone_map: bool, height: Option<i32>) -> String {
@@ -2460,6 +2622,97 @@ mod tests {
         )
         .with_video(VideoOutput::Copy);
         assert_eq!(filter(&to_a_file), None, "only the segment writer checks the joins");
+    }
+
+    #[test]
+    fn a_film_copied_without_its_added_grain_no_longer_asks_for_it() {
+        let bitstream_filters = |output: Output| {
+            let args = arguments(
+                &Command::new(Input::new("/media/film.mkv"), output)
+                    .with_video(VideoOutput::CopyWithoutAddedGrain),
+            );
+            assert_eq!(args[position(&args, "-c:v").expect("a codec is said") + 1], "copy");
+            args[position(&args, "-bsf:v").expect("the picture is filtered") + 1].clone()
+        };
+        assert_eq!(
+            bitstream_filters(Output::File(PathBuf::from("/tmp/out.mp4"))),
+            DROPS_THE_ADDED_GRAIN
+        );
+        // In segments, along with what every copied picture goes through.
+        let segments = segments_of(Input::new("/media/film.mkv")).output;
+        assert_eq!(
+            bitstream_filters(segments),
+            format!("{DROPS_THE_ADDED_GRAIN},{COPIED_LASTS_UNTIL_THE_NEXT}")
+        );
+
+        // After a jump, a copy like any other: nothing is trimmed off it.
+        let after_a_jump = |video| {
+            arguments(
+                &segments_of(Input::new("/media/film.mkv").starting_at(Millis::new(20_000)))
+                    .with_video(video),
+            )
+        };
+        let jumped = after_a_jump(VideoOutput::CopyWithoutAddedGrain);
+        let as_it_is = after_a_jump(VideoOutput::Copy);
+        let without_the_filters = |args: &[String]| {
+            let at = position(args, "-bsf:v").expect("the picture is filtered");
+            [&args[..at], &args[at + 2..]].concat()
+        };
+        assert_eq!(without_the_filters(&jumped), without_the_filters(&as_it_is));
+    }
+
+    #[tokio::test]
+    async fn an_av1_film_copied_without_its_added_grain_shows_the_pictures_it_was_stored_with() {
+        // Shown to the player itself, which is all that counts: the copy is
+        // read as any film is, the film itself with its grain left aside.
+        let tools = crate::testing::tools();
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let film = directory.path().join("film.mkv");
+        let made = tokio::process::Command::new(&tools.ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=320x180:rate=24:duration=1")
+            .args(["-c:v", "libsvtav1", "-preset", "12", "-svtav1-params", "film-grain=20"])
+            .arg(&film)
+            .output()
+            .await
+            .expect("the tool runs");
+        assert!(made.status.success());
+
+        let copy = directory.path().join("copy.mp4");
+        let command = Command::new(Input::new(&film), Output::File(copy.clone()))
+            .with_video(VideoOutput::CopyWithoutAddedGrain);
+        crate::process::RunningProcess::start(&tools, &command, None)
+            .expect("the tool starts")
+            .wait()
+            .await
+            .expect("the copy is made");
+
+        let pictures = |file: PathBuf, before: &'static [&'static str]| {
+            let ffmpeg = tools.ffmpeg.clone();
+            async move {
+                let shown = tokio::process::Command::new(ffmpeg)
+                    .args(["-hide_banner", "-loglevel", "error"])
+                    .args(before)
+                    .arg("-i")
+                    .arg(file)
+                    .args(["-f", "framehash", "-hash", "crc32", "-"])
+                    .output()
+                    .await
+                    .expect("the tool runs");
+                assert!(shown.status.success());
+                String::from_utf8_lossy(&shown.stdout)
+                    .lines()
+                    .filter(|line| !line.starts_with('#'))
+                    .filter_map(|line| line.rsplit(',').next().map(str::to_string))
+                    .collect::<Vec<String>>()
+            }
+        };
+        let with_its_grain = pictures(film.clone(), &[]).await;
+        let without = pictures(film, &["-export_side_data", "film_grain"]).await;
+        let copied = pictures(copy, &[]).await;
+        assert_eq!(copied.len(), 24);
+        assert_eq!(copied, without);
+        assert_ne!(copied, with_its_grain, "there was grain to leave out");
     }
 
     #[test]

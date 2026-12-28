@@ -25,25 +25,35 @@
 //!
 //! What every card shares lives here and in the files beside it: what a card
 //! is, the search that proves it (`search`), and the trials it is put through
-//! (`trials`). What one maker's cards need lives in the file of the path they
-//! are driven by, and nowhere else: `vaapi` for Intel's and AMD's, `cuda` for
-//! Nvidia's. Each answers the same list of questions, the `Driver` trait, so a
-//! fix made for one maker's cards is made where nothing of another's can be
-//! reached, and a path that forgets a question does not build.
+//! (`trials`). The grain of films is proved apart (`grain_search`,
+//! `grain_trials`), once somebody wants it gone, and how much of a card that
+//! takes is worked out in `pace`. What one maker's cards need lives in the
+//! file of the path they are driven by, and nowhere else: `vaapi` for Intel's
+//! and AMD's, `cuda` for Nvidia's. Each answers the same list of questions,
+//! the `Driver` trait, so a fix made for one maker's cards is made where
+//! nothing of another's can be reached, and a path that forgets a question
+//! does not build.
 
 mod cuda;
+mod grain_search;
+mod grain_trials;
+mod pace;
 mod search;
 mod trials;
 mod vaapi;
 
+pub use grain_search::GrainSearch;
+pub use pace::GrainPace;
 pub use search::{CardSearch, Trial};
 pub(crate) use trials::{A_GENERATED_PICTURE_SIZE, LOOKED_AT_HEIGHT, TRIAL_HEIGHT};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use melyxar_core::user::WideGamutLevel;
+use melyxar_core::user::{GrainReduction, WideGamutLevel};
 use serde::Serialize;
+
+use crate::grain::{card_filter, Effort};
 
 /// The name the tool gives the card inside one invocation.
 const DEVICE_NAME: &str = "card";
@@ -110,17 +120,17 @@ pub(crate) trait Driver: Sync {
     /// The ways this path converts wide gamut colour, best first.
     fn recipes(&self) -> &'static [ToneMapping];
 
+    /// The ways one of its cards may take the grain off a film, best first.
+    fn grain_recipes(&self, card: &Card) -> &'static [GrainRecipe];
+
     /// What to put before the input so the tool opens the card, and reads
-    /// the film on it when it does, colours converted by `recipe` when they
-    /// are.
+    /// the film on it when it does.
     ///
     /// Reading is an option of the input, and an option of the input placed
     /// after it applies to nothing.
-    fn opening(&self, card: &Card, reads_the_film: bool, recipe: Option<ToneMapping>)
-        -> Vec<String>;
+    fn opening(&self, card: &Card, reads_the_film: bool, treatment: &Treatment) -> Vec<String>;
 
-    /// The filters the picture goes through, colours converted by `recipe`
-    /// when they are.
+    /// The filters the picture goes through.
     ///
     /// Where the picture comes from changes the chain entirely. A film the card
     /// read itself is already up there, and asking to hand it up again is how a
@@ -130,19 +140,18 @@ pub(crate) trait Driver: Sync {
         &self,
         card: &Card,
         sizing: Sizing,
-        recipe: Option<ToneMapping>,
-        brightness: WideGamutLevel,
+        treatment: &Treatment,
         reads_the_film: bool,
     ) -> Vec<String>;
 
     /// What hands the picture back up to the card once it came down to the
     /// processor, for a recipe after which the encoder wants it on the card.
     /// It goes last, after a subtitle the processor lays on the way.
-    fn back_up(&self, recipe: Option<ToneMapping>) -> Option<&'static str>;
+    fn back_up(&self, card: &Card, treatment: &Treatment) -> Option<&'static str>;
 
-    /// Whether the card reads a film in one codec for itself, colours
-    /// converted by `recipe` when they are.
-    fn reads_for(&self, card: &Card, codec: &str, recipe: Option<ToneMapping>) -> bool;
+    /// Whether the card reads a film in one codec for itself, for what is
+    /// then done to its picture.
+    fn reads_for(&self, card: &Card, codec: &str, treatment: &Treatment) -> bool;
 
     /// What the encoder is told about the card it runs on.
     fn encoder_arguments(&self, card: &Card) -> Vec<String>;
@@ -227,6 +236,87 @@ impl Sizing {
         match self.cut {
             Some(Cut { out: (width, height), .. }) => Some(format!("w={width}:h={height}")),
             None => self.height.map(|height| format!("w=-2:h={height}")),
+        }
+    }
+}
+
+/// What a card does to the picture on its way to its encoder, beyond giving it
+/// its size.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Treatment {
+    /// Its wide gamut colour converted to standard range, as bright as this
+    /// says.
+    pub tone_map: Option<WideGamutLevel>,
+    /// This much of its grain taken off, with this much work.
+    pub grain: Option<(GrainReduction, Effort)>,
+    /// Handed to the encoder in ten bits rather than eight: what a picture
+    /// needs to keep its wide gamut colour, and what keeps a sky smooth once
+    /// no grain hides its steps. A picture whose colours are converted comes
+    /// out in eight whatever this says.
+    pub ten_bits: bool,
+}
+
+impl Treatment {
+    /// Nothing but its colours converted.
+    pub fn converted(brightness: WideGamutLevel) -> Self {
+        Self {
+            tone_map: Some(brightness),
+            ..Self::default()
+        }
+    }
+
+    /// The layout the encoder is handed the picture in.
+    fn layout(&self) -> &'static str {
+        match self.ten_bits && self.tone_map.is_none() {
+            true => TEN_BITS,
+            false => EIGHT_BITS,
+        }
+    }
+}
+
+/// The layouts encoders take, of eight bits and of ten.
+const EIGHT_BITS: &str = "nv12";
+const TEN_BITS: &str = "p010";
+
+/// How a card takes the grain off a film.
+///
+/// A recipe for the same reason as the conversion of colours: the filter is
+/// one, and runs on Vulkan, but how the picture reaches it and leaves it is
+/// each path's business.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GrainRecipe {
+    /// The card's own reader reads the film, the picture passes to Vulkan
+    /// where it is, and back to the card once cleaned.
+    WhereItIs,
+    /// Vulkan reads the film, or is handed what the processor read, and the
+    /// cleaned picture comes down to the processor on its way to the encoder.
+    ThroughVulkan,
+}
+
+/// How a card takes the grain off films, and how far it was proved to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GrainRemoval {
+    pub recipe: GrainRecipe,
+    /// Whether a picture of ten bits goes through whole, which a film keeping
+    /// its wide gamut colour needs.
+    pub in_ten_bits: bool,
+    /// Whether the card then converts the colours of what it cleaned.
+    pub before_converting: bool,
+    /// The codecs Vulkan was proved to read for it.
+    pub read_by_vulkan: BTreeSet<String>,
+    pub pace: GrainPace,
+}
+
+impl GrainRemoval {
+    /// A way of doing it not proved to do anything yet.
+    fn unproved(recipe: GrainRecipe) -> Self {
+        Self {
+            recipe,
+            in_ten_bits: false,
+            before_converting: false,
+            read_by_vulkan: BTreeSet::new(),
+            pace: GrainPace::default(),
         }
     }
 }
@@ -358,6 +448,14 @@ pub struct Card {
     /// on it and up again was measured to hold gigabytes and to run at a
     /// fraction of real time.
     pub picture_subtitle_layout: Option<String>,
+    /// Codecs proved to come out of this card in ten bits, still saying which
+    /// wide gamut colours they carry: what a film rebuilt without being
+    /// converted is written in.
+    pub ten_bit_encoders: BTreeSet<String>,
+    /// How the card takes the grain off a film, when one way was proved to.
+    /// The one thing not proved as the server starts: [`GrainSearch`] is
+    /// asked for it, once somebody wants it.
+    pub grain: Option<GrainRemoval>,
 }
 
 impl Card {
@@ -380,6 +478,8 @@ impl Card {
             can_scale: true,
             tone_mapping: None,
             picture_subtitle_layout: None,
+            ten_bit_encoders: BTreeSet::new(),
+            grain: None,
         }
     }
 
@@ -394,30 +494,81 @@ impl Card {
         self.tone_mapping.is_some()
     }
 
-    /// Whether the picture comes down to the processor once its colours are
-    /// converted, which is where a subtitle is then laid on it.
-    pub fn brings_the_picture_down(&self, tone_map: bool) -> bool {
-        tone_map
-            && self
-                .tone_mapping
-                .is_some_and(ToneMapping::brings_the_picture_down)
+    /// The recipe that converts the colours, when they are to be.
+    fn conversion(&self, treatment: &Treatment) -> Option<ToneMapping> {
+        self.tone_mapping.filter(|_| treatment.tone_map.is_some())
+    }
+
+    /// The recipe that takes the grain off, when it is to be.
+    fn grain_recipe(&self, treatment: &Treatment) -> Option<GrainRecipe> {
+        self.grain
+            .as_ref()
+            .filter(|_| treatment.grain.is_some())
+            .map(|grain| grain.recipe)
+    }
+
+    /// Whether the card was proved to take the grain off a film along with
+    /// everything else asked of its picture.
+    pub fn takes_the_grain_off(&self, treatment: &Treatment) -> bool {
+        self.grain.as_ref().is_some_and(|grain| {
+            match (treatment.tone_map.is_some(), treatment.ten_bits) {
+                (true, _) => grain.before_converting,
+                (false, true) => grain.in_ten_bits,
+                (false, false) => true,
+            }
+        })
+    }
+
+    /// Whether Vulkan was proved to read a codec for the filter that takes the
+    /// grain off, which takes a picture from Vulkan alone. What converts
+    /// colours takes one from anywhere, so its trial passes just as well with
+    /// the processor reading in Vulkan's place.
+    fn vulkan_reads_to_clean(&self, codec: &str) -> bool {
+        self.grain
+            .as_ref()
+            .is_some_and(|grain| grain.read_by_vulkan.contains(codec))
+    }
+
+    /// Whether the card was proved to write a codec in ten bits, its wide
+    /// gamut colours still told.
+    pub fn writes_ten_bits(&self, codec: &str) -> bool {
+        self.ten_bit_encoders.contains(codec)
+    }
+
+    /// Whether the picture comes down to the processor on its way to the
+    /// encoder, which is where a subtitle is then laid on it.
+    pub fn brings_the_picture_down(&self, treatment: &Treatment) -> bool {
+        match self.conversion(treatment) {
+            Some(recipe) => recipe.brings_the_picture_down(),
+            None => self.grain_recipe(treatment) == Some(GrainRecipe::ThroughVulkan),
+        }
     }
 
     /// Whether a film with a subtitle made of pictures can be rebuilt here:
     /// the card lays it when it was proved to, and the processor does when
     /// the picture comes down to it anyway, at its final size, which costs
     /// next to nothing.
-    pub fn takes_a_picture_subtitle(&self, tone_map: bool) -> bool {
+    pub fn takes_a_picture_subtitle(&self, treatment: &Treatment) -> bool {
         self.picture_subtitle_layout.is_some()
-            || self.brings_the_picture_down(tone_map)
-            || self.lays_on_vulkan(tone_map)
+            || self.brings_the_picture_down(treatment)
+            || self.lays_on_vulkan(treatment)
     }
 
-    /// Whether a subtitle made of pictures is laid by Vulkan on the card,
-    /// given whether the colours are converted: the recipe that converts them
-    /// keeps the picture there, and proved it lays one at its trial.
-    pub fn lays_on_vulkan(&self, tone_map: bool) -> bool {
-        tone_map && self.tone_mapping.is_some_and(ToneMapping::lays_on_vulkan)
+    /// Whether a subtitle made of pictures is laid by Vulkan on the card: the
+    /// recipe that converts the colours keeps the picture there, and proved it
+    /// lays one at its trial.
+    pub fn lays_on_vulkan(&self, treatment: &Treatment) -> bool {
+        self.conversion(treatment).is_some_and(ToneMapping::lays_on_vulkan)
+    }
+
+    /// Whether a film that says its picture sits inside a larger frame can be
+    /// read by the card: what follows the reading has to cut it out.
+    pub fn cuts_what_it_reads(&self, treatment: &Treatment) -> bool {
+        match self.conversion(treatment) {
+            // Vulkan's conversion cuts and sizes in one pass.
+            Some(recipe) if !recipe.fed_by_the_cards_own_reader() => true,
+            _ => self.can_scale && self.grain_recipe(treatment) != Some(GrainRecipe::ThroughVulkan),
+        }
     }
 
     /// The encoder that produces one codec here, when this card produces it.
@@ -430,13 +581,11 @@ impl Card {
         self.decoders.contains(codec)
     }
 
-    /// Whether the card reads a film in one codec for itself, given whether
-    /// its colours are converted: the recipe that converts them can read it
-    /// with something other than the card's own reader.
-    pub fn reads_for(&self, codec: &str, tone_map: bool) -> bool {
-        self.way
-            .driver()
-            .reads_for(self, codec, self.tone_mapping.filter(|_| tone_map))
+    /// Whether the card reads a film in one codec for itself, given what is
+    /// then done to its picture: the recipes that work on Vulkan read it with
+    /// something other than the card's own reader.
+    pub fn reads_for(&self, codec: &str, treatment: &Treatment) -> bool {
+        self.way.driver().reads_for(self, codec, treatment)
     }
 
     /// Where the server reads how busy the card is.
@@ -478,30 +627,21 @@ impl Card {
 
     /// What to put before the input so the tool opens the card, and reads the
     /// film on it when it does.
-    pub fn opening_arguments(&self, reads_the_film: bool, tone_map: bool) -> Vec<String> {
-        self.opening(reads_the_film, self.tone_mapping.filter(|_| tone_map))
+    pub fn opening_arguments(&self, reads_the_film: bool, treatment: &Treatment) -> Vec<String> {
+        self.way.driver().opening(self, reads_the_film, treatment)
     }
 
-    /// The same opening, for one given recipe, which is how a recipe is tried
-    /// before the card keeps it.
-    fn opening(&self, reads_the_film: bool, recipe: Option<ToneMapping>) -> Vec<String> {
-        self.way.driver().opening(self, reads_the_film, recipe)
-    }
-
-    /// The filters the picture goes through on the card, its colours
-    /// converted to the brightness in `tone_map` when they are.
+    /// The filters the picture goes through on the card, handed back up to it
+    /// at the end when they brought it down.
     pub fn filters_for(
         &self,
         sizing: impl Into<Sizing>,
-        tone_map: Option<WideGamutLevel>,
+        treatment: &Treatment,
         reads_the_film: bool,
     ) -> Vec<String> {
-        self.chain(
-            sizing.into(),
-            self.tone_mapping.filter(|_| tone_map.is_some()),
-            tone_map.unwrap_or_default(),
-            reads_the_film,
-        )
+        let mut filters = self.filters_until_it_comes_down(sizing, treatment, reads_the_film);
+        filters.extend(self.back_up(treatment).map(str::to_string));
+        filters
     }
 
     /// The same filters, stopped where the picture comes down to the
@@ -509,39 +649,18 @@ impl Card {
     pub fn filters_until_it_comes_down(
         &self,
         sizing: impl Into<Sizing>,
-        tone_map: Option<WideGamutLevel>,
+        treatment: &Treatment,
         reads_the_film: bool,
     ) -> Vec<String> {
-        self.way.driver().chain(
-            self,
-            sizing.into(),
-            self.tone_mapping.filter(|_| tone_map.is_some()),
-            tone_map.unwrap_or_default(),
-            reads_the_film,
-        )
+        self.way
+            .driver()
+            .chain(self, sizing.into(), treatment, reads_the_film)
     }
 
     /// What hands the picture back up to the card after it came down, when
     /// the encoder wants it there.
-    pub fn back_up(&self, tone_map: bool) -> Option<&'static str> {
-        self.way
-            .driver()
-            .back_up(self.tone_mapping.filter(|_| tone_map))
-    }
-
-    /// The same chain, for one given recipe, handed back up to the card at
-    /// the end when the recipe brought it down.
-    fn chain(
-        &self,
-        sizing: Sizing,
-        recipe: Option<ToneMapping>,
-        brightness: WideGamutLevel,
-        reads_the_film: bool,
-    ) -> Vec<String> {
-        let driver = self.way.driver();
-        let mut filters = driver.chain(self, sizing, recipe, brightness, reads_the_film);
-        filters.extend(driver.back_up(recipe).map(str::to_string));
-        filters
+    pub fn back_up(&self, treatment: &Treatment) -> Option<&'static str> {
+        self.way.driver().back_up(self, treatment)
     }
 }
 
@@ -632,32 +751,71 @@ fn converted_by_vulkan_and_brought_down(
     ]
 }
 
+/// What hands a picture the processor read up to the device the filters work
+/// on, with all its bits: wide gamut colour arrives with ten to a channel, and
+/// handed up in eight it would lose exactly what is about to be worked on.
+fn handed_up_whole() -> [String; 2] {
+    [format!("format={TEN_BITS}"), "hwupload".to_string()]
+}
+
+/// Vulkan taking the grain off, and what is left to do of the sizing.
+///
+/// Made smaller first when it is to be, which is fewer points to clean and
+/// takes some of the grain with it. Not a picture still in its frame: Vulkan's
+/// own filter cannot cut one out, and what follows does both.
+fn cleaned_by_vulkan(
+    sizing: Sizing,
+    (reduction, effort): (GrainReduction, Effort),
+    layout: Option<&str>,
+) -> (Vec<String>, Sizing) {
+    let mut filters = Vec::new();
+    let left = match sizing.cut {
+        Some(_) => sizing,
+        None => {
+            filters.extend(sizing.size().map(|size| format!("scale_vulkan={size}")));
+            Sizing::default()
+        }
+    };
+    filters.push(card_filter(reduction, effort, layout));
+    (filters, left)
+}
+
+/// Vulkan taking the grain off a picture that then comes down to the
+/// processor, in the layout the encoder takes.
+fn cleaned_by_vulkan_and_brought_down(
+    sizing: Sizing,
+    grain: (GrainReduction, Effort),
+    layout: &str,
+    reads_the_film: bool,
+) -> Vec<String> {
+    let mut filters = Vec::new();
+    if !reads_the_film {
+        filters.extend(handed_up_whole());
+    }
+    filters.extend(cleaned_by_vulkan(sizing, grain, Some(layout)).0);
+    filters.extend(["hwdownload".to_string(), format!("format={layout}")]);
+    filters
+}
+
 /// The part of a chain every path shares: the picture handed up when the
 /// processor read it, and made smaller on the card by its own filter.
 ///
-/// `keeps_ten_bits` is for a picture whose colours are converted next on the
-/// card: the conversion starts from those bits.
+/// `layout` is the one the encoder takes, left out for a picture that has more
+/// done to it first on the card: that starts from the bits it has.
 fn handed_up_and_made_smaller(
     card: &Card,
     sizing: Sizing,
-    keeps_ten_bits: bool,
+    layout: Option<&str>,
     reads_the_film: bool,
 ) -> Vec<String> {
     let way = card.way.as_str();
     let mut filters = Vec::new();
 
     if !reads_the_film {
-        // Wide gamut colour arrives with ten bits to a channel, and handing
-        // it up as eight would throw away exactly what is about to be
-        // converted.
-        filters.push(
-            match keeps_ten_bits {
-                true => "format=p010",
-                false => "format=nv12",
-            }
-            .to_string(),
-        );
-        filters.push("hwupload".to_string());
+        filters.extend([
+            format!("format={}", layout.unwrap_or(TEN_BITS)),
+            "hwupload".to_string(),
+        ]);
     }
 
     // Made smaller first for the same reason as in software: converting
@@ -667,18 +825,21 @@ fn handed_up_and_made_smaller(
     // A picture cut out of its frame is always given its size: the card's
     // filter reads the cut the film asks for, but would size what comes out by
     // the whole frame, and stretch the picture to it.
-    match (sizing.size().filter(|_| card.can_scale), keeps_ten_bits) {
-        // Converting the colours is what leaves the picture in the layout the
-        // encoder takes, so the resize before it must not throw away the bits
-        // that conversion works from.
-        (Some(size), true) => filters.push(format!("scale_{way}={size}")),
-        (Some(size), false) => filters.push(format!("scale_{way}={size}:format=nv12")),
+    match (sizing.size().filter(|_| card.can_scale), layout) {
+        // Something else leaves the picture in the layout the encoder takes,
+        // so the resize before it must not throw away the bits it works from.
+        (Some(size), None) => filters.push(format!("scale_{way}={size}")),
+        (Some(size), Some(layout)) => {
+            filters.push(format!("scale_{way}={size}:format={layout}"));
+        }
         // A film the card read itself is handed over in the layout it was
         // written in, and anything worth a card is written with ten bits to a
         // channel where the encoder takes eight. One more pass on the card
         // costs nothing measurable; leaving it out is a refusal in the middle
         // of somebody's film.
-        (None, false) if reads_the_film => filters.push(format!("scale_{way}=format=nv12")),
+        (None, Some(layout)) if reads_the_film => {
+            filters.push(format!("scale_{way}=format={layout}"));
+        }
         (None, _) => {}
     }
 
@@ -690,8 +851,36 @@ fn handed_up_and_made_smaller(
 pub(crate) mod test_cards {
     use super::*;
 
+    /// Nothing done to the picture.
+    pub(crate) const PLAIN: Treatment = Treatment {
+        tone_map: None,
+        grain: None,
+        ten_bits: false,
+    };
+
     /// Colours converted, at the step every account starts on.
-    pub(crate) const CONVERTED: Option<WideGamutLevel> = Some(WideGamutLevel::STANDARD);
+    pub(crate) const CONVERTED: Treatment = Treatment {
+        tone_map: Some(WideGamutLevel::STANDARD),
+        ..PLAIN
+    };
+
+    /// Its grain taken off, and nothing else.
+    pub(crate) const CLEANED: Treatment = Treatment {
+        grain: Some((GrainReduction::Normal, Effort::Full)),
+        ..PLAIN
+    };
+
+    /// What a card is told apart by once it was proved to take the grain off
+    /// everything it is asked to.
+    pub(crate) fn takes_grain_off(recipe: GrainRecipe) -> Option<GrainRemoval> {
+        Some(GrainRemoval {
+            recipe,
+            in_ten_bits: true,
+            before_converting: true,
+            read_by_vulkan: ["h264".to_string(), "hevc".to_string()].into_iter().collect(),
+            pace: GrainPace::default(),
+        })
+    }
 
     /// An Intel card, with a say in what it was proved able to do.
     pub(crate) fn intel(can_scale: bool, can_tone_map: bool) -> Card {

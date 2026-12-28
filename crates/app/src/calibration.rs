@@ -24,7 +24,8 @@ use std::sync::{LazyLock, Mutex};
 
 use melyxar_core::id::{DeviceId, PlaybackClientId};
 use melyxar_core::time::Millis;
-use melyxar_ffmpeg::RunningProcess;
+use melyxar_core::user::WideGamutLevel;
+use melyxar_ffmpeg::{RunningProcess, Treatment};
 
 pub use melyxar_database::calibration::{CodecResult, DeviceCalibration, Measurement};
 
@@ -183,7 +184,13 @@ async fn what_to_measure_against(
             native_height: film.height,
             frame_rate: film.frame_rate.unwrap_or(FRAME_RATE_WHEN_UNREAD),
             wide_gamut: film.wide_gamut,
-            card_reads_it: card.is_some_and(|card| card.reads_for(&film.codec, film.wide_gamut)),
+            card_reads_it: card.is_some_and(|card| {
+                let treatment = Treatment {
+                    tone_map: film.wide_gamut.then_some(WideGamutLevel::STANDARD),
+                    ..Treatment::default()
+                };
+                card.reads_for(&film.codec, &treatment)
+            }),
             source: film.path,
             named,
         });
@@ -239,7 +246,7 @@ fn video_encode_for(
     // decode, which the brightness of its picture does not change.
     encode.tone_map = against
         .wide_gamut
-        .then_some(melyxar_core::user::WideGamutLevel::STANDARD);
+        .then_some(WideGamutLevel::STANDARD);
     encode.max_bitrate = Some(crate::playback::rate_for(Some(height), codec));
     Ok(encode)
 }

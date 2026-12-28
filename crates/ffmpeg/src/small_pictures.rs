@@ -19,7 +19,7 @@ use std::path::Path;
 use melyxar_core::time::Millis;
 use tokio::process::Command as TokioCommand;
 
-use crate::hardware::Card;
+use crate::hardware::{Card, Treatment};
 use crate::process::AskedToStop;
 use crate::{FfmpegError, Result};
 
@@ -49,7 +49,7 @@ pub fn small_pictures_arguments(
         .collect();
     if let Some(card) = card {
         arguments.extend(
-            card.opening_arguments(true, false)
+            card.opening_arguments(true, &Treatment::default())
                 .into_iter()
                 .map(OsString::from),
         );
@@ -59,7 +59,11 @@ pub fn small_pictures_arguments(
     // that is then thrown away.
     let mut filters = vec![format!("fps={PICTURES_A_SECOND}")];
     if let Some(card) = card {
-        filters.extend(card.filters_until_it_comes_down(Some(MADE_SMALL_ON_THE_CARD), None, true));
+        filters.extend(card.filters_until_it_comes_down(
+            Some(MADE_SMALL_ON_THE_CARD),
+            &Treatment::default(),
+            true,
+        ));
         filters.extend(["hwdownload".to_string(), "format=nv12".to_string()]);
     }
     filters.push(format!("scale={SIDE}:{SIDE}:flags=area"));

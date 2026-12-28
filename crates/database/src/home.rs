@@ -1305,6 +1305,7 @@ mod tests {
                 reference_frames: None,
                 color: ColorInfo::default(),
                 hdr,
+                asks_for_grain: None,
             }),
         };
         let audio = |source_id: MediaSourceId, channels: i32, profile: Option<&str>| Track {

@@ -683,6 +683,7 @@ mod tests {
                 reference_frames: None,
                 color: ColorInfo::default(),
                 hdr: None,
+                asks_for_grain: None,
             }),
         }
     }

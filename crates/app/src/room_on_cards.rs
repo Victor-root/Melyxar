@@ -65,6 +65,11 @@ pub(crate) fn take(cards: Vec<Card>, holds: u64, at_least: u64) -> Option<Held> 
     })
 }
 
+/// Whether a model is on any of the cards right now.
+pub(crate) fn holds_a_model() -> bool {
+    on_the_cards(|cards| cards.values().any(|on_it| on_it.held > 0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

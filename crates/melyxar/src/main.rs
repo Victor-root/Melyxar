@@ -528,6 +528,8 @@ async fn serve(config: Config) -> anyhow::Result<()> {
 
     // A subtitle titled forced in a file analysed before that title was read.
     melyxar_app::startup::mark_subtitles_titled_forced(&state).await;
+    let asking = melyxar_app::startup::ask_films_about_their_grain(&state);
+    melyxar_app::grain_proofs::prove_ahead(&state);
     melyxar_app::models::forget_what_is_no_longer_offered(&state).await;
 
     // How the server is reached, applied before the first connection.
@@ -564,6 +566,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     measuring.abort();
     watching.abort();
     folders.abort();
+    asking.abort();
     melyxar_app::watching::end_everything(&state).await;
     melyxar_app::activity::record(&state, melyxar_app::activity::Event::ServerStopped).await;
     tracing::info!(elapsed = ?stopping.elapsed(), "live lines ended");
@@ -579,6 +582,9 @@ async fn doctor(config: Config, as_json: bool) -> anyhow::Result<()> {
     let state = melyxar_app::startup::bring_up(config)
         .await
         .context("bringing the server up for the report")?;
+    // The one thing about the cards the start left aside: somebody asking for
+    // a report wants all of it.
+    melyxar_app::grain_proofs::prove_every_card(&state).await;
     let report = melyxar_app::diagnostics::collect(&state)
         .await
         .context("collecting the report")?;

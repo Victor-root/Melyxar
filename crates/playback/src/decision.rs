@@ -14,7 +14,7 @@ use melyxar_core::media::{
     AudioDetails, HdrFormat, MediaSource, SubtitleDetails, Track, TrackKind, VideoDetails, usual_sound,
 };
 use melyxar_core::time::Millis;
-use melyxar_core::user::{DownmixMethod, WideGamutChoice};
+use melyxar_core::user::{DownmixMethod, GrainReduction, WideGamutChoice};
 use serde::{Deserialize, Serialize};
 
 use crate::profile::ClientProfile;
@@ -99,11 +99,15 @@ pub enum Reason {
     WideGamutConversionChosen {
         format: HdrFormat,
     },
-    /// The picture is rebuilt for another reason, and a rebuilt picture is of
-    /// standard range: its wide gamut colour is converted on the way.
+    /// The picture is rebuilt for another reason, and nothing here rebuilds it
+    /// with the wide gamut colour this client shows: it is converted on the
+    /// way.
     WideGamutRebuiltAsStandard {
         format: HdrFormat,
     },
+    /// The viewer asked for the grain of films to be taken off, which means
+    /// making the picture again.
+    GrainReductionChosen,
     InterlacedPicture,
     BitrateTooHigh {
         bitrate: i64,
@@ -186,6 +190,67 @@ pub enum SubtitleDelivery {
     BurnIn,
 }
 
+/// Why a film keeps its grain although the viewer asked for it to be taken
+/// off.
+///
+/// Taking it off is a comfort, the only one a picture is rebuilt for: it never
+/// costs the viewer the film, nor what their screen shows best of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GrainStays {
+    /// Nothing here takes it off this film while somebody watches.
+    NothingTakesItOff,
+    /// What would is taken by the films being watched already.
+    TakenByOtherFilms,
+    /// The screen shows the wide gamut colour of the film, and the picture
+    /// would lose it.
+    WouldLoseWideGamut,
+    /// Each picture of the film holds two moments at once, and cannot be set
+    /// beside the ones around it.
+    Interlaced,
+}
+
+/// What is done about the grain of the film.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GrainOutcome {
+    /// Nobody asked for anything to be.
+    #[default]
+    LeftAlone,
+    /// Taken off as the picture is made again.
+    TakenOff,
+    /// The film carries none: it asks the player to add some, and is handed
+    /// over without asking.
+    NoLongerAdded,
+    /// Kept, though it was asked for it to go.
+    Stays(GrainStays),
+}
+
+/// What a picture the server makes again can be, for this film and this
+/// client: worked out from the cards of the machine beforehand, which the
+/// rules here know nothing of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MadeAgain {
+    /// Whether it can keep its wide gamut colour, in a codec the client shows
+    /// it in.
+    pub keeps_wide_gamut: bool,
+    /// Whether its grain can be taken off when it does, and why not.
+    pub cleans_wide_gamut: std::result::Result<(), GrainStays>,
+    /// The same for a picture of standard range, or converted to it.
+    pub cleans: std::result::Result<(), GrainStays>,
+}
+
+impl Default for MadeAgain {
+    /// A server whose cards do neither.
+    fn default() -> Self {
+        Self {
+            keeps_wide_gamut: false,
+            cleans_wide_gamut: Err(GrainStays::NothingTakesItOff),
+            cleans: Err(GrainStays::NothingTakesItOff),
+        }
+    }
+}
+
 /// The answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaybackDecision {
@@ -217,6 +282,8 @@ pub struct PlaybackDecision {
     /// whose handling was imposed: a flavour always converted, a picture
     /// rebuilt anyway, a server told never to convert.
     pub wide_gamut_follows_choice: bool,
+    /// What is done about the grain of the film.
+    pub grain: GrainOutcome,
     /// Every reason behind the answer, in the order they were found.
     pub reasons: Vec<Reason>,
 }
@@ -260,6 +327,10 @@ pub struct PlaybackRequest<'a> {
     /// How far the viewer moved the sound against the picture, later when
     /// positive. Zero leaves it where the file has it.
     pub sound_shift: Millis,
+    /// How much of the grain of the film the viewer wants taken off.
+    pub grain: GrainReduction,
+    /// What the picture can be if it is made again.
+    pub made_again: MadeAgain,
 }
 
 /// Decides how a source reaches a client.
@@ -283,11 +354,19 @@ pub fn decide(source: &MediaSource, request: &PlaybackRequest<'_>) -> PlaybackDe
         video_action
     };
 
-    // The colour last, because whether the picture is rebuilt anyway is part
-    // of the answer: a picture rebuilt for any reason comes out of standard
-    // range, and can only keep its colours by having them converted.
+    // A subtitle painted on is of standard range, and would have to be given a
+    // brightness of its own on a picture that is not.
+    let made_again = MadeAgain {
+        keeps_wide_gamut: request.made_again.keeps_wide_gamut && !subtitle_forces_burn,
+        ..request.made_again
+    };
+
+    // The colour once everything else is known, because whether the picture is
+    // rebuilt anyway is part of the answer: rebuilt for any reason, it only
+    // keeps its colours where something writes it with them.
     let colour = video.map_or(Colour::Standard, |(_, details)| {
-        wide_gamut_colour(details, request, video_action == StreamAction::Transcode)
+        let rebuilt = (video_action == StreamAction::Transcode).then_some(&made_again);
+        wide_gamut_colour(details, request, rebuilt)
     });
     let (conversion, wide_gamut_follows_choice) = match colour {
         Colour::Standard => (None, false),
@@ -301,6 +380,19 @@ pub fn decide(source: &MediaSource, request: &PlaybackRequest<'_>) -> PlaybackDe
             StreamAction::Transcode
         }
         None => video_action,
+    };
+
+    // The grain last of all: nothing else is given up for it, so everything
+    // else has to be settled first.
+    let grain = video.map_or(GrainOutcome::LeftAlone, |(_, details)| {
+        grain_of(details, request.grain, &made_again, details.hdr.is_some() && !tone_map)
+    });
+    let video_action = match (video_action, grain) {
+        (StreamAction::Copy, GrainOutcome::TakenOff) => {
+            reasons.push(Reason::GrainReductionChosen);
+            StreamAction::Transcode
+        }
+        _ => video_action,
     };
 
     let scale_to_height = match (request.profile.max_height, video) {
@@ -319,11 +411,17 @@ pub fn decide(source: &MediaSource, request: &PlaybackRequest<'_>) -> PlaybackDe
     let track_choice_forces_rebuild = !request.profile.can_switch_tracks_in_container
         && chose_a_non_default_audio_track(source, audio);
 
+    // A film that no longer asks for grain is copied by the tool, piece by
+    // piece: handed over whole, it would ask for it as ever.
+    let grain_no_longer_added =
+        video_action == StreamAction::Copy && grain == GrainOutcome::NoLongerAdded;
+
     // A film not handed over whole is fed in pieces, and a sound the client
     // decodes in a whole file is not always one it takes that way.
     let fed_in_pieces = video_action == StreamAction::Transcode
         || !container_supported
-        || track_choice_forces_rebuild;
+        || track_choice_forces_rebuild
+        || grain_no_longer_added;
     let audio_action = match audio {
         Some((_, details))
             if fed_in_pieces
@@ -342,7 +440,7 @@ pub fn decide(source: &MediaSource, request: &PlaybackRequest<'_>) -> PlaybackDe
         PlaybackMethod::FullTranscode
     } else if audio_action == StreamAction::Transcode {
         PlaybackMethod::TranscodeAudio
-    } else if !container_supported || track_choice_forces_rebuild {
+    } else if !container_supported || track_choice_forces_rebuild || grain_no_longer_added {
         if !container_supported && let Some(container) = &container {
             reasons.push(Reason::ContainerNotSupported {
                 container: container.clone(),
@@ -350,6 +448,9 @@ pub fn decide(source: &MediaSource, request: &PlaybackRequest<'_>) -> PlaybackDe
         }
         if track_choice_forces_rebuild {
             reasons.push(Reason::NonDefaultTrackSelected);
+        }
+        if grain_no_longer_added {
+            reasons.push(Reason::GrainReductionChosen);
         }
         PlaybackMethod::Remux
     } else {
@@ -385,6 +486,7 @@ pub fn decide(source: &MediaSource, request: &PlaybackRequest<'_>) -> PlaybackDe
         bitrate_ceiling,
         tone_map,
         wide_gamut_follows_choice,
+        grain,
         reasons,
     }
 }
@@ -511,19 +613,51 @@ enum Colour {
     Chosen(Option<Reason>),
 }
 
-/// What is done with this stream's wide gamut colour, and why.
+/// What is done about the grain of this film.
+///
+/// A film that asks the player for its grain is handed over without asking,
+/// which costs nothing, or read without it when it is made again. Any other
+/// has to be made again, and keeps its grain rather than lose the wide gamut
+/// colour it is about to be shown with.
+fn grain_of(
+    details: &VideoDetails,
+    wanted: GrainReduction,
+    made_again: &MadeAgain,
+    keeps_wide_gamut: bool,
+) -> GrainOutcome {
+    if !wanted.is_on() {
+        return GrainOutcome::LeftAlone;
+    }
+    if details.asks_for_grain == Some(true) {
+        return GrainOutcome::NoLongerAdded;
+    }
+    if details.is_interlaced {
+        return GrainOutcome::Stays(GrainStays::Interlaced);
+    }
+    let cleans = match keeps_wide_gamut {
+        true if !made_again.keeps_wide_gamut => Err(GrainStays::WouldLoseWideGamut),
+        true => made_again.cleans_wide_gamut,
+        false => made_again.cleans,
+    };
+    match cleans {
+        Ok(()) => GrainOutcome::TakenOff,
+        Err(why) => GrainOutcome::Stays(why),
+    }
+}
+
+/// What is done with this stream's wide gamut colour, and why. `rebuilt` is
+/// what the picture can be, when something else has it made again.
 ///
 /// Four rules, in this order. Dolby Vision without a compatible base layer is
 /// always converted: left alone it looks broken rather than washed out, on
 /// any screen, and no switch may leave that on one. The operator's switch
-/// then converts nothing else. A picture rebuilt for another reason is
-/// converted, since what comes out of a rebuild is of standard range. Only a
-/// picture that could be carried over as it is is left to the viewer's
-/// choice, which by default keeps it where the client shows it.
+/// then converts nothing else. A picture made again by something that does
+/// not write it with its colours is converted. Any other is left to the
+/// viewer's choice, which by default keeps them where the client shows them.
 fn wide_gamut_colour(
     details: &VideoDetails,
     request: &PlaybackRequest<'_>,
-    rebuilt_anyway: bool,
+    rebuilt: Option<&MadeAgain>,
 ) -> Colour {
     let Some(format) = details.hdr else {
         return Colour::Standard;
@@ -536,16 +670,19 @@ fn wide_gamut_colour(
     if request.never_tone_map {
         return Colour::Imposed(None);
     }
-    if rebuilt_anyway {
+    if rebuilt.is_some_and(|made_again| !made_again.keeps_wide_gamut) {
         return Colour::Imposed(Some(Reason::WideGamutRebuiltAsStandard { format }));
     }
+    // Made again, it comes out in a codec the client shows its colours in:
+    // that is what keeping them means. Its own codec only counts when it is
+    // handed over as it is.
+    let shown = rebuilt.is_some() || request.profile.shows_wide_gamut(&details.codec, format);
     Colour::Chosen(match request.wide_gamut {
         WideGamutChoice::NeverConvert => None,
         WideGamutChoice::AlwaysConvert => Some(Reason::WideGamutConversionChosen { format }),
-        WideGamutChoice::Automatic => (!request
-            .profile
-            .shows_wide_gamut(&details.codec, format))
-        .then_some(Reason::WideGamutNotSupported { format }),
+        WideGamutChoice::Automatic => {
+            (!shown).then_some(Reason::WideGamutNotSupported { format })
+        }
     })
 }
 
@@ -765,6 +902,7 @@ mod tests {
                 reference_frames: None,
                 color: ColorInfo::default(),
                 hdr,
+                asks_for_grain: None,
             }),
         }
     }
@@ -852,7 +990,33 @@ mod tests {
             never_tone_map: false,
             wide_gamut: WideGamutChoice::Automatic,
             sound_shift: Millis::ZERO,
+            grain: GrainReduction::Off,
+            made_again: MadeAgain::default(),
         }
+    }
+
+    /// What a card that does it all can make of a picture.
+    const ANYTHING: MadeAgain = MadeAgain {
+        keeps_wide_gamut: true,
+        cleans_wide_gamut: Ok(()),
+        cleans: Ok(()),
+    };
+
+    /// The same viewer, asking for the grain to go, on a server that can make
+    /// this of a picture.
+    fn without_grain<'a>(profile: &'a ClientProfile, made_again: MadeAgain) -> PlaybackRequest<'a> {
+        PlaybackRequest {
+            grain: GrainReduction::Normal,
+            made_again,
+            ..request(profile)
+        }
+    }
+
+    fn plain_film() -> MediaSource {
+        source(
+            "mov,mp4,m4a",
+            vec![video_track(0, "h264", 1080, None), audio_track(1, "aac", 2, true)],
+        )
     }
 
     #[test]
@@ -1155,9 +1319,9 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_rebuilt_for_another_reason_comes_out_converted() {
-        // Shown as it is, but asked smaller: a rebuilt picture is of standard
-        // range, so its colours are converted on the way or come out wrong.
+    fn a_picture_rebuilt_where_nothing_keeps_its_colours_comes_out_converted() {
+        // Shown as it is, but asked smaller, on a server that writes nothing
+        // in ten bits: its colours are converted on the way or come out wrong.
         let mut profile = showing_wide_gamut("hevc", &[Curve::Pq]);
         profile.max_height = Some(1080);
         let decision = decide(
@@ -1172,6 +1336,179 @@ mod tests {
             .reasons
             .contains(&Reason::WideGamutRebuiltAsStandard { format: HdrFormat::Hdr10 }));
         assert!(!decision.wide_gamut_follows_choice);
+    }
+
+    #[test]
+    fn a_picture_rebuilt_for_another_reason_keeps_its_colours_where_something_writes_them() {
+        let mut profile = showing_wide_gamut("hevc", &[Curve::Pq]);
+        profile.max_height = Some(1080);
+        let film = wide_gamut_film("hevc", HdrFormat::Hdr10);
+        let asked = |wide_gamut| {
+            decide(
+                &film,
+                &PlaybackRequest {
+                    wide_gamut,
+                    made_again: ANYTHING,
+                    ..request(&profile)
+                },
+            )
+        };
+        let kept = asked(WideGamutChoice::Automatic);
+        assert_eq!(kept.method, PlaybackMethod::FullTranscode);
+        assert!(!kept.tone_map);
+        assert!(kept.wide_gamut_follows_choice, "converting it is still theirs to ask");
+
+        let converted = asked(WideGamutChoice::AlwaysConvert);
+        assert!(converted.tone_map);
+        assert!(converted
+            .reasons
+            .contains(&Reason::WideGamutConversionChosen { format: HdrFormat::Hdr10 }));
+    }
+
+    #[test]
+    fn a_picture_with_a_subtitle_painted_on_does_not_keep_its_wide_gamut_colour() {
+        let profile = showing_wide_gamut("hevc", &[Curve::Pq]);
+        let subtitle = subtitle_track(2, "hdmv_pgs_subtitle", SubtitleLayout::Bitmap);
+        let decision = decide(
+            &wide_gamut_film("hevc", HdrFormat::Hdr10),
+            &PlaybackRequest {
+                subtitle_track: Some(&subtitle),
+                ..without_grain(&profile, ANYTHING)
+            },
+        );
+        assert!(decision.tone_map);
+        assert_eq!(decision.grain, GrainOutcome::TakenOff, "gone on the way");
+    }
+
+    #[test]
+    fn grain_stays_until_somebody_asks_for_it_to_go() {
+        let profile = ClientProfile::conservative_browser();
+        let left = decide(
+            &plain_film(),
+            &PlaybackRequest { made_again: ANYTHING, ..request(&profile) },
+        );
+        assert_eq!(left.grain, GrainOutcome::LeftAlone);
+        assert_eq!(left.method, PlaybackMethod::DirectPlay);
+
+        let gone = decide(&plain_film(), &without_grain(&profile, ANYTHING));
+        assert_eq!(gone.grain, GrainOutcome::TakenOff);
+        assert_eq!(gone.method, PlaybackMethod::FullTranscode);
+        assert_eq!(gone.reasons, vec![Reason::GrainReductionChosen]);
+        assert_eq!(gone.audio, StreamAction::Copy, "the sound is not touched for it");
+    }
+
+    #[test]
+    fn a_film_plays_as_it_is_with_its_grain_when_nothing_can_take_it_off_now() {
+        let profile = ClientProfile::conservative_browser();
+        for why in [GrainStays::NothingTakesItOff, GrainStays::TakenByOtherFilms] {
+            let decision = decide(
+                &plain_film(),
+                &without_grain(&profile, MadeAgain { cleans: Err(why), ..ANYTHING }),
+            );
+            assert_eq!(decision.method, PlaybackMethod::DirectPlay);
+            assert_eq!(decision.grain, GrainOutcome::Stays(why));
+            assert_eq!(decision.reasons, vec![Reason::EverythingSupported]);
+        }
+    }
+
+    #[test]
+    fn wide_gamut_colour_is_never_given_up_for_the_grain() {
+        // The screen shows the film as it is, and nothing here would write it
+        // that way: a comfort does not cost the best of the picture.
+        let profile = showing_wide_gamut("hevc", &[Curve::Pq]);
+        let film = wide_gamut_film("hevc", HdrFormat::Hdr10);
+        let only_standard = MadeAgain { keeps_wide_gamut: false, ..ANYTHING };
+        let kept = decide(&film, &without_grain(&profile, only_standard));
+        assert_eq!(kept.method, PlaybackMethod::DirectPlay);
+        assert_eq!(kept.grain, GrainOutcome::Stays(GrainStays::WouldLoseWideGamut));
+        assert!(!kept.tone_map);
+
+        // Written in ten bits, it loses its grain and nothing else.
+        let both = decide(&film, &without_grain(&profile, ANYTHING));
+        assert_eq!(both.grain, GrainOutcome::TakenOff);
+        assert!(!both.tone_map);
+        assert!(both.wide_gamut_follows_choice);
+
+        // And a card that writes it so but cleans nothing of ten bits says so.
+        let decision = decide(
+            &film,
+            &without_grain(
+                &profile,
+                MadeAgain { cleans_wide_gamut: Err(GrainStays::NothingTakesItOff), ..ANYTHING },
+            ),
+        );
+        assert_eq!(decision.grain, GrainOutcome::Stays(GrainStays::NothingTakesItOff));
+        assert_eq!(decision.method, PlaybackMethod::DirectPlay);
+    }
+
+    #[test]
+    fn a_film_converted_for_its_screen_loses_its_grain_on_the_way() {
+        let mut profile = ClientProfile::conservative_browser();
+        profile.containers.push("matroska".into());
+        profile.video.push(VideoCapability::any("hevc"));
+        let only_standard = MadeAgain { keeps_wide_gamut: false, ..ANYTHING };
+        let decision = decide(
+            &wide_gamut_film("hevc", HdrFormat::Hdr10),
+            &without_grain(&profile, only_standard),
+        );
+        assert!(decision.tone_map);
+        assert_eq!(decision.grain, GrainOutcome::TakenOff);
+        // What it is made again for is its colour: the choice about that one
+        // still stands, and still decides.
+        assert!(decision.wide_gamut_follows_choice);
+        assert_eq!(
+            decision.reasons,
+            vec![Reason::WideGamutNotSupported { format: HdrFormat::Hdr10 }]
+        );
+    }
+
+    fn picture_of(film: &mut MediaSource) -> &mut VideoDetails {
+        film.tracks
+            .iter_mut()
+            .find_map(|track| match &mut track.kind {
+                TrackKind::Video(details) => Some(details),
+                _ => None,
+            })
+            .expect("a picture")
+    }
+
+    #[test]
+    fn a_film_that_asks_for_grain_is_copied_without_asking() {
+        let profile = ClientProfile::conservative_browser();
+        let mut film = source(
+            "mov,mp4,m4a",
+            vec![video_track(0, "av1", 1080, None), audio_track(1, "aac", 2, true)],
+        );
+        picture_of(&mut film).asks_for_grain = Some(true);
+
+        // Whatever the cards: nothing is made again.
+        let decision = decide(&film, &without_grain(&profile, MadeAgain::default()));
+        assert_eq!(decision.grain, GrainOutcome::NoLongerAdded);
+        assert_eq!(decision.video, StreamAction::Copy);
+        assert_eq!(decision.method, PlaybackMethod::Remux, "copied, not handed over whole");
+        assert_eq!(decision.reasons, vec![Reason::GrainReductionChosen]);
+        assert!(!decision.method.is_expensive());
+
+        // Not asked for, it is handed over whole, grain and all.
+        let left = decide(&film, &request(&profile));
+        assert_eq!(left.method, PlaybackMethod::DirectPlay);
+
+        // Made again for its size, it is read without it.
+        let mut smaller = ClientProfile::conservative_browser();
+        smaller.max_height = Some(720);
+        let decision = decide(&film, &without_grain(&smaller, ANYTHING));
+        assert_eq!(decision.grain, GrainOutcome::NoLongerAdded);
+        assert_eq!(decision.method, PlaybackMethod::FullTranscode);
+    }
+
+    #[test]
+    fn an_interlaced_film_keeps_its_grain() {
+        let profile = ClientProfile::conservative_browser();
+        let mut film = plain_film();
+        picture_of(&mut film).is_interlaced = true;
+        let decision = decide(&film, &without_grain(&profile, ANYTHING));
+        assert_eq!(decision.grain, GrainOutcome::Stays(GrainStays::Interlaced));
+        assert_eq!(decision.reasons, vec![Reason::InterlacedPicture]);
     }
 
     #[test]

@@ -26,6 +26,8 @@ pub mod diagnostics;
 pub mod episodes;
 pub mod folder_watch;
 mod giving_way;
+pub mod grain;
+pub mod grain_proofs;
 pub mod hand_edits;
 pub mod held_back;
 pub mod import;
