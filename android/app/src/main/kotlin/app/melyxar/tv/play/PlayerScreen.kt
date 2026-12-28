@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -407,6 +408,18 @@ fun PlayerScreen(play: Play, onDone: (reached: Play?) -> Unit, onNext: (Play) ->
                         )
                     }
                 }
+            }
+            // At the head of the film, away from the menu the choice was made in.
+            AnimatedVisibility(playback.changing, Modifier.align(Alignment.TopCenter), enter = comesIn(), exit = goesOut()) {
+                Text(
+                    stringResource(R.string.tv_changing),
+                    fontSize = 14.sp,
+                    color = LocalPalette.current.text,
+                    modifier = Modifier
+                        .padding(top = 72.dp)
+                        .background(FLAT_SHADE, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                )
             }
             // The chapters and the sheets take the foot of the film the controls
             // stand in.

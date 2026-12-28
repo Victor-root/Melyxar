@@ -60,8 +60,8 @@ private val STILL_WIDE = 320.dp
 private const val ARRIVING_MS = 420
 private val ARRIVING_FROM = 24.dp
 
-/** What the card stands on: the shade of the player's sheets. */
-private val SHADE = Color.Black.copy(alpha = 0.72f)
+/** What the card stands on, and what is said at the head of the film: the shade of the player's sheets. */
+internal val FLAT_SHADE = Color.Black.copy(alpha = 0.72f)
 
 /** How wide the ring of the count is, and how thick its line. */
 private val RING_WIDE = 44.dp
@@ -152,7 +152,7 @@ fun UpNext(
             // the film is drawn on a surface of its own that nothing over it
             // can blur, and a flat shade costs nothing to draw.
             .clip(shape)
-            .background(SHADE)
+            .background(FLAT_SHADE)
             .padding(20.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {

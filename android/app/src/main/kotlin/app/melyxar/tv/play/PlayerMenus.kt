@@ -223,7 +223,7 @@ fun PlayerMenu(menu: Menu, left: Menu?, playback: Playback, onMenu: (Menu?) -> U
                     }
                 },
                 plan.grain?.let {
-                    Menu.Grain to stringResource(if (it.outcome == "stays") R.string.tv_grain_kept else grainStepName(it.reduction))
+                    Menu.Grain to stringResource(if (it.outcome == "stays") R.string.tv_grain_kept else grainStepName(playback.grainReduction ?: it.reduction))
                 },
                 (Menu.Brightness to lightName(playback.brightness)).takeIf { playback.lightsThePicture },
                 (Menu.Contrast to lightName(playback.contrast)).takeIf { playback.lightsThePicture },

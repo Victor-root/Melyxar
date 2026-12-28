@@ -66,6 +66,11 @@ private const val LINE_AGAIN_AFTER_MS = 3_000L
  *  is on its way, as the web player asks. */
 private const val PREPARATION_EVERY_MS = 250L
 
+/** How long a choice made while a film plays is worked out before the screen
+ *  says so, as the web player does: the first time a server takes the grain
+ *  off a film it times its card, which takes seconds. */
+private const val CHANGE_SAID_AFTER_MS = 600L
+
 /** How often a film the server rebuilds is said to be still watched. */
 private const val STILL_HERE_EVERY_MS = 30_000L
 
@@ -219,6 +224,12 @@ class Playback(
         private set
 
     private var levelSettling: Job? = null
+
+    /** Whether a choice made while the film plays is taking time to be worked
+     *  out, the film going on as it was meanwhile. */
+    var changing by mutableStateOf(false)
+        private set
+    private var asking: Job? = null
 
     var speed by mutableFloatStateOf(1f)
         private set
@@ -457,13 +468,25 @@ class Playback(
         holdTheLine()
     }
 
-    /** Plays it again from where it is, as the server now has it for these
-     *  tracks. */
+    /** Plays it again from where it is by the time the server has worked out
+     *  these tracks. A choice made before that is over takes its place. */
     private fun again(subtitleChoice: TrackChoice, going: Boolean = true) {
-        val at = seconds
-        scope.launch {
+        asking?.cancel()
+        changing = false
+        asking = scope.launch {
+            val said = launch {
+                delay(CHANGE_SAID_AFTER_MS)
+                changing = true
+            }
             try {
-                open(api.plan(source, asked(subtitleChoice)), at, going)
+                val next = try {
+                    api.plan(source, asked(subtitleChoice))
+                } finally {
+                    said.cancel()
+                    // One given up for another says nothing of the other.
+                    if (isActive) changing = false
+                }
+                open(next, seconds, going)
             } catch (_: IOException) {
                 failed = true
             }
