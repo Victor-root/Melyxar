@@ -18,6 +18,14 @@ Le script d'installation et de mise à jour lance `build.sh` et pose le résulta
 
 Vérifié avant de le garder : à part ces 52 décodeurs, tout est identique à la version d'avant (encodeurs, conteneurs, filtres, accélération matérielle, formats d'image) ; un échantillon de 32 fichiers dans les formats courants (vidéo, son, sous-titres, photos) se décode à l'identique, image par image ; un fichier MagicYUV est refusé proprement ; la suite complète de Melyxar donne les mêmes résultats avec l'une et l'autre version.
 
+## Ce que l'officiel ne sait pas faire du tout
+
+Une correction ajoute quelque chose au lieu de réparer :
+
+- **`degrain_vulkan`** (0008) enlève le grain d'un film sur la carte, Intel, AMD ou NVIDIA. Il compare chaque image aux deux d'avant et aux deux d'après, remises en place en suivant le mouvement, et mesure le grain dans le film lui-même. Options : `strength` (1 enlève à peu près tout le grain), `quality` (`full`, ou `light`, une fois et demie à deux fois plus rapide) et `format` (`nv12` ou `p010`, pour sortir en dix bits un film qui en a huit). Ses programmes sont dans `libavfilter/vulkan/degrain_*.glsl`, compilés avec FFmpeg.
+
+Vérifié : fidélité mesurée sur des films propres à qui un grain connu a été ajouté, en SDR comme en HDR10 ; image identique à un arrondi près sur une carte Intel et une carte AMD ; mêmes images qu'un film soit lu par la carte ou par le processeur ; débuts dans le noir, coupures de scène, tailles impaires ; aucune infraction propre au filtre relevée par l’outil de validation de Vulkan. Pas vérifié : une carte NVIDIA, une puce graphique intégrée.
+
 ## Passer à une nouvelle version de FFmpeg
 
 1. Dans `release` : la nouvelle version, l'empreinte SHA-256 de son `.tar.xz` publiée sur ffmpeg.org, et `MELYXAR_REVISION` augmenté de 1 (il ne redescend jamais : c'est le nombre total de modifications faites de notre côté). Pour libplacebo, la nouvelle étiquette et le commit qu'elle désigne.

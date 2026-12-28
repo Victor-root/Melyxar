@@ -1,0 +1,1823 @@
+degrain_vulkan: a new filter that takes the grain off a film
+
+Nothing FFmpeg has does it well and fast enough to watch the film meanwhile:
+Intel's wired cleaner (denoise_vaapi) leaves half of the grain at its
+strongest and dulls colours, hqdn3d leaves half of it or blurs the picture,
+and nlmeans_vulkan, the best of them, runs at 38 pictures a second at 1080p
+and 7 at 4K on an Arc A380.
+
+Each picture is compared with the two before and the two after it, put back
+in place by following the motion. In overlapping tiles of 8 by 8 points and
+frequency by frequency, what the five agree on is the picture and the rest is
+grain. How much grain there is is not a setting: it is measured in the film
+itself, from its calmest places, one brightness at a time, and again as the
+film goes on. On the same card it runs at 90 pictures a second at 1080p and
+32 at 4K in ten bits, or 195 and 49 with quality=light.
+
+It takes nv12 or p010 and gives back either, whichever the encoder is to
+write.
+
+--- a/configure
++++ b/configure
+@@ -4148,6 +4148,7 @@ coreimagesrc_filter_deps="coreimage appkit"
+ coreimagesrc_filter_extralibs="-framework OpenGL"
+ cover_rect_filter_deps="avcodec avformat gpl"
+ cropdetect_filter_deps="gpl"
++degrain_vulkan_filter_deps="vulkan spirv_compiler"
+ deinterlace_qsv_filter_deps="libmfx"
+ deinterlace_qsv_filter_select="qsvvpp"
+ deinterlace_vaapi_filter_deps="vaapi"
+--- a/libavfilter/Makefile
++++ b/libavfilter/Makefile
+@@ -277,6 +277,7 @@ OBJS-$(CONFIG_DECONVOLVE_FILTER)             += vf_convolve.o framesync.o
+ OBJS-$(CONFIG_DEDOT_FILTER)                  += vf_dedot.o
+ OBJS-$(CONFIG_DEFLATE_FILTER)                += vf_neighbor.o
+ OBJS-$(CONFIG_DEFLICKER_FILTER)              += vf_deflicker.o
++OBJS-$(CONFIG_DEGRAIN_VULKAN_FILTER)         += vf_degrain_vulkan.o vulkan.o vulkan_filter.o
+ OBJS-$(CONFIG_DEINTERLACE_D3D12_FILTER)      += vf_deinterlace_d3d12.o
+ OBJS-$(CONFIG_DEINTERLACE_QSV_FILTER)        += vf_vpp_qsv.o
+ OBJS-$(CONFIG_DEINTERLACE_VAAPI_FILTER)      += vf_deinterlace_vaapi.o vaapi_vpp.o
+--- a/libavfilter/allfilters.c
++++ b/libavfilter/allfilters.c
+@@ -251,6 +251,7 @@ extern const FFFilter ff_vf_deconvolve;
+ extern const FFFilter ff_vf_dedot;
+ extern const FFFilter ff_vf_deflate;
+ extern const FFFilter ff_vf_deflicker;
++extern const FFFilter ff_vf_degrain_vulkan;
+ extern const FFFilter ff_vf_deinterlace_qsv;
+ extern const FFFilter ff_vf_deinterlace_d3d12;
+ extern const FFFilter ff_vf_deinterlace_vaapi;
+--- a/libavfilter/vulkan/Makefile
++++ b/libavfilter/vulkan/Makefile
+@@ -7,6 +7,12 @@ OBJS-$(CONFIG_BLEND_VULKAN_FILTER) += vulkan/blend.comp.spv.o
+ OBJS-$(CONFIG_BWDIF_VULKAN_FILTER) += vulkan/bwdif.comp.spv.o
+ OBJS-$(CONFIG_CHROMABER_VULKAN_FILTER) += vulkan/chromaber.comp.spv.o
+ OBJS-$(CONFIG_COLOR_VULKAN_FILTER) += vulkan/color.comp.spv.o
++OBJS-$(CONFIG_DEGRAIN_VULKAN_FILTER) += vulkan/degrain_pyramid.comp.spv.o \
++                                        vulkan/degrain_motion.comp.spv.o \
++                                        vulkan/degrain_compensate.comp.spv.o \
++                                        vulkan/degrain_measure.comp.spv.o \
++                                        vulkan/degrain_shrink.comp.spv.o \
++                                        vulkan/degrain_blend.comp.spv.o
+ OBJS-$(CONFIG_GBLUR_VULKAN_FILTER) += vulkan/gblur.comp.spv.o
+ OBJS-$(CONFIG_SCALE_VULKAN_FILTER) += vulkan/scale.comp.spv.o \
+                                       vulkan/debayer.comp.spv.o
+--- /dev/null
++++ b/libavfilter/vf_degrain_vulkan.c
+@@ -0,0 +1,985 @@
++/*
++ * Copyright (c) 2026 the Melyxar project
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++/**
++ * @file
++ * Film grain removal.
++ *
++ * Each picture is compared with those before and after it, put back in place
++ * by following the motion. In small overlapping tiles and frequency by
++ * frequency, what they agree on is the picture and the rest is grain. How
++ * much grain there is comes from the film itself: from its calmest places,
++ * one brightness at a time, and again as it goes on.
++ */
++
++#include <float.h>
++#include <math.h>
++#include <stddef.h>
++
++#include "libavutil/avassert.h"
++#include "libavutil/common.h"
++#include "libavutil/opt.h"
++#include "libavutil/pixdesc.h"
++#include "vulkan_filter.h"
++
++#include "filters.h"
++#include "video.h"
++
++/* Must be kept in sync with vulkan/degrain_common.glsl. */
++#define RING       5    /* pictures held, the one being cleaned among them */
++#define LEVELS     5    /* sizes of a picture in its pyramid */
++#define NEIGHBOURS 4
++#define NODES      17   /* brightnesses the grain is known at, 16 levels apart */
++
++#define AHEAD      2    /* pictures that must follow one for it to be cleaned */
++#define CONTEXTS   3    /* pictures worked on at once */
++#define TILES_X    64   /* tiles measured across and down */
++#define TILES_Y    36
++#define LOOK_EVERY 4    /* pictures between two looks at the grain */
++
++/* The surface the overlapping cuts are laid on is three pictures wide. */
++#define WIDEST     (16384 / 3)
++
++enum Pass {
++    PYRAMID,
++    MOTION,
++    COMPENSATE,
++    COMPENSATE_CHROMA,
++    MEASURE,
++    SHRINK,
++    BLEND,
++    NB_PASSES
++};
++
++#define PROGRAM(name)                                      \
++    extern const unsigned char ff_ ## name ## _comp_spv_data[]; \
++    extern const unsigned int  ff_ ## name ## _comp_spv_len;
++PROGRAM(degrain_pyramid)
++PROGRAM(degrain_motion)
++PROGRAM(degrain_compensate)
++PROGRAM(degrain_measure)
++PROGRAM(degrain_shrink)
++PROGRAM(degrain_blend)
++
++/* The points a group of invocations works on, and those it moves on by. */
++static const struct { uint32_t group[3]; int step[2]; } pass_sizes[NB_PASSES] = {
++    [PYRAMID]           = { {  8, 8, 1 }, {  8, 8 } },
++    [MOTION]            = { {  8, 8, 1 }, {  8, 8 } },
++    [COMPENSATE]        = { {  8, 8, 1 }, {  8, 8 } },
++    [COMPENSATE_CHROMA] = { {  4, 4, 1 }, {  4, 4 } },
++    [MEASURE]           = { {  8, 8, 1 }, {  8, 8 } },
++    [SHRINK]            = { { 32, 1, 1 }, { 32, 8 } },
++    [BLEND]             = { {  8, 8, 1 }, {  8, 8 } },
++};
++
++enum Quality { QUALITY_FULL, QUALITY_LIGHT };
++
++typedef struct Image {
++    VkImage img;
++    VkDeviceMemory mem;
++    VkImageView view;
++} Image;
++
++/* What the shaders are told about the grain. */
++typedef struct Grain {
++    float changing[3][64];
++    float staying[3][64];
++    float whole[3];
++    float slow[3];
++    float light[3][NODES];
++} Grain;
++
++/* A tile as the shaders measure it, in levels of 8 bits. */
++typedef struct Tile {
++    float level;            /* its brightness */
++    float common;           /* power of what the pictures share, its mean aside */
++    float changing;         /* power of what differs from one to the next */
++    float moved;            /* how far its mean goes from one to the next */
++    float changing_at[64];  /* the same two powers at each frequency */
++    float common_at[64];
++} Tile;
++
++typedef struct Push {
++    int32_t dim[2];
++    int32_t cur;
++    int32_t nb[NEIGHBOURS];
++    int32_t valid;
++    int32_t arg[4];
++    float   levels_in;
++    float   levels_out;
++    float   steps_out;
++    float   hold_staying;
++    float   hold_changing;
++} Push;
++
++typedef struct DegrainVulkanContext {
++    FFVulkanContext vkctx;
++
++    int initialized;
++    FFVkExecPool e;
++    AVVulkanDeviceQueueFamily *qf;
++    FFVulkanShader shd[NB_PASSES];
++    VkSampler sampler;
++
++    /* A picture is cleaned from what was made for the one before it: this
++     * keeps them in order on the card. */
++    VkSemaphore order;
++    uint64_t order_value;
++
++    Image pyramid[RING * LEVELS];
++    Image apart[3];
++    Image cuts;
++    Image motion[NEIGHBOURS];
++    FFVkBuffer vectors;
++    FFVkBuffer grain_buf[CONTEXTS];
++    FFVkBuffer measures_buf[CONTEXTS];
++    uint8_t *grain_map[CONTEXTS];
++    uint8_t *measures_map[CONTEXTS];
++    int pictures_measured[CONTEXTS];
++
++    AVFrame *ring[RING];
++    int64_t nb_in, nb_out;
++    int64_t nb_pyramids;
++
++    /* The grain as last measured, before its frequencies are averaged. */
++    float changing[3][64];
++    float staying[3][64];
++    int learnt[3];
++    Grain grain;
++
++    /* What the quality asked for comes down to. */
++    int reach;
++    int nb_cuts, nb_cuts_chroma;
++    int finest;
++    int nb_sharp;
++
++    double strength;
++    int quality;
++    enum AVPixelFormat format;
++} DegrainVulkanContext;
++
++static int create_image(DegrainVulkanContext *s, Image *image, int w, int h, VkFormat format)
++{
++    FFVulkanContext *vkctx = &s->vkctx;
++    FFVulkanFunctions *vk = &vkctx->vkfn;
++    VkImageViewCreateInfo view_info = {
++        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
++        .viewType = VK_IMAGE_VIEW_TYPE_2D,
++        .format = format,
++        .components = ff_comp_identity_map,
++        .subresourceRange = {
++            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
++            .levelCount = 1,
++            .layerCount = 1,
++        },
++    };
++    VkResult ret;
++    int err = ff_vk_image_create(vkctx, &image->img, &image->mem, w, h, format, 1,
++                                 VK_IMAGE_TILING_OPTIMAL,
++                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
++                                 0, NULL);
++    if (err < 0)
++        return err;
++
++    view_info.image = image->img;
++    ret = vk->CreateImageView(vkctx->hwctx->act_dev, &view_info,
++                              vkctx->hwctx->alloc, &image->view);
++    if (ret != VK_SUCCESS) {
++        av_log(vkctx, AV_LOG_ERROR, "Unable to create an image view: %s\n", ff_vk_ret2str(ret));
++        return AVERROR_EXTERNAL;
++    }
++    return 0;
++}
++
++static void free_image(DegrainVulkanContext *s, Image *image)
++{
++    FFVulkanContext *vkctx = &s->vkctx;
++    FFVulkanFunctions *vk = &vkctx->vkfn;
++
++    if (image->view)
++        vk->DestroyImageView(vkctx->hwctx->act_dev, image->view, vkctx->hwctx->alloc);
++    ff_vk_image_free(vkctx, &image->img, &image->mem);
++    image->view = VK_NULL_HANDLE;
++}
++
++/* Every image of the filter's own, one after the other, NULL past the last. */
++static Image *own_image(DegrainVulkanContext *s, int i)
++{
++    if (i < FF_ARRAY_ELEMS(s->pyramid))
++        return &s->pyramid[i];
++    i -= FF_ARRAY_ELEMS(s->pyramid);
++    if (i < FF_ARRAY_ELEMS(s->apart))
++        return &s->apart[i];
++    i -= FF_ARRAY_ELEMS(s->apart);
++    if (i < FF_ARRAY_ELEMS(s->motion))
++        return &s->motion[i];
++    return i == FF_ARRAY_ELEMS(s->motion) ? &s->cuts : NULL;
++}
++
++/* Brings them to the layout they are read and written in from then on. */
++static int prepare_images(DegrainVulkanContext *s)
++{
++    FFVulkanContext *vkctx = &s->vkctx;
++    FFVulkanFunctions *vk = &vkctx->vkfn;
++    VkImageMemoryBarrier2 bar[RING * LEVELS + 3 + NEIGHBOURS + 1];
++    int nb_bar = 0, err;
++    Image *image;
++
++    FFVkExecContext *exec = ff_vk_exec_get(vkctx, &s->e);
++    err = ff_vk_exec_start(vkctx, exec);
++    if (err < 0)
++        return err;
++
++    for (; (image = own_image(s, nb_bar)); nb_bar++)
++        bar[nb_bar] = (VkImageMemoryBarrier2) {
++            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
++            .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
++            .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++            .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
++            .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
++            .newLayout = VK_IMAGE_LAYOUT_GENERAL,
++            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++            .image = image->img,
++            .subresourceRange = {
++                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
++                .levelCount = 1,
++                .layerCount = 1,
++            },
++        };
++    vk->CmdPipelineBarrier2(exec->buf, &(VkDependencyInfo) {
++            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++            .pImageMemoryBarriers = bar,
++            .imageMemoryBarrierCount = nb_bar,
++        });
++    ff_vk_exec_add_dep_signal_sem(vkctx, exec, s->order, ++s->order_value,
++                                  VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
++
++    err = ff_vk_exec_submit(vkctx, exec);
++    if (err >= 0)
++        ff_vk_exec_wait(vkctx, exec);
++    return err;
++}
++
++static void add_descriptor_set(DegrainVulkanContext *s, FFVulkanShader *shd,
++                               const FFVulkanDescriptorSetBinding *desc, int nb, int singular)
++{
++    FFVulkanDescriptorSet *set = &shd->desc_set[shd->nb_descriptor_sets];
++
++    ff_vk_shader_add_descriptor_set(&s->vkctx, shd, desc, nb, singular);
++    /* A binding holds samplers for four images, and some here have more: each
++     * image is given its sampler when it is bound instead. */
++    for (int i = 0; i < nb; i++)
++        set->binding[i].pImmutableSamplers = NULL;
++}
++
++/* Binds the images and buffers that stay the same from picture to picture. */
++static void bind_own_images(DegrainVulkanContext *s, FFVulkanShader *shd)
++{
++    const struct { const Image *images; int nb; } own[] = {
++        { s->pyramid, FF_ARRAY_ELEMS(s->pyramid) },
++        { s->apart,   FF_ARRAY_ELEMS(s->apart)   },
++        { &s->cuts,   1                          },
++        { s->motion,  FF_ARRAY_ELEMS(s->motion)  },
++    };
++    FFVkExecContext *exec = &s->e.contexts[0];
++
++    /* Each is read through one binding and written through the next. */
++    for (int i = 0; i < FF_ARRAY_ELEMS(own); i++)
++        for (int j = 0; j < own[i].nb; j++) {
++            ff_vk_shader_update_img(&s->vkctx, exec, shd, 1, i * 2, j, own[i].images[j].view,
++                                    VK_IMAGE_LAYOUT_GENERAL, s->sampler);
++            ff_vk_shader_update_img(&s->vkctx, exec, shd, 1, i * 2 + 1, j, own[i].images[j].view,
++                                    VK_IMAGE_LAYOUT_GENERAL, VK_NULL_HANDLE);
++        }
++    ff_vk_shader_update_desc_buffer(&s->vkctx, exec, shd, 1, FF_ARRAY_ELEMS(own) * 2, 0,
++                                    &s->vectors, 0, s->vectors.size, VK_FORMAT_UNDEFINED);
++}
++
++static av_cold int init_shader(DegrainVulkanContext *s, enum Pass pass)
++{
++    FFVulkanContext *vkctx = &s->vkctx;
++    FFVulkanShader *shd = &s->shd[pass];
++    int err;
++
++#define INPUT(what, nb)                                                                  \
++    { .type = VK_DESCRIPTOR_TYPE_ ## what, .stages = VK_SHADER_STAGE_COMPUTE_BIT, .elems = nb }
++    const FFVulkanDescriptorSetBinding per_picture[] = {
++        INPUT(COMBINED_IMAGE_SAMPLER, RING * 2),            /* pictures */
++        INPUT(STORAGE_IMAGE,          2),                   /* output_img */
++        INPUT(UNIFORM_BUFFER,         0),                   /* Grain */
++        INPUT(STORAGE_BUFFER,         0),                   /* Measures */
++    };
++    const FFVulkanDescriptorSetBinding kept[] = {
++        INPUT(COMBINED_IMAGE_SAMPLER, RING * LEVELS),       /* pyramid */
++        INPUT(STORAGE_IMAGE,          RING * LEVELS),
++        INPUT(COMBINED_IMAGE_SAMPLER, 3),                   /* apart */
++        INPUT(STORAGE_IMAGE,          3),
++        INPUT(COMBINED_IMAGE_SAMPLER, 1),                   /* cuts */
++        INPUT(STORAGE_IMAGE,          1),
++        INPUT(COMBINED_IMAGE_SAMPLER, NEIGHBOURS),          /* motion */
++        INPUT(STORAGE_IMAGE,          NEIGHBOURS),
++        INPUT(STORAGE_BUFFER,         0),                   /* Vectors */
++    };
++#undef INPUT
++
++    ff_vk_shader_load(shd, VK_SHADER_STAGE_COMPUTE_BIT, NULL,
++                      (uint32_t *)pass_sizes[pass].group, 0);
++    ff_vk_shader_add_push_const(shd, 0, sizeof(Push), VK_SHADER_STAGE_COMPUTE_BIT);
++    add_descriptor_set(s, shd, per_picture, FF_ARRAY_ELEMS(per_picture), 0);
++    add_descriptor_set(s, shd, kept,        FF_ARRAY_ELEMS(kept),        1);
++
++#define LINK(name) \
++    err = ff_vk_shader_link(vkctx, shd, ff_ ## name ## _comp_spv_data, ff_ ## name ## _comp_spv_len, "main")
++    switch (pass) {
++    case PYRAMID:           LINK(degrain_pyramid);          break;
++    case MOTION:            LINK(degrain_motion);           break;
++    case COMPENSATE:
++    case COMPENSATE_CHROMA: LINK(degrain_compensate);       break;
++    case MEASURE:           LINK(degrain_measure);          break;
++    case SHRINK:            LINK(degrain_shrink);           break;
++    case BLEND:             LINK(degrain_blend);            break;
++    default:                av_assert0(0);
++    }
++#undef LINK
++    if (err < 0)
++        return err;
++
++    err = ff_vk_shader_register_exec(vkctx, &s->e, shd);
++    if (err < 0)
++        return err;
++
++    bind_own_images(s, shd);
++    return 0;
++}
++
++static av_cold int init_filter(AVFilterContext *ctx)
++{
++    DegrainVulkanContext *s = ctx->priv;
++    FFVulkanContext *vkctx = &s->vkctx;
++    FFVulkanFunctions *vk = &vkctx->vkfn;
++    const int w = vkctx->output_width, h = vkctx->output_height;
++    const int blocks_x = (w + 7) / 8, blocks_y = (h + 7) / 8;
++    const VkMemoryPropertyFlagBits seen_here = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
++                                               VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++    VkResult ret;
++    int err;
++
++    if (w > WIDEST || w < 64 || h < 64) {
++        av_log(ctx, AV_LOG_ERROR, "A picture of %dx%d is %s\n", w, h,
++               w > WIDEST ? "too wide" : "too small");
++        return AVERROR(ENOSYS);
++    }
++
++    if (s->quality == QUALITY_LIGHT) {
++        s->reach    = 1;
++        s->nb_cuts  = 2;
++        s->finest   = 2;
++        s->nb_sharp = 0;
++    } else {
++        s->reach    = 2;
++        s->nb_cuts  = 4;
++        /* Past this size a block of 8 points is as fine as motion needs. */
++        s->finest   = (int64_t)w * h > 2560 * 1600 ? 2 : 1;
++        s->nb_sharp = 2;
++    }
++    s->nb_cuts_chroma = 2;
++
++    for (int p = 0; p < 3; p++) {
++        /* Nothing is taken for grain until some has been seen. */
++        s->grain.whole[p] = s->grain.slow[p] = 1e-3f;
++        for (int b = 0; b < NODES; b++)
++            s->grain.light[p][b] = 1.f;
++    }
++
++    s->qf = ff_vk_qf_find(vkctx, VK_QUEUE_COMPUTE_BIT, 0);
++    if (!s->qf) {
++        av_log(ctx, AV_LOG_ERROR, "Device has no compute queues\n");
++        return AVERROR(ENOTSUP);
++    }
++    RET(ff_vk_exec_pool_init(vkctx, s->qf, &s->e, CONTEXTS, 0, 0, 0, NULL));
++    RET(ff_vk_init_sampler(vkctx, &s->sampler, 0, VK_FILTER_LINEAR));
++
++    ret = vk->CreateSemaphore(vkctx->hwctx->act_dev, &(VkSemaphoreCreateInfo) {
++                                  .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
++                                  .pNext = &(VkSemaphoreTypeCreateInfo) {
++                                      .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
++                                      .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
++                                  },
++                              }, vkctx->hwctx->alloc, &s->order);
++    if (ret != VK_SUCCESS) {
++        av_log(ctx, AV_LOG_ERROR, "Unable to create a semaphore: %s\n", ff_vk_ret2str(ret));
++        return AVERROR_EXTERNAL;
++    }
++
++    for (int i = 0; i < RING; i++)
++        for (int l = 0; l < LEVELS; l++)
++            RET(create_image(s, &s->pyramid[i * LEVELS + l], AV_CEIL_RSHIFT(w, l),
++                             AV_CEIL_RSHIFT(h, l), VK_FORMAT_R16_UNORM));
++    for (int p = 0; p < 3; p++)
++        RET(create_image(s, &s->apart[p], p ? (w + 1) / 2 : w, p ? (h + 1) / 2 : h,
++                         VK_FORMAT_R8G8B8A8_SNORM));
++    RET(create_image(s, &s->cuts, blocks_x * 8 * 3, blocks_y * 8 * 2, VK_FORMAT_R16_UNORM));
++    for (int n = 0; n < NEIGHBOURS; n++)
++        RET(create_image(s, &s->motion[n], blocks_x, blocks_y, VK_FORMAT_R16G16_SFLOAT));
++
++    RET(ff_vk_create_buf(vkctx, &s->vectors,
++                         (size_t)blocks_x * blocks_y * NEIGHBOURS * LEVELS * 4 * sizeof(float),
++                         NULL, NULL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
++                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
++    for (int i = 0; i < CONTEXTS; i++) {
++        RET(ff_vk_create_buf(vkctx, &s->grain_buf[i], sizeof(Grain), NULL, NULL,
++                             VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, seen_here));
++        RET(ff_vk_map_buffer(vkctx, &s->grain_buf[i], &s->grain_map[i], 0));
++        RET(ff_vk_create_buf(vkctx, &s->measures_buf[i],
++                             sizeof(Tile) * TILES_X * TILES_Y * 3, NULL, NULL,
++                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, seen_here | vkctx->host_cached_flag));
++        RET(ff_vk_map_buffer(vkctx, &s->measures_buf[i], &s->measures_map[i], 0));
++    }
++
++    for (int pass = 0; pass < NB_PASSES; pass++)
++        RET(init_shader(s, pass));
++
++    RET(prepare_images(s));
++
++    s->initialized = 1;
++fail:
++    return err;
++}
++
++static int by_value(const void *a, const void *b)
++{
++    return FFDIFFSIGN(*(const float *)a, *(const float *)b);
++}
++
++/* The value a given share of `v`, sorted, does not go past. */
++static float ranked(const float *v, int nb, int percent)
++{
++    return v[FFMIN(nb * percent / 100, nb - 1)];
++}
++
++/* Whether a tile says anything of the grain: neither black nor burnt out,
++ * where grain is cut off, and showing the same thing in every picture. */
++static int is_telling(const Tile *t)
++{
++    return t->level > 16.5f && t->level < 236.f && t->moved < 2.5f;
++}
++
++static int node_of(const Tile *t)
++{
++    return av_clip(lrintf(t->level / 16.f), 0, NODES - 1);
++}
++
++/* Averages a power with those of the frequencies around it. */
++static void average_around(float *to, const float *from)
++{
++    for (int i = 0; i < 64; i++) {
++        float sum = 0.f;
++        for (int dy = -1; dy <= 1; dy++)
++            for (int dx = -1; dx <= 1; dx++)
++                sum += from[av_clip(i / 8 + dy, 0, 7) * 8 + av_clip(i % 8 + dx, 0, 7)];
++        to[i] = sum / 9.f;
++    }
++}
++
++/* Learns the grain of one plane from the tiles measured in one picture: at
++ * each brightness, from those with the least in them, what changes from one
++ * picture to the next, and what does not and is there all the same. */
++static void learn_plane(DegrainVulkanContext *s, int p, const Tile *tiles, int nb_pictures)
++{
++    const int nb_tiles = TILES_X * TILES_Y, known = s->learnt[p];
++    const float rate = known ? .2f : 1.f;
++    Grain *g = &s->grain;
++    float v[TILES_X * TILES_Y];
++    float flat[NODES], calm[NODES], busy[NODES], level[NODES], light[NODES], least_busy = FLT_MAX;
++    double changing[64] = { 0 }, staying[64] = { 0 }, sum = 0., weights = 0., scale = 0.;
++    int many[NODES] = { 0 }, nb_calm = 0, nb_flattest = 0;
++
++    for (int b = 0; b < NODES; b++) {
++        int nb = 0, nb_flat = 0, nb_kept;
++
++        for (int t = 0; t < nb_tiles; t++)
++            if (is_telling(&tiles[t]) && node_of(&tiles[t]) == b)
++                v[nb++] = tiles[t].common;
++        if (nb < 12)
++            continue;
++        qsort(v, nb, sizeof(*v), by_value);
++        flat[b] = ranked(v, nb, nb < 40 ? 50 : 25);
++        busy[b] = ranked(v, nb, 10);
++
++        /* The flattest of them, without the few where something moved. */
++        for (int t = 0; t < nb_tiles; t++)
++            if (is_telling(&tiles[t]) && node_of(&tiles[t]) == b && tiles[t].common <= flat[b])
++                v[nb_flat++] = tiles[t].changing;
++        qsort(v, nb_flat, sizeof(*v), by_value);
++        calm[b]  = ranked(v, nb_flat, 88);
++        nb_kept  = FFMIN(nb_flat * 88 / 100, nb_flat - 1) + 1;
++        level[b] = 0.f;
++        for (int i = 0; i < nb_kept; i++)
++            level[b] += v[i];
++        /* Leaving out the highest makes the mean a little low. */
++        level[b] = FFMAX(level[b] * 1.05f / nb_kept / 64.f, 1e-3f);
++
++        many[b]    = nb;
++        busy[b]   /= level[b];
++        least_busy = FFMIN(least_busy, busy[b]);
++        sum       += FFMIN(nb, 200) * level[b];
++        weights   += FFMIN(nb, 200);
++    }
++    if (!weights)
++        return;
++    sum /= weights;
++
++    /* A brightness the picture does not have takes after those around it. */
++    for (int b = 0; b < NODES; b++) {
++        int below = b, above = b;
++        while (below >= 0 && !many[below])
++            below--;
++        while (above < NODES && !many[above])
++            above++;
++        light[b] = below < 0      ? level[above] :
++                   above == NODES ? level[below] :
++                   below == above ? level[b]     :
++                   (level[below] * (above - b) + level[above] * (b - below)) / (above - below);
++        if (known) {
++            const float old = g->light[p][b] * g->whole[p];
++            light[b] = old + (many[b] ? rate * FFMIN(many[b] / 40.f, 1.f) : .02f) * (light[b] - old);
++        }
++    }
++
++    for (int t = 0; t < nb_tiles; t++) {
++        const Tile *tile = &tiles[t];
++        const int b = node_of(tile);
++
++        if (!is_telling(tile) || !many[b] || tile->common > flat[b] || tile->changing > calm[b])
++            continue;
++        for (int i = 0; i < 64; i++)
++            changing[i] += tile->changing_at[i] / level[b];
++        nb_calm++;
++
++        /* What stays put is told from the picture only where there is next to
++         * nothing in it. */
++        if (busy[b] > least_busy * 1.5f || tile->common > busy[b] * level[b] * 1.6f)
++            continue;
++        for (int i = 0; i < 64; i++)
++            staying[i] += (tile->common_at[i] - tile->changing_at[i]) / level[b];
++        nb_flattest++;
++    }
++    if (nb_calm < 8)
++        return;
++
++    if (known) {
++        sum = 0.;
++        for (int b = 1; b < NODES - 2; b++)
++            sum += light[b] / (NODES - 3);
++    }
++    for (int b = 0; b < NODES; b++)
++        g->light[p][b] = light[b] / sum;
++    g->whole[p] = sum;
++
++    for (int i = 0; i < 64; i++)
++        scale += changing[i] / 64.;
++    for (int i = 0; i < 64; i++) {
++        /* Grain has no direction. */
++        const int turned = i % 8 * 8 + i / 8;
++        const float now = .5 * (changing[i] + changing[turned]) / scale * sum;
++
++        s->changing[p][i] += rate * (now - s->changing[p][i]);
++        if (nb_flattest >= 8 && i) {
++            const float there = FFMAX(.5 * (staying[i] + staying[turned]) / nb_flattest, 0.) / nb_pictures * sum;
++            s->staying[p][i] += rate * (there - s->staying[p][i]);
++        }
++    }
++    average_around(g->changing[p], s->changing[p]);
++    average_around(g->staying[p],  s->staying[p]);
++    g->slow[p] = (s->changing[p][0] + s->changing[p][1] + s->changing[p][8] + s->changing[p][9]) / 64.f;
++
++    if (!known)
++        av_log(s, AV_LOG_VERBOSE, "Grain of plane %d: %.2f levels\n", p, sqrtf(g->whole[p]));
++    s->learnt[p] = 1;
++}
++
++static void learn(DegrainVulkanContext *s, int context)
++{
++    const Tile *tiles = (const Tile *)s->measures_map[context];
++
++    if (!s->pictures_measured[context])
++        return;
++    for (int p = 0; p < 3; p++)
++        learn_plane(s, p, &tiles[TILES_X * TILES_Y * p], s->pictures_measured[context]);
++    s->pictures_measured[context] = 0;
++}
++
++/* Makes what follows wait for what was written so far. */
++static void wait_for_writes(DegrainVulkanContext *s, FFVkExecContext *exec)
++{
++    FFVulkanFunctions *vk = &s->vkctx.vkfn;
++
++    vk->CmdPipelineBarrier2(exec->buf, &(VkDependencyInfo) {
++            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++            .pMemoryBarriers = &(VkMemoryBarrier2) {
++                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
++                .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++                .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++                .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++                .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
++            },
++            .memoryBarrierCount = 1,
++        });
++}
++
++static void run_pass(DegrainVulkanContext *s, FFVkExecContext *exec, enum Pass pass,
++                     Push *push, int points_x, int points_y, int arg0, int arg1, int arg2)
++{
++    FFVulkanContext *vkctx = &s->vkctx;
++    const int *step = pass_sizes[pass].step;
++
++    push->arg[0] = arg0;
++    push->arg[1] = arg1;
++    push->arg[2] = arg2;
++    ff_vk_exec_bind_shader(vkctx, exec, &s->shd[pass]);
++    ff_vk_shader_update_push_const(vkctx, exec, &s->shd[pass], VK_SHADER_STAGE_COMPUTE_BIT,
++                                   0, sizeof(*push), push);
++    vkctx->vkfn.CmdDispatch(exec->buf, (points_x + step[0] - 1) / step[0],
++                            (points_y + step[1] - 1) / step[1], 1);
++}
++
++/* Follows the motion from the picture at hand to its neighbours and puts them
++ * back in place, making first the sizes of those that came in since. */
++static void follow_motion(DegrainVulkanContext *s, FFVkExecContext *exec, Push *push)
++{
++    const int w = push->dim[0], h = push->dim[1];
++
++    for (int l = 0; l < LEVELS && s->nb_pyramids < s->nb_in; l++) {
++        for (int64_t i = s->nb_pyramids; i < s->nb_in; i++)
++            run_pass(s, exec, PYRAMID, push, AV_CEIL_RSHIFT(w, l), AV_CEIL_RSHIFT(h, l), l, i % RING, 0);
++        wait_for_writes(s, exec);
++    }
++    s->nb_pyramids = s->nb_in;
++
++    /* The nearest two from the coarsest size, the farther two from there. */
++    for (int far_ones = 0; far_ones < s->reach; far_ones++)
++        for (int l = far_ones ? 2 : LEVELS - 1; l >= s->finest; l--) {
++            const int block = l == LEVELS - 1 ? 16 : 8;
++            for (int n = far_ones * 2; n < far_ones * 2 + 2; n++)
++                run_pass(s, exec, MOTION, push, (w + block - 1) / block, (h + block - 1) / block,
++                         l, n, s->finest);
++            wait_for_writes(s, exec);
++        }
++
++    /* Half a block more, since groups sit across the corners of blocks. */
++    run_pass(s, exec, COMPENSATE,        push, w + 4, h + 4, 0, s->nb_sharp, 0);
++    run_pass(s, exec, COMPENSATE_CHROMA, push, (w + 1) / 2 + 2, (h + 1) / 2 + 2, 1, s->nb_sharp, 0);
++    wait_for_writes(s, exec);
++}
++
++/* Measures the picture `index` when `measure` is set, and cleans it into `out`
++ * when there is one. */
++static int process_picture(AVFilterContext *ctx, int64_t index, AVFrame *out, int measure)
++{
++    static const int step_to[NEIGHBOURS] = { -1, 1, -2, 2 };
++    DegrainVulkanContext *s = ctx->priv;
++    FFVulkanContext *vkctx = &s->vkctx;
++    FFVulkanFunctions *vk = &vkctx->vkfn;
++    VkImageView in_views[RING][AV_NUM_DATA_POINTERS], out_views[AV_NUM_DATA_POINTERS];
++    VkImageMemoryBarrier2 img_bar[(RING + 1) * AV_NUM_DATA_POINTERS];
++    int nb_img_bar = 0, err;
++    const int cur = index % RING;
++    const double hold = s->strength * s->strength;
++    Push push = {
++        .dim           = { vkctx->output_width, vkctx->output_height },
++        .cur           = cur,
++        .levels_in     = vkctx->input_format  == AV_PIX_FMT_P010 ? 65535.f / 256.f : 255.f,
++        .levels_out    = vkctx->output_format == AV_PIX_FMT_P010 ? 65535.f / 256.f : 255.f,
++        .steps_out     = vkctx->output_format == AV_PIX_FMT_P010 ? 4.f : 1.f,
++        .hold_staying  = 2.2 * hold,
++        .hold_changing = 3.5 * hold,
++    };
++    const int w = push.dim[0], h = push.dim[1];
++
++    FFVkExecContext *exec = ff_vk_exec_get(vkctx, &s->e);
++    err = ff_vk_exec_start(vkctx, exec);
++    if (err < 0)
++        return err;
++
++    /* What this context measured last is there to be read by now. */
++    learn(s, exec->idx);
++    memcpy(s->grain_map[exec->idx], &s->grain, sizeof(s->grain));
++
++    for (int n = 0; n < NEIGHBOURS; n++) {
++        const int64_t i = index + step_to[n];
++        const int there = i >= 0 && i < s->nb_in && n < s->reach * 2;
++        push.nb[n]  = there ? i % RING : cur;
++        push.valid |= there << n;
++    }
++
++    for (int r = 0; r < RING; r++) {
++        AVFrame *in = s->ring[r];
++        if (!in)
++            continue;
++        RET(ff_vk_exec_add_dep_frame(vkctx, exec, in, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
++                                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT));
++        RET(ff_vk_create_imageviews(vkctx, exec, in_views[r], in, FF_VK_REP_FLOAT));
++        ff_vk_frame_barrier(vkctx, exec, in, img_bar, &nb_img_bar,
++                            VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
++                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++                            VK_ACCESS_SHADER_READ_BIT,
++                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                            VK_QUEUE_FAMILY_IGNORED);
++    }
++    if (out) {
++        RET(ff_vk_exec_add_dep_frame(vkctx, exec, out, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
++                                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT));
++        RET(ff_vk_create_imageviews(vkctx, exec, out_views, out, FF_VK_REP_FLOAT));
++        ff_vk_frame_barrier(vkctx, exec, out, img_bar, &nb_img_bar,
++                            VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
++                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++                            VK_ACCESS_SHADER_WRITE_BIT,
++                            VK_IMAGE_LAYOUT_GENERAL,
++                            VK_QUEUE_FAMILY_IGNORED);
++    }
++    vk->CmdPipelineBarrier2(exec->buf, &(VkDependencyInfo) {
++            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++            .pImageMemoryBarriers = img_bar,
++            .imageMemoryBarrierCount = nb_img_bar,
++        });
++    ff_vk_exec_add_dep_wait_sem(vkctx, exec, s->order, s->order_value,
++                                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
++    ff_vk_exec_add_dep_signal_sem(vkctx, exec, s->order, ++s->order_value,
++                                  VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
++
++    for (int pass = 0; pass < NB_PASSES; pass++) {
++        FFVulkanShader *shd = &s->shd[pass];
++        for (int plane = 0; plane < 2; plane++) {
++            /* A place in the ring not filled yet is never looked at, but has
++             * to hold something. */
++            for (int r = 0; r < RING; r++)
++                ff_vk_shader_update_img(vkctx, exec, shd, 0, 0, r * 2 + plane,
++                                        in_views[s->ring[r] ? r : cur][plane],
++                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, s->sampler);
++            ff_vk_shader_update_img(vkctx, exec, shd, 0, 1, plane,
++                                    out ? out_views[plane] : s->cuts.view,
++                                    VK_IMAGE_LAYOUT_GENERAL, VK_NULL_HANDLE);
++        }
++        ff_vk_shader_update_desc_buffer(vkctx, exec, shd, 0, 2, 0, &s->grain_buf[exec->idx], 0,
++                                        s->grain_buf[exec->idx].size, VK_FORMAT_UNDEFINED);
++        ff_vk_shader_update_desc_buffer(vkctx, exec, shd, 0, 3, 0, &s->measures_buf[exec->idx], 0,
++                                        s->measures_buf[exec->idx].size, VK_FORMAT_UNDEFINED);
++    }
++
++    follow_motion(s, exec, &push);
++
++    if (measure) {
++        FFVkBuffer *measures = &s->measures_buf[exec->idx];
++        VkBufferMemoryBarrier2 buf_bar;
++
++        for (int p = 0; p < 3; p++)
++            run_pass(s, exec, MEASURE, &push, TILES_X * 8, TILES_Y * 8, p, TILES_X, TILES_Y);
++        ff_vk_buf_barrier(buf_bar, measures,
++                          COMPUTE_SHADER_BIT, SHADER_WRITE_BIT, NONE_KHR,
++                          HOST_BIT, HOST_READ_BIT, NONE_KHR,
++                          0, VK_WHOLE_SIZE);
++        vk->CmdPipelineBarrier2(exec->buf, &(VkDependencyInfo) {
++                .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++                .pBufferMemoryBarriers = &buf_bar,
++                .bufferMemoryBarrierCount = 1,
++            });
++        s->pictures_measured[exec->idx] = 1 + av_popcount(push.valid);
++    }
++
++    if (out) {
++        for (int p = 0; p < 3; p++) {
++            const int nb_cuts = p ? s->nb_cuts_chroma : s->nb_cuts;
++            const int plane_w = p ? (w + 1) / 2 : w, plane_h = p ? (h + 1) / 2 : h;
++            run_pass(s, exec, SHRINK, &push, FFALIGN(plane_w + 4, 32) * nb_cuts, plane_h + 4, p, nb_cuts, 0);
++        }
++        wait_for_writes(s, exec);
++        run_pass(s, exec, BLEND, &push, w, h, 0, s->nb_cuts, 0);
++        run_pass(s, exec, BLEND, &push, (w + 1) / 2, (h + 1) / 2, 1, s->nb_cuts_chroma, 0);
++        RET(av_frame_copy_props(out, s->ring[cur]));
++    }
++
++    err = ff_vk_exec_submit(vkctx, exec);
++    if (err >= 0 && !out) {
++        ff_vk_exec_wait(vkctx, exec);
++        learn(s, exec->idx);
++    }
++    return err;
++
++fail:
++    ff_vk_exec_discard(vkctx, exec);
++    return err;
++}
++
++static int send_picture(AVFilterContext *ctx)
++{
++    DegrainVulkanContext *s = ctx->priv;
++    AVFilterLink *outlink = ctx->outputs[0];
++    const int learnt = s->learnt[0] && s->learnt[1] && s->learnt[2];
++    AVFrame *out;
++    int err;
++
++    /* The first is measured before it is cleaned. After that a measure serves
++     * the pictures that follow, and one is taken every time until there has
++     * been grain to see: a film often starts in the dark. */
++    if (!s->nb_out) {
++        err = process_picture(ctx, 0, NULL, 1);
++        if (err < 0)
++            return err;
++    }
++
++    out = ff_get_video_buffer(outlink, outlink->w, outlink->h);
++    if (!out)
++        return AVERROR(ENOMEM);
++
++    err = process_picture(ctx, s->nb_out, out, !learnt || !(s->nb_out % LOOK_EVERY));
++    if (err < 0) {
++        av_frame_free(&out);
++        return err;
++    }
++    s->nb_out++;
++    return ff_filter_frame(outlink, out);
++}
++
++static int filter_frame(AVFilterLink *link, AVFrame *in)
++{
++    AVFilterContext *ctx = link->dst;
++    DegrainVulkanContext *s = ctx->priv;
++
++    if (!s->initialized) {
++        int err = init_filter(ctx);
++        if (err < 0) {
++            av_frame_free(&in);
++            return err;
++        }
++    }
++
++    av_frame_free(&s->ring[s->nb_in % RING]);
++    s->ring[s->nb_in % RING] = in;
++    s->nb_in++;
++
++    return s->nb_in > s->nb_out + AHEAD ? send_picture(ctx) : 0;
++}
++
++static int request_frame(AVFilterLink *outlink)
++{
++    AVFilterContext *ctx = outlink->src;
++    DegrainVulkanContext *s = ctx->priv;
++    int ret = ff_request_frame(ctx->inputs[0]);
++
++    /* The last ones go without those that would have followed them. */
++    if (ret == AVERROR_EOF && s->nb_out < s->nb_in)
++        return send_picture(ctx);
++    return ret;
++}
++
++static int config_output(AVFilterLink *outlink)
++{
++    AVFilterContext *ctx = outlink->src;
++    DegrainVulkanContext *s = ctx->priv;
++    FFVulkanContext *vkctx = &s->vkctx;
++
++    if (s->format != AV_PIX_FMT_NONE)
++        vkctx->output_format = s->format;
++
++    if ((vkctx->input_format  != AV_PIX_FMT_NV12 && vkctx->input_format  != AV_PIX_FMT_P010) ||
++        (vkctx->output_format != AV_PIX_FMT_NV12 && vkctx->output_format != AV_PIX_FMT_P010)) {
++        av_log(ctx, AV_LOG_ERROR, "Only nv12 and p010 pictures are cleaned, not %s to %s\n",
++               av_get_pix_fmt_name(vkctx->input_format), av_get_pix_fmt_name(vkctx->output_format));
++        return AVERROR(ENOSYS);
++    }
++
++    return ff_vk_filter_config_output(outlink);
++}
++
++static av_cold void uninit(AVFilterContext *ctx)
++{
++    DegrainVulkanContext *s = ctx->priv;
++    FFVulkanContext *vkctx = &s->vkctx;
++    FFVulkanFunctions *vk = &vkctx->vkfn;
++    Image *image;
++
++    ff_vk_exec_pool_free(vkctx, &s->e);
++    for (int i = 0; i < NB_PASSES; i++)
++        ff_vk_shader_free(vkctx, &s->shd[i]);
++
++    for (int i = 0; (image = own_image(s, i)); i++)
++        free_image(s, image);
++    ff_vk_free_buf(vkctx, &s->vectors);
++    for (int i = 0; i < CONTEXTS; i++) {
++        ff_vk_free_buf(vkctx, &s->grain_buf[i]);
++        ff_vk_free_buf(vkctx, &s->measures_buf[i]);
++    }
++    if (s->order)
++        vk->DestroySemaphore(vkctx->hwctx->act_dev, s->order, vkctx->hwctx->alloc);
++    if (s->sampler)
++        vk->DestroySampler(vkctx->hwctx->act_dev, s->sampler, vkctx->hwctx->alloc);
++
++    for (int i = 0; i < RING; i++)
++        av_frame_free(&s->ring[i]);
++
++    ff_vk_uninit(vkctx);
++    s->initialized = 0;
++}
++
++#define OFFSET(x) offsetof(DegrainVulkanContext, x)
++#define FLAGS (AV_OPT_FLAG_FILTERING_PARAM | AV_OPT_FLAG_VIDEO_PARAM)
++static const AVOption degrain_vulkan_options[] = {
++    { "strength", "How much of the grain is taken off, 1 being about all of it", OFFSET(strength), AV_OPT_TYPE_DOUBLE, { .dbl = 1.0 }, 0, 4, .flags = FLAGS },
++    { "quality",  "What is spent on it", OFFSET(quality), AV_OPT_TYPE_INT, { .i64 = QUALITY_FULL }, QUALITY_FULL, QUALITY_LIGHT, .flags = FLAGS, .unit = "quality" },
++        { "full",  "The two pictures before and the two after are compared", 0, AV_OPT_TYPE_CONST, { .i64 = QUALITY_FULL },  0, 0, .flags = FLAGS, .unit = "quality" },
++        { "light", "One each way, and less overlap: up to twice as fast",    0, AV_OPT_TYPE_CONST, { .i64 = QUALITY_LIGHT }, 0, 0, .flags = FLAGS, .unit = "quality" },
++    { "format",   "Layout of what comes out, nv12 or p010, that of the input unless said", OFFSET(format), AV_OPT_TYPE_PIXEL_FMT, { .i64 = AV_PIX_FMT_NONE }, AV_PIX_FMT_NONE, INT_MAX, .flags = FLAGS },
++    { NULL },
++};
++
++AVFILTER_DEFINE_CLASS(degrain_vulkan);
++
++static const AVFilterPad degrain_vulkan_inputs[] = {
++    {
++        .name         = "default",
++        .type         = AVMEDIA_TYPE_VIDEO,
++        .filter_frame = &filter_frame,
++        .config_props = &ff_vk_filter_config_input,
++    },
++};
++
++static const AVFilterPad degrain_vulkan_outputs[] = {
++    {
++        .name          = "default",
++        .type          = AVMEDIA_TYPE_VIDEO,
++        .request_frame = &request_frame,
++        .config_props  = &config_output,
++    },
++};
++
++const FFFilter ff_vf_degrain_vulkan = {
++    .p.name         = "degrain_vulkan",
++    .p.description  = NULL_IF_CONFIG_SMALL("Take the grain off a film"),
++    .p.priv_class   = &degrain_vulkan_class,
++    .p.flags        = AVFILTER_FLAG_HWDEVICE,
++    .priv_size      = sizeof(DegrainVulkanContext),
++    .init           = &ff_vk_filter_init,
++    .uninit         = &uninit,
++    FILTER_INPUTS(degrain_vulkan_inputs),
++    FILTER_OUTPUTS(degrain_vulkan_outputs),
++    FILTER_SINGLE_PIXFMT(AV_PIX_FMT_VULKAN),
++    .flags_internal = FF_FILTER_FLAG_HWFRAME_AWARE,
++};
+--- /dev/null
++++ b/libavfilter/vulkan/degrain_blend.comp.glsl
+@@ -0,0 +1,58 @@
++/*
++ * Copyright (c) 2026 the Melyxar project
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++#pragma shader_stage(compute)
++#extension GL_GOOGLE_include_directive : require
++
++#include "degrain_common.glsl"
++
++/* How much a point weighs in its tile, less towards its edges. */
++const float weight[8] = { 0.438676, 0.681324, 0.876840, 0.985823, 0.985823, 0.876840, 0.681324, 0.438676 };
++
++float blended(ivec2 pos, ivec2 from, ivec2 room, int nb_cuts)
++{
++    float sum = 0.0, weights = 0.0;
++    for (int cut = 0; cut < nb_cuts; cut++) {
++        const ivec2 moved = nb_cuts == 2 ? ivec2(cut) : ivec2(cut & 1, cut >> 1);
++        const ivec2 in_tile = (pos + moved * 4) & 7;
++        const float w = weight[in_tile.x] * weight[in_tile.y];
++        sum += w * texelFetch(cuts, from + moved * room + pos, 0).r;
++        weights += w;
++    }
++    /* On a step of what is written, as a decoder would leave it. */
++    return round(sum / weights * 256.0 * steps_out) / (steps_out * levels_out);
++}
++
++/* The overlapping cuts made one picture again. */
++void main()
++{
++    const bool luma = arg[0] == 0;
++    const int nb_cuts = arg[1];
++    const ivec2 pos = ivec2(gl_GlobalInvocationID.xy), room = (dim + 7) & ~7;
++
++    if (any(greaterThanEqual(pos, plane_size(luma ? 0 : 1))))
++        return;
++
++    if (luma)
++        imageStore(output_img[0], pos, vec4(blended(pos, ivec2(0), room, nb_cuts)));
++    else
++        imageStore(output_img[1], pos, vec4(blended(pos, ivec2(room.x * 2, 0),      room / 2, nb_cuts),
++                                            blended(pos, ivec2(room.x * 2, room.y), room / 2, nb_cuts), 0.0, 0.0));
++}
+--- /dev/null
++++ b/libavfilter/vulkan/degrain_common.glsl
+@@ -0,0 +1,110 @@
++/*
++ * Copyright (c) 2026 the Melyxar project
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++#ifndef DEGRAIN_COMMON_H
++#define DEGRAIN_COMMON_H
++
++#extension GL_EXT_shader_image_load_formatted : require
++#extension GL_EXT_scalar_block_layout : require
++#extension GL_EXT_nonuniform_qualifier : require
++
++layout (local_size_x_id = 253, local_size_y_id = 254, local_size_z_id = 255) in;
++
++/* Everything here is kept the same as in vf_degrain_vulkan.c. */
++#define RING       5    /* pictures held, the one being cleaned among them */
++#define LEVELS     5    /* sizes of a picture in its pyramid, each half the one before */
++#define NEIGHBOURS 4    /* the one before, the one after, two before, two after */
++#define NODES      17   /* brightnesses the grain is known at, 16 levels apart */
++
++/* Changes with every picture. */
++layout (set = 0, binding = 0) uniform sampler2D pictures[RING * 2];
++layout (set = 0, binding = 1) uniform writeonly image2D output_img[2];
++layout (set = 0, binding = 2, scalar) uniform Grain {
++    /* The power of the grain in a tile of 8x8, per plane and per frequency:
++     * what differs from one picture to the next, and what stays where it is.
++     * Each is averaged with the frequencies around it. */
++    float changing[3][64];
++    float staying[3][64];
++    float whole[3];         /* what changes, over all frequencies, per point */
++    float slow[3];          /* the lowest of them alone */
++    float light[3][NODES];  /* how much more or less there is at each brightness */
++};
++layout (set = 0, binding = 3, scalar) buffer Measures { float measures[]; };
++
++/* Kept from one picture to the next. */
++layout (set = 1, binding = 0) uniform sampler2D pyramid[RING * LEVELS];
++layout (set = 1, binding = 1) uniform writeonly image2D pyramid_img[RING * LEVELS];
++/* How far each neighbour, put back in place, is from the picture: one image
++ * per plane, one component per neighbour, in eighths of the whole scale. */
++layout (set = 1, binding = 2) uniform sampler2D apart[3];
++layout (set = 1, binding = 3) uniform writeonly image2D apart_img[3];
++/* The cleaned tiles, one overlapping cut beside the other. */
++layout (set = 1, binding = 4) uniform sampler2D cuts;
++layout (set = 1, binding = 5) uniform writeonly image2D cuts_img;
++/* The motion found towards each neighbour, one point per block of 8x8. */
++layout (set = 1, binding = 6) uniform sampler2D motion[NEIGHBOURS];
++layout (set = 1, binding = 7) uniform writeonly image2D motion_img[NEIGHBOURS];
++layout (set = 1, binding = 8, scalar) buffer Vectors { vec4 vectors[]; };
++
++layout (push_constant, scalar) uniform Push {
++    ivec2 dim;              /* the size of the picture */
++    int cur;                /* its place among those held */
++    int nb[NEIGHBOURS];     /* those of its neighbours */
++    int valid;              /* one bit per neighbour there is */
++    ivec4 arg;              /* what this run of the pass is about */
++    /* Levels are counted on the scale of 8 bits, whatever the depth. */
++    float levels_in;        /* levels in a sample of 1.0 read */
++    float levels_out;       /* and in one written */
++    float steps_out;        /* steps to a level in what is written */
++    float hold_staying;     /* how much grain is taken off, for each kind */
++    float hold_changing;
++};
++
++ivec2 plane_size(int plane)
++{
++    return plane == 0 ? dim : (dim + 1) / 2;
++}
++
++vec4 neighbours_there()
++{
++    return vec4(notEqual(ivec4(valid) & ivec4(1, 2, 4, 8), ivec4(0)));
++}
++
++/* A point of a plane of the current picture, in levels. */
++float now_at(int plane, ivec2 pos)
++{
++    return (plane == 0 ? texelFetch(pictures[cur * 2], pos, 0).r
++                       : texelFetch(pictures[cur * 2 + 1], pos, 0)[plane - 1]) * levels_in;
++}
++
++/* How far its neighbours are from it there, in levels. */
++vec4 apart_at(int plane, ivec2 pos)
++{
++    return texelFetch(apart[plane], pos, 0) * (levels_in / 8.0);
++}
++
++/* The brightness of the picture around a tile of a plane, in levels. */
++float brightness_around(int plane, ivec2 corner)
++{
++    return textureLod(pyramid[cur * LEVELS + (plane == 0 ? 3 : 4)],
++                      (vec2(corner) + 4.0) / vec2(plane_size(plane)), 0).r * levels_in;
++}
++
++#endif /* DEGRAIN_COMMON_H */
+--- /dev/null
++++ b/libavfilter/vulkan/degrain_compensate.comp.glsl
+@@ -0,0 +1,83 @@
++/*
++ * Copyright (c) 2026 the Melyxar project
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++#pragma shader_stage(compute)
++#extension GL_GOOGLE_include_directive : require
++
++#include "degrain_common.glsl"
++
++/* A cubic, without its corners, which weigh next to nothing. */
++vec2 sharply(sampler2D from, vec2 p, vec2 last, vec2 texel)
++{
++    const vec2 c = floor(p - 0.5) + 0.5, f = p - c;
++    const vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = 1.0 - w0 - w3;
++    const vec2 mid = clamp(c + f * (0.5 + f * (2.0 - 1.5 * f)) / w, vec2(0.5), last) * texel;
++    const vec2 low = clamp(c - 1.0, vec2(0.5), last) * texel, high = clamp(c + 2.0, vec2(0.5), last) * texel;
++    const float centre = w.x * w.y, top = w.x * w0.y, bottom = w.x * w3.y, left = w0.x * w.y, right = w3.x * w.y;
++
++    return (textureLod(from, mid, 0).rg * centre +
++            textureLod(from, vec2(mid.x, low.y),  0).rg * top  + textureLod(from, vec2(mid.x, high.y), 0).rg * bottom +
++            textureLod(from, vec2(low.x, mid.y),  0).rg * left + textureLod(from, vec2(high.x, mid.y), 0).rg * right) /
++           (centre + top + bottom + left + right);
++}
++
++/* The neighbours put back where the current picture has things, and how far
++ * from it they then are. A group sits between the same four blocks and
++ * follows their vectors: blended where they agree, each its own where they
++ * part. */
++void main()
++{
++    const bool luma = arg[0] == 0;
++    const int sharp = arg[1], plane = luma ? 0 : 1;
++    const int side = int(gl_WorkGroupSize.x);       /* 8 points of brightness or 4 of colour: the same place */
++    const ivec2 size = plane_size(plane);
++    const ivec2 pos = ivec2(gl_WorkGroupID.xy) * side - side / 2 + ivec2(gl_LocalInvocationID.xy);
++    const vec2 between = vec2(gl_WorkGroupID.xy) / vec2((dim + 7) / 8);
++    const vec2 within = (vec2(gl_LocalInvocationID.xy) + 0.5) / float(side);
++    const vec2 texel = 1.0 / vec2(textureSize(pictures[cur * 2 + plane], 0)), last = vec2(size) - 0.5;
++    vec4 first = vec4(0.0), second = vec4(0.0);
++
++    for (int n = 0; n < NEIGHBOURS; n++) {
++        /* The four in the order they are gathered in: below left, below
++         * right, above right, above left. */
++        const vec4 across = textureGather(motion[n], between, 0), down = textureGather(motion[n], between, 1);
++        const vec2 least = vec2(min(min(across.x, across.y), min(across.z, across.w)),
++                                min(min(down.x, down.y), min(down.z, down.w)));
++        const vec2 most  = vec2(max(max(across.x, across.y), max(across.z, across.w)),
++                                max(max(down.x, down.y), max(down.z, down.w)));
++        const vec2 g = all(lessThan(most - least, vec2(1.5))) ? within : round(within);
++        const vec4 share = vec4((1.0 - g.x) * g.y, g.x * g.y, g.x * (1.0 - g.y), (1.0 - g.x) * (1.0 - g.y));
++        const vec2 at = vec2(pos) + 0.5 + vec2(dot(across, share), dot(down, share)) * (luma ? 1.0 : 0.5);
++        const vec2 v = n < sharp ? sharply(pictures[nb[n] * 2 + plane], at, last, texel) :
++                       textureLod(pictures[nb[n] * 2 + plane], clamp(at, vec2(0.5), last) * texel, 0).rg;
++        first[n]  = v.r;
++        second[n] = v.g;
++    }
++
++    /* An eighth of the scale is as far as this holds: farther than that, a
++     * neighbour is not followed anyway. */
++    const vec2 now = texelFetch(pictures[cur * 2 + plane], clamp(pos, ivec2(0), size - 1), 0).rg;
++    if (luma) {
++        imageStore(apart_img[0], pos, (first - now.r) * 8.0);
++    } else {
++        imageStore(apart_img[1], pos, (first  - now.r) * 8.0);
++        imageStore(apart_img[2], pos, (second - now.g) * 8.0);
++    }
++}
+--- /dev/null
++++ b/libavfilter/vulkan/degrain_measure.comp.glsl
+@@ -0,0 +1,87 @@
++/*
++ * Copyright (c) 2026 the Melyxar project
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++#pragma shader_stage(compute)
++#extension GL_GOOGLE_include_directive : require
++
++#include "degrain_common.glsl"
++
++/* The cosine transform of 8 points, one row per frequency. */
++const float wave[64] = {
++    0.353553391,  0.353553391,  0.353553391,  0.353553391,  0.353553391,  0.353553391,  0.353553391,  0.353553391,
++    0.490392640,  0.415734806,  0.277785117,  0.097545161, -0.097545161, -0.277785117, -0.415734806, -0.490392640,
++    0.461939766,  0.191341716, -0.191341716, -0.461939766, -0.461939766, -0.191341716,  0.191341716,  0.461939766,
++    0.415734806, -0.097545161, -0.490392640, -0.277785117,  0.277785117,  0.490392640,  0.097545161, -0.415734806,
++    0.353553391, -0.353553391, -0.353553391,  0.353553391,  0.353553391, -0.353553391, -0.353553391,  0.353553391,
++    0.277785117, -0.490392640,  0.097545161,  0.415734806, -0.415734806, -0.097545161,  0.490392640, -0.277785117,
++    0.191341716, -0.461939766,  0.461939766, -0.191341716, -0.191341716,  0.461939766, -0.461939766,  0.191341716,
++    0.097545161, -0.277785117,  0.415734806, -0.490392640,  0.490392640, -0.415734806,  0.277785117, -0.097545161 };
++
++/* x and y: what differs from the picture before and from the one after.
++ * z: what all of them have in common. */
++shared vec3 points[64];
++shared vec3 turned[64];
++
++/* One tile out of many, spread over the picture: what the filter then learns
++ * the grain of the film from, choosing among them on the processor. */
++void main()
++{
++    const int plane = arg[0];
++    const ivec2 many = ivec2(arg[1], arg[2]), tile = ivec2(gl_WorkGroupID.xy);
++    const ivec2 size = plane_size(plane), at = ivec2(gl_LocalInvocationID.xy);
++    const int here = at.y * 8 + at.x, row = at.y * 8;
++    const ivec2 corner = clamp(((tile * 2 + 1) * size) / (many * 2) - 4, ivec2(0), size - 8);
++    const vec4 there = neighbours_there();
++    const float pairs = max(there.x + there.y, 1.0), pictures_there = 1.0 + dot(there, vec4(1.0));
++
++    const float c = now_at(plane, corner + at);
++    const vec4 v = apart_at(plane, corner + at) + c;
++    points[here] = vec3((c - v.xy) * there.xy * 0.707106781, (c + dot(v, there)) / sqrt(pictures_there));
++    barrier();
++
++    vec3 sum = vec3(0.0);
++    for (int k = 0; k < 8; k++)
++        sum += wave[at.x * 8 + k] * points[row + k];
++    turned[here] = sum;
++    barrier();
++
++    sum = vec3(0.0);
++    for (int k = 0; k < 8; k++)
++        sum += wave[at.y * 8 + k] * turned[k * 8 + at.x];
++
++    const int base = ((plane * many.y + tile.y) * many.x + tile.x) * 132;
++    measures[base +  4 + here] = dot(sum.xy, sum.xy) / pairs;
++    measures[base + 68 + here] = sum.z * sum.z;
++    points[here] = sum;
++    barrier();
++
++    if (here == 0) {
++        float changing = 0.0, common_ = 0.0;
++        for (int k = 0; k < 64; k++) {
++            changing += dot(points[k].xy, points[k].xy) / pairs;
++            if (k > 0)
++                common_ += points[k].z * points[k].z;
++        }
++        measures[base + 0] = brightness_around(plane, corner);
++        measures[base + 1] = common_;
++        measures[base + 2] = changing;
++        measures[base + 3] = max(abs(points[0].x), abs(points[0].y)) * (1.41421356 / 8.0);
++    }
++}
+--- /dev/null
++++ b/libavfilter/vulkan/degrain_motion.comp.glsl
+@@ -0,0 +1,154 @@
++/*
++ * Copyright (c) 2026 the Melyxar project
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++#pragma shader_stage(compute)
++#extension GL_GOOGLE_include_directive : require
++
++#include "degrain_common.glsl"
++
++/* What a vector other than the one started from has to save to be taken, in
++ * levels: grain alone makes any two places differ. */
++#define PRICE 0.18
++/* Keeps a block with nothing in it from inventing fractions of a point. */
++#define CALM 0.5
++#define COARSEST (LEVELS - 1)
++
++/* One vector per block of 8x8 points, of 16x16 at the coarsest size, found
++ * from there down: each size starts from what the one above found around the
++ * block and looks a little further. */
++int side, mine, theirs;
++ivec2 corner;
++vec2 texel;
++
++ivec2 blocks(int level)
++{
++    return level == COARSEST ? (dim + 15) / 16 : (dim + 7) / 8;
++}
++
++int place_of(int n, int level, ivec2 block)
++{
++    const ivec2 most = (dim + 7) / 8, there = blocks(level);
++    block = clamp(block, ivec2(0), there - 1);
++    return (n * LEVELS + level) * most.x * most.y + block.y * there.x + block.x;
++}
++
++vec4 difference(ivec2 at, vec2 v)
++{
++    const vec2 p = vec2(corner + 2 * at) + 1.0;
++    return (textureGather(pyramid[mine], p * texel) -
++            textureGather(pyramid[theirs], (p + v) * texel)) * levels_in;
++}
++
++float mean_difference(vec2 v)
++{
++    float sum = 0.0;
++    for (int y = 0; y < side; y++)
++        for (int x = 0; x < side; x++)
++            sum += dot(abs(difference(ivec2(x, y), v)), vec4(1.0));
++    return sum / float(side * side * 4);
++}
++
++float mean_square(vec2 v)
++{
++    float sum = 0.0;
++    for (int y = 0; y < side; y++)
++        for (int x = 0; x < side; x++) {
++            const vec4 d = difference(ivec2(x, y), v);
++            sum += dot(d, d);
++        }
++    return sum / float(side * side * 4);
++}
++
++void main()
++{
++    const int level = arg[0], n = arg[1], finest = arg[2];
++    const ivec2 block = ivec2(gl_GlobalInvocationID.xy);
++
++    if (any(greaterThanEqual(block, blocks(level))))
++        return;
++
++    if ((valid & (1 << n)) == 0) {
++        vectors[place_of(n, level == finest ? 0 : level, block)] = vec4(0.0);
++        if (level == finest)
++            imageStore(motion_img[n], block, vec4(0.0));
++        return;
++    }
++
++    mine   = cur * LEVELS + level;
++    theirs = nb[n] * LEVELS + level;
++    texel  = 1.0 / vec2(textureSize(pyramid[mine], 0));
++    side   = level == 1 ? 4 : 3;
++    corner = block * (8 >> min(level, 3)) - 2;
++
++    const float price = PRICE / sqrt(float(1 << level));
++    vec2 best = vec2(0.0);
++    float cost = mean_difference(best);
++    int reach;
++
++    if (level == COARSEST) {
++        reach = 7;
++    } else {
++        const ivec2 around[9] = { ivec2(0, 0), ivec2( 1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1),
++                                               ivec2( 2, 0), ivec2(-2, 0), ivec2(0, 2), ivec2(0, -2) };
++        const int looked_at = level >= 2 ? 9 : 5;
++
++        cost += price;
++        for (int k = 0; k < looked_at; k++) {
++            /* The farther picture starts from where things went in the nearer
++             * one: twice as far. */
++            const vec2 v = n >= 2 && level == 2 ?
++                           round(vectors[place_of(n - 2, 0, block + around[k])].xy * 0.5) :
++                           vectors[place_of(n, level + 1, (level == COARSEST - 1 ? block >> 1 : block) + around[k])].xy * 2.0;
++            const float c = mean_difference(v) + (k == 0 ? 0.0 : price);
++            if (c < cost) {
++                cost = c;
++                best = v;
++            }
++        }
++        reach = level == COARSEST - 1 ? 2 : 1;
++    }
++
++    const vec2 from = best;
++    for (int y = -reach; y <= reach; y++)
++        for (int x = -reach; x <= reach; x++) {
++            if (x == 0 && y == 0)
++                continue;
++            const float c = mean_difference(from + vec2(x, y)) + price * float(abs(x) + abs(y)) * 0.25;
++            if (c < cost) {
++                cost = c;
++                best = from + vec2(x, y);
++            }
++        }
++
++    if (level != finest) {
++        vectors[place_of(n, level, block)] = vec4(best, 0.0, 0.0);
++        return;
++    }
++
++    /* At the finest size looked at, a fraction of a point, then the vector in
++     * points of the picture. */
++    const float here  = mean_square(best);
++    const vec2 before = vec2(mean_square(best - vec2(1, 0)), mean_square(best - vec2(0, 1)));
++    const vec2 after  = vec2(mean_square(best + vec2(1, 0)), mean_square(best + vec2(0, 1)));
++    best += clamp(0.5 * (before - after) / max(before + after - 2.0 * here + CALM, 1e-3), -0.5, 0.5);
++    best *= float(1 << level);
++    vectors[place_of(n, 0, block)] = vec4(best, 0.0, 0.0);
++    imageStore(motion_img[n], block, vec4(best, 0.0, 0.0));
++}
+--- /dev/null
++++ b/libavfilter/vulkan/degrain_pyramid.comp.glsl
+@@ -0,0 +1,52 @@
++/*
++ * Copyright (c) 2026 the Melyxar project
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++#pragma shader_stage(compute)
++#extension GL_GOOGLE_include_directive : require
++
++#include "degrain_common.glsl"
++
++/* One size of one picture: its brightness, lightly smoothed at the first and
++ * halved in each direction at every other. */
++void main()
++{
++    const int level = arg[0], held = arg[1];
++    const ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
++
++    if (any(greaterThanEqual(pos, max((dim + (1 << level) - 1) >> level, ivec2(1)))))
++        return;
++
++    float sum = 0.0;
++    for (int k = 0; k < 4; k++) {
++        const vec2 corner = vec2(k & 1, k >> 1);
++        if (level == 0) {
++            /* A decoder hands its pictures on in larger surfaces: what lies
++             * past the picture is not part of it. */
++            sum += textureLod(pictures[held * 2],
++                              min(vec2(pos) + corner, vec2(dim) - 0.5) /
++                              vec2(textureSize(pictures[held * 2], 0)), 0).r;
++        } else {
++            const int from = held * LEVELS + level - 1;
++            sum += textureLod(pyramid[from], (vec2(pos) * 2.0 + corner + 0.5) /
++                                             vec2(textureSize(pyramid[from], 0)), 0).r;
++        }
++    }
++    imageStore(pyramid_img[held * LEVELS + level], pos, vec4(sum * 0.25));
++}
+--- /dev/null
++++ b/libavfilter/vulkan/degrain_shrink.comp.glsl
+@@ -0,0 +1,206 @@
++/*
++ * Copyright (c) 2026 the Melyxar project
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++#pragma shader_stage(compute)
++#extension GL_GOOGLE_include_directive : require
++
++#include "degrain_common.glsl"
++
++/* A cosine transform of the five pictures in time, of which only the bands
++ * the current one weighs in are kept: what is common to all, and the two that
++ * are the same before and after it. */
++const vec3 of_itself = vec3(0.447213595, -0.632455532,  0.632455532);
++const vec3 of_near   = vec3(0.447213595, -0.195439508, -0.511667274);
++const vec3 of_far    = vec3(0.447213595,  0.511667274,  0.195439508);
++
++/* The same transform over 8 points. */
++const float K0 = 0.353553391, C1 = 0.490392640, C2 = 0.461939766, C3 = 0.415734806;
++const float C5 = 0.277785117, C6 = 0.191341716, C7 = 0.097545161;
++
++void forward(inout vec3 v[8])
++{
++    const vec3 s0 = v[0] + v[7], s1 = v[1] + v[6], s2 = v[2] + v[5], s3 = v[3] + v[4];
++    const vec3 d0 = v[0] - v[7], d1 = v[1] - v[6], d2 = v[2] - v[5], d3 = v[3] - v[4];
++    const vec3 a = s0 + s3, b = s1 + s2, c = s0 - s3, d = s1 - s2;
++
++    v[0] = K0 * (a + b);
++    v[4] = K0 * (a - b);
++    v[2] = C2 * c + C6 * d;
++    v[6] = C6 * c - C2 * d;
++    v[1] = C1 * d0 + C3 * d1 + C5 * d2 + C7 * d3;
++    v[3] = C3 * d0 - C7 * d1 - C1 * d2 - C5 * d3;
++    v[5] = C5 * d0 - C1 * d1 + C7 * d2 + C3 * d3;
++    v[7] = C7 * d0 - C5 * d1 + C3 * d2 - C1 * d3;
++}
++
++void inverse(inout float v[8])
++{
++    const float a = K0 * (v[0] + v[4]), b = K0 * (v[0] - v[4]);
++    const float c = C2 * v[2] + C6 * v[6], d = C6 * v[2] - C2 * v[6];
++    const float e0 = a + c, e1 = b + d, e2 = b - d, e3 = a - c;
++    const float o0 = C1 * v[1] + C3 * v[3] + C5 * v[5] + C7 * v[7];
++    const float o1 = C3 * v[1] - C7 * v[3] - C1 * v[5] - C5 * v[7];
++    const float o2 = C5 * v[1] - C1 * v[3] + C7 * v[5] + C3 * v[7];
++    const float o3 = C7 * v[1] - C5 * v[3] + C3 * v[5] - C1 * v[7];
++
++    v[0] = e0 + o0;
++    v[7] = e0 - o0;
++    v[1] = e1 + o1;
++    v[6] = e1 - o1;
++    v[2] = e2 + o2;
++    v[5] = e2 - o2;
++    v[3] = e3 + o3;
++    v[4] = e3 - o3;
++}
++
++/* Four tiles of 8x8 points side by side, each worked on by eight invocations
++ * that carry one of its rows, then one of its columns. */
++shared vec4 left[32], right[32], power[32], sums[32];
++shared vec3 bands[256];
++shared float cleaned[256];
++
++/* How much of the grain there is at this brightness. */
++float light_at(int plane, float level)
++{
++    const float x = clamp(level / 16.0, 0.0, float(NODES - 1) - 0.001);
++    const int k = int(x);
++    return mix(light[plane][k], light[plane][k + 1], x - float(k));
++}
++
++/* How far each neighbour is followed on this tile: not at all where it
++ * differs by more than grain, over the whole tile or slowly across it. */
++vec4 trust_in(int plane, int first, int k, float lit)
++{
++    vec4 sum = vec4(0.0);
++    if (k < 4) {
++        for (int r = 0; r < 4; r++)
++            sum += (k & 1) == 0 ? left[first + (k >> 1) * 4 + r] : right[first + (k >> 1) * 4 + r];
++        sum /= 16.0;
++        sum *= sum;
++    } else if (k == 4) {
++        for (int r = 0; r < 8; r++)
++            sum += power[first + r];
++    }
++    sums[first + k] = sum;
++    barrier();
++
++    const vec4 differs = sums[first + 4] / (128.0 * whole[plane] * lit);
++    const vec4 slowly  = max(max(sums[first],     sums[first + 1]),
++                             max(sums[first + 2], sums[first + 3])) / (8.0 * slow[plane] * lit);
++    return exp(-max(differs - 1.25, 0.0) * 1.6 - max(slowly - 3.0, 0.0) * 0.35) * neighbours_there();
++}
++
++/* What the pictures agree on is the picture and the rest is grain, frequency
++ * by frequency: each is brought down by the power grain has there. */
++void main()
++{
++    const int plane = arg[0], nb_cuts = arg[1];
++    const int id = int(gl_LocalInvocationIndex), k = id & 7, first = id & ~7, base = first * 8;
++    const int cut = int(gl_WorkGroupID.x) % nb_cuts;
++    const ivec2 moved = nb_cuts == 2 ? ivec2(cut) : ivec2(cut & 1, cut >> 1);
++    const ivec2 size = plane_size(plane);
++    const ivec2 corner = ivec2(int(gl_WorkGroupID.x) / nb_cuts, gl_WorkGroupID.y) * ivec2(32, 8) +
++                         ivec2(first, 0) - moved * 4;
++    const float level = brightness_around(plane, corner), lit = light_at(plane, level);
++
++    /* Counted from the brightness around it: its own mean would otherwise hide
++     * the grain of the lowest frequencies. */
++    const float middle = plane == 0 ? level : 128.0;
++    float current[8];
++    vec4 others[8];
++    vec4 sum_left = vec4(0.0), sum_right = vec4(0.0), square = vec4(0.0);
++    for (int x = 0; x < 8; x++) {
++        const ivec2 pos = clamp(corner + ivec2(x, k), ivec2(0), size - 1);
++        const vec4 away = apart_at(plane, pos);
++        current[x] = now_at(plane, pos) - middle;
++        others[x]  = away;
++        if (x < 4)
++            sum_left += away;
++        else
++            sum_right += away;
++        square += away * away;
++    }
++    left[id]  = sum_left;
++    right[id] = sum_right;
++    power[id] = square;
++    barrier();
++
++    /* A neighbour not followed counts as the picture itself. */
++    const vec4 trust = trust_in(plane, first, k, lit);
++    vec3 v[8];
++    for (int x = 0; x < 8; x++) {
++        const vec4 away = trust * others[x];
++        v[x] = vec3(2.23606798 * current[x], 0.0, 0.0) +
++               of_near * (away.x + away.y) + of_far * (away.z + away.w);
++    }
++    forward(v);
++    for (int u = 0; u < 8; u++)
++        bands[base + k * 8 + u] = v[u];
++    barrier();
++    for (int r = 0; r < 8; r++)
++        v[r] = bands[base + r * 8 + k];
++    forward(v);
++
++    /* The power at each frequency, averaged over those around it: one place
++     * alone says too little. */
++    vec3 alone[8], around[8];
++    for (int r = 0; r < 8; r++)
++        alone[r] = v[r] * v[r] / 9.0;
++    for (int r = 0; r < 8; r++)
++        around[r] = alone[max(r - 1, 0)] + alone[r] + alone[min(r + 1, 7)];
++    barrier();
++    for (int r = 0; r < 8; r++)
++        bands[base + r * 8 + k] = around[r];
++    barrier();
++
++    /* The grain each band of time then holds: less in what is common, the more
++     * pictures share in it. */
++    const vec4 held = trust * trust, missed = 1.0 - trust;
++    const vec3 itself = of_itself + of_near * (missed.x + missed.y) + of_far * (missed.z + missed.w);
++    const vec3 spread = (of_near * of_near * (held.x + held.y) + of_far * of_far * (held.z + held.w) + itself * itself) *
++                        vec3(hold_staying, hold_changing, hold_changing) * lit;
++    const float still = 5.0 * hold_staying * lit;
++
++    float kept[8];
++    const int before = max(k - 1, 0), after = min(k + 1, 7);
++    for (int r = 0; r < 8; r++) {
++        const vec3 found = around[r] + bands[base + r * 8 + before] + bands[base + r * 8 + after];
++        const vec3 grain = changing[plane][r * 8 + k] * spread + vec3(still * staying[plane][r * 8 + k], 0.0, 0.0);
++        vec3 share = max(found - grain, 0.0) / (found + 0.02);
++        if (r + k == 0)
++            share.x = 1.0;
++        kept[r] = dot(v[r] * share, of_itself);
++    }
++    inverse(kept);
++    for (int r = 0; r < 8; r++)
++        cleaned[base + r * 8 + k] = kept[r];
++    barrier();
++    for (int x = 0; x < 8; x++)
++        kept[x] = cleaned[base + k * 8 + x];
++    inverse(kept);
++
++    const ivec2 room = (dim + 7) & ~7;
++    const ivec2 to = plane == 0 ? moved * room : ivec2(room.x * 2, plane == 1 ? 0 : room.y) + moved * room / 2;
++    for (int x = 0; x < 8; x++) {
++        const ivec2 pos = corner + ivec2(x, k);
++        if (all(greaterThanEqual(pos, ivec2(0))) && all(lessThan(pos, size)))
++            imageStore(cuts_img, to + pos, vec4((kept[x] + middle) / 256.0));
++    }
++}
