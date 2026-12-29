@@ -1411,7 +1411,8 @@
 }
 
 /* Behind everything the bar holds: the accent, lightly blurred, and fading
-   towards the top so it never competes with the buttons.
+   towards the top so it never competes with the buttons, both as it is drawn
+   (see music/player/spectrum.tsx).
 
    Drawn past the sides and the foot by the reach of the blur, then cut back
    to the bar: blurred at its own edges, the wave would fade into what is
@@ -1427,11 +1428,8 @@
   height: calc(100% + var(--spectrum-spill));
   color: var(--accent);
   opacity: 0.6;
-  filter: blur(10px);
   clip-path: inset(0 var(--spectrum-spill) var(--spectrum-spill));
   pointer-events: none;
-  mask-image: linear-gradient(to top, #000 45%, transparent);
-  -webkit-mask-image: linear-gradient(to top, #000 45%, transparent);
 }
 
 .music-bar-now .music-now-cover {

@@ -16,6 +16,19 @@ import { sayWaveLevels } from "./wave-levels";
 
 const FRAME_EVERY_MS = 33;
 
+/** How soft the wave is, in points. */
+const BLUR = 10;
+/** How many points of the bar one pixel of the wave stands for. Soft as it
+ *  is, it holds nothing finer, and there is a quarter as much to draw. */
+const POINTS_A_PIXEL = 2;
+/** From the foot of the wave up, the share of it at full strength: above, it
+ *  fades out so as never to compete with the buttons. */
+const FULL_UP_TO = 0.45;
+
+/** Whether a canvas can blur what it draws, which Safari's can not: its style
+ *  does there. */
+const BLURS_ITSELF = typeof CanvasRenderingContext2D !== "undefined" && "filter" in CanvasRenderingContext2D.prototype;
+
 /** The levels kept for a song, nothing until they have come or when it has
  *  none. */
 function useSongSpectrum(song: string): SongSpectrum | null {
@@ -99,13 +112,21 @@ function Spectrum({
     let color = getComputedStyle(element).color;
     let width = 0;
     let height = 0;
+    /* What of the wave shows at each height. */
+    let fade: CanvasGradient | null = null;
     let frame = 0;
     let lastDrawn = 0;
 
+    /* Blurred and faded as it is drawn, rather than by the stylesheet: that
+       was done over again on every frame of a page scrolling behind it, the
+       wave standing still or not. */
     const draw = () => {
       context.clearRect(0, 0, width, height);
-      if (levels.length < 2) {
+      if (levels.length < 2 || !fade) {
         return;
+      }
+      if (BLURS_ITSELF) {
+        context.filter = `blur(${BLUR / POINTS_A_PIXEL}px)`;
       }
       context.fillStyle = color;
       const step = width / (levels.length - 1);
@@ -120,6 +141,13 @@ function Spectrum({
       context.lineTo(width, height);
       context.closePath();
       context.fill();
+      if (BLURS_ITSELF) {
+        context.filter = "none";
+      }
+      context.globalCompositeOperation = "destination-in";
+      context.fillStyle = fade;
+      context.fillRect(0, 0, width, height);
+      context.globalCompositeOperation = "source-over";
     };
 
     const tick = (now: number) => {
@@ -156,8 +184,12 @@ function Spectrum({
     const watcher = new ResizeObserver(([entry]) => {
       width = Math.round(entry.contentRect.width);
       height = Math.round(entry.contentRect.height);
-      element.width = width;
-      element.height = height;
+      element.width = Math.ceil(width / POINTS_A_PIXEL);
+      element.height = Math.ceil(height / POINTS_A_PIXEL);
+      context.setTransform(1 / POINTS_A_PIXEL, 0, 0, 1 / POINTS_A_PIXEL, 0, 0);
+      fade = context.createLinearGradient(0, height, 0, 0);
+      fade.addColorStop(FULL_UP_TO, "#000");
+      fade.addColorStop(1, "transparent");
       draw();
     });
     watcher.observe(element);
@@ -178,5 +210,12 @@ function Spectrum({
     };
   }, [playing, spectrum]);
 
-  return <canvas ref={canvas} className="music-bar-spectrum" aria-hidden="true" />;
+  return (
+    <canvas
+      ref={canvas}
+      className="music-bar-spectrum"
+      style={BLURS_ITSELF ? undefined : { filter: `blur(${BLUR}px)` }}
+      aria-hidden="true"
+    />
+  );
 }
