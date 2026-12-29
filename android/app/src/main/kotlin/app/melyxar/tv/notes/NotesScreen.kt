@@ -105,7 +105,7 @@ fun NotesScreen() {
     val held = notes.held
     // What the corner said is here now.
     LaunchedEffect(Unit) { notes.dismissAll() }
-    ScrollingPage(toTop = { list.animateScrollToItem(0) }) { head ->
+    ScrollingPage(list) { head ->
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.fillMaxSize()) {
             item("top") {
                 Box(Modifier.head(head, "top")) {

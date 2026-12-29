@@ -243,7 +243,7 @@ fun SettingsScreen(sessions: Sessions) {
         ?: resources.getString(R.string.tv_language_none)
 
     Box(Modifier.fillMaxSize()) {
-        ScrollingPage(toTop = { list.animateScrollToItem(0) }) { head ->
+        ScrollingPage(list) { head ->
             LazyColumn(state = list, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.fillMaxSize()) {
                 item("top") {
                     Box(Modifier.head(head, "top")) {

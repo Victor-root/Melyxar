@@ -106,7 +106,7 @@ private fun TitleView(page: TitlePage, memory: FocusMemory, first: FocusRequeste
     val list = rememberLazyListState()
     var asking by remember { mutableStateOf(false) }
     WorkBackdrop(listOfNotNull(page.backdrop).map(::Picture))
-    ScrollingPage(toTop = { list.animateScrollToItem(0) }) { head ->
+    ScrollingPage(list) { head ->
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.fillMaxSize()) {
             item("top") {
                 Column(Modifier.head(head, "top")) {

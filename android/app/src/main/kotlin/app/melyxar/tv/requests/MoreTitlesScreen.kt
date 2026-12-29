@@ -92,7 +92,7 @@ fun MoreTitlesScreen(catalogue: String, genreId: String?, genre: String?) {
             page += 1
         }
     }
-    ScrollingPage(toTop = { grid.animateScrollToItem(0) }) { head ->
+    ScrollingPage(grid) { head ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(PosterWidth),
             state = grid,

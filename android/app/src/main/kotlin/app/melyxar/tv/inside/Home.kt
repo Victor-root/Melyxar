@@ -117,7 +117,7 @@ fun HomeScreen(comebacks: Int) {
     val list = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         if (home != null && fetched) {
-            ScrollingPage(toTop = { list.animateScrollToItem(0) }) { head ->
+            ScrollingPage(list) { head ->
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                     item("top") {
                         Box(Modifier.head(head, "top")) {

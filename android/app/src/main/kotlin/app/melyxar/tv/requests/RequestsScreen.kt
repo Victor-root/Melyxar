@@ -114,7 +114,7 @@ fun RequestsScreen() {
     val firstTab = remember { FocusRequester() }
     val list = rememberLazyListState()
     val language = requestLanguage()
-    ScrollingPage(toTop = { list.animateScrollToItem(0) }) { head ->
+    ScrollingPage(list) { head ->
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.fillMaxSize().listensOnItsKey(voice)) {
             item("top") {
                 Column(Modifier.head(head, "top")) {

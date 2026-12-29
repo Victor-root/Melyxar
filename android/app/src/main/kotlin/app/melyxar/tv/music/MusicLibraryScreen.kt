@@ -1,5 +1,7 @@
 package app.melyxar.tv.music
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +88,7 @@ import app.melyxar.tv.look.GlassTab
 import app.melyxar.tv.look.Gutter
 import app.melyxar.tv.look.Icons
 import app.melyxar.tv.look.LocalPalette
+import app.melyxar.tv.look.Nearest
 import java.io.IOException
 import kotlinx.coroutines.launch
 
@@ -147,7 +151,7 @@ fun MusicLibraryScreen(library: Library, comebacks: Int) {
     val content = tabContent(library, tab, comebacks, albumOrder, albumsDescending, songOrder, songsDescending)
     val lined = tab == "songs"
     Box(Modifier.fillMaxSize()) {
-        ScrollingPage(toTop = { grid.animateScrollToItem(0) }) { head ->
+        ScrollingPage(grid) { head ->
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(TileWidth),
                 state = grid,
@@ -209,7 +213,7 @@ fun GenreScreen(library: Library, genre: String, comebacks: Int) {
     val content = paged(list, stringResource(R.string.tv_music_no_album), key = { "album/${it.id}" }) { album, modifier ->
         AlbumTile(album, onClick = { chrome.go(Place.Album(album.id)) }, modifier = modifier)
     }
-    ScrollingPage(toTop = { grid.animateScrollToItem(0) }) { head ->
+    ScrollingPage(grid) { head ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(TileWidth),
             state = grid,
@@ -419,22 +423,27 @@ private class Heard(val title: String, val icon: ImageVector, val songs: List<So
  *  scrolls under the remote as the page does not. */
 private val HEARD_TALL = 430.dp
 
+private val WithinItsBox = Nearest(0f)
+
 /** One list of what was listened to: its name, then its songs numbered in
  *  their order, a press playing them from the one pressed. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HeardList(heard: Heard, memory: FocusMemory, onPlay: (Int) -> Unit, modifier: Modifier) {
     Column(modifier) {
         RowHead(heard.title, heard.icon)
-        LazyColumn(Modifier.padding(start = Gutter).height(HEARD_TALL)) {
-            itemsIndexed(heard.songs, key = { at, song -> "$at/${song.id}" }) { at, song ->
-                SongLine(
-                    song,
-                    number = "${at + 1}",
-                    onClick = { onPlay(at) },
-                    modifier = Modifier.remembered(memory, "${heard.title}/$at"),
-                    withAlbum = false,
-                    afterAnother = at > 0,
-                )
+        CompositionLocalProvider(LocalBringIntoViewSpec provides WithinItsBox) {
+            LazyColumn(Modifier.padding(start = Gutter).height(HEARD_TALL)) {
+                itemsIndexed(heard.songs, key = { at, song -> "$at/${song.id}" }) { at, song ->
+                    SongLine(
+                        song,
+                        number = "${at + 1}",
+                        onClick = { onPlay(at) },
+                        modifier = Modifier.remembered(memory, "${heard.title}/$at"),
+                        withAlbum = false,
+                        afterAnother = at > 0,
+                    )
+                }
             }
         }
     }

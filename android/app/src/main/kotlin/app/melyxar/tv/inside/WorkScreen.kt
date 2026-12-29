@@ -131,7 +131,7 @@ private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
     val plan = chaptered?.let { rememberLoaded("plan:$it", followsRows = false) { planOf(it) } }
     plan?.let { ChaptersAhead(it) }
     WorkBackdrop(work.backdrop)
-    ScrollingPage(toTop = { list.animateScrollToItem(0) }) { head ->
+    ScrollingPage(list) { head ->
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             item("top") {
                 Column(Modifier.head(head, "top")) {

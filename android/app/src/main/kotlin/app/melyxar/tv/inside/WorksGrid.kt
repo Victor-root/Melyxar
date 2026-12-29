@@ -270,7 +270,7 @@ fun CardGrid(
     val lies = layout.lies(lying)
     val frame = layout.frame(lying)
     Box(modifier.fillMaxSize()) {
-        ScrollingPage(toTop = { grid.animateScrollToItem(0) }) { head ->
+        ScrollingPage(grid) { head ->
             LazyVerticalGrid(
                 columns = if (lines) GridCells.Fixed(1) else GridCells.Adaptive(frame.width),
                 state = grid,

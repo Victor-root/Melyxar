@@ -94,7 +94,7 @@ private fun Page(person: Person, memory: FocusMemory, biography: FocusRequester,
         modifier = Modifier.remembered(memory, "$under/${card.id}"),
     )
 
-    ScrollingPage(toTop = { list.animateScrollToItem(0) }) { head ->
+    ScrollingPage(list) { head ->
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             item("top") {
                 Column(Modifier.head(head, "top")) {

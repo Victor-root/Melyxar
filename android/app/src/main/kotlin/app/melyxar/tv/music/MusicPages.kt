@@ -220,7 +220,7 @@ private fun <T> MusicScreen(
 @Composable
 private fun MusicPage(head: @Composable () -> Unit, content: LazyListScope.() -> Unit) {
     val list = rememberLazyListState()
-    ScrollingPage(toTop = { list.animateScrollToItem(0) }) { page ->
+    ScrollingPage(list) { page ->
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.fillMaxSize()) {
             item("top") {
                 Column(Modifier.head(page, "top")) {

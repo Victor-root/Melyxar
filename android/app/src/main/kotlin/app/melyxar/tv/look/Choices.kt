@@ -1,11 +1,13 @@
 package app.melyxar.tv.look
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -69,6 +72,8 @@ private class Scale(
 private val SMALL = Scale(320.dp, 420.dp, 360.dp, 8.dp, 18.sp, 14.sp, 13.sp, 13.sp, 18.dp, 10.dp, 9.dp)
 private val LARGE = Scale(620.dp, 760.dp, 560.dp, 10.dp, 22.sp, 19.sp, 17.sp, 16.sp, 24.dp, 20.dp, 16.dp)
 
+private val HeldInSight = Pivot(0.3f)
+
 /**
  * A list of [choices] over the screen, under its [title], the one in force
  * ticked, as the web's menus: the remote starts on the one in force and
@@ -87,6 +92,7 @@ private val LARGE = Scale(620.dp, 760.dp, 560.dp, 10.dp, 22.sp, 19.sp, 17.sp, 16
  * force in each, [ticked]. A choice that also stands at a point the remote
  * moves left and right says it, and moves it, through [nudges].
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChoiceList(
     title: String,
@@ -135,26 +141,29 @@ fun ChoiceList(
                 modifier = Modifier.padding(horizontal = scale.across, vertical = scale.down),
             )
         }
-        LazyColumn(
-            state = rememberLazyListState(initialFirstVisibleItemIndex = first),
-            modifier = Modifier.heightIn(max = scale.tallest),
-        ) {
-            itemsIndexed(choices) { at, name ->
-                heads[at]?.let { GroupHead(it, scale) }
-                Choice(
-                    name,
-                    value = values.getOrNull(at),
-                    swatch = swatches.getOrNull(at),
-                    icon = icons.getOrNull(at),
-                    chosen = at in ticked,
-                    nudge = nudges[at],
-                    scale = scale,
-                    onClick = {
-                        onChoose(at)
-                        if (!leadsOn) onClose()
-                    },
-                    modifier = if (at == first) Modifier.focusRequester(start) else Modifier,
-                )
+        // Its own, whatever the page its window opened over does.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides HeldInSight) {
+            LazyColumn(
+                state = rememberLazyListState(initialFirstVisibleItemIndex = first),
+                modifier = Modifier.heightIn(max = scale.tallest),
+            ) {
+                itemsIndexed(choices) { at, name ->
+                    heads[at]?.let { GroupHead(it, scale) }
+                    Choice(
+                        name,
+                        value = values.getOrNull(at),
+                        swatch = swatches.getOrNull(at),
+                        icon = icons.getOrNull(at),
+                        chosen = at in ticked,
+                        nudge = nudges[at],
+                        scale = scale,
+                        onClick = {
+                            onChoose(at)
+                            if (!leadsOn) onClose()
+                        },
+                        modifier = if (at == first) Modifier.focusRequester(start) else Modifier,
+                    )
+                }
             }
         }
     }
