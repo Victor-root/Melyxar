@@ -48,6 +48,11 @@
   display: flex;
   gap: var(--gap);
   overflow-x: auto;
+  /* Said rather than left out: a box that scrolls one way scrolls the other
+     by default, if only by the fraction of a point its cards overflow it by
+     at some heights of the page. The wheel was then given to the row, which
+     had nowhere to go with it, and the page stood still under the pointer. */
+  overflow-y: hidden;
   /* Scrolled by the graphics card, for the reason given on the box the page
      scrolls in. */
   will-change: scroll-position;

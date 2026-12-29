@@ -2133,6 +2133,7 @@ melyxar-picture.player-video {
      clear of. */
   padding: var(--player-drawer-swell);
   overflow-x: auto;
+  overflow-y: hidden;
   /* Scrolled by the graphics card, as the rows of the home page are and for
      the same reason. */
   will-change: scroll-position;
