@@ -183,9 +183,8 @@
   padding-bottom: 0;
 }
 
-:root[data-liquid="everywhere"][data-music-bar] .shell-view {
-  mask-image: none;
-  -webkit-mask-image: none;
+:root[data-liquid="everywhere"] .page-foot {
+  display: none;
 }
 
 :root[data-liquid="everywhere"][data-music-bar] .shell-scroll {

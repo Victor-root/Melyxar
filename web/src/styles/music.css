@@ -1276,32 +1276,62 @@
    never under the bar; and the words said in the corner rise above it. */
 :root {
   --music-bar-height: calc(100px + var(--safe-bottom));
-  /* What reaches the bar gives way to the page behind it the way the banner
-     of the home page does, in the same shape: holding almost full strength at
-     first and letting go faster the lower it gets. Held on the root for good
-     rather than set where the bar comes: a value every element inherits,
-     changed as the bar came and went, had the whole page styled again, a
-     seventh of a second on the phone emulator over the home page. */
+  /* How far above the foot of the window the page ends for it. */
+  --music-bar-page-end: var(--music-bar-height);
+  /* What reaches the bar gives way to the page behind it over this stretch,
+     the way the banner of the home page does, in the same shape: holding
+     almost full strength at first and letting go faster the lower it gets.
+     Held on the root for good rather than set where the bar comes: a value
+     every element inherits, changed as the bar came and went, had the whole
+     page styled again, a seventh of a second on the phone emulator over the
+     home page. */
+  --music-bar-stretch: 64px;
   --music-bar-fade: linear-gradient(
     to bottom,
-    #000 calc(100% - 64px),
-    color-mix(in srgb, #000 88%, transparent) calc(100% - 50px),
-    color-mix(in srgb, #000 56%, transparent) calc(100% - 34px),
-    color-mix(in srgb, #000 24%, transparent) calc(100% - 16px),
+    #000 calc(100% - var(--music-bar-stretch)),
+    color-mix(in srgb, #000 88%, transparent) calc(100% - var(--music-bar-stretch) * 0.78),
+    color-mix(in srgb, #000 56%, transparent) calc(100% - var(--music-bar-stretch) * 0.53),
+    color-mix(in srgb, #000 24%, transparent) calc(100% - var(--music-bar-stretch) * 0.25),
     transparent 100%
   );
 }
 
 /* The page ends where the bar begins, so the bar is a part of the page: it
-   shows the same ground and the same backdrop, and nothing scrolls under it,
-   giving way to it as the root's fade says. */
+   shows the same ground and the same backdrop, and nothing scrolls under it. */
 :root[data-music-bar] .shell {
-  padding-bottom: var(--music-bar-height);
+  padding-bottom: var(--music-bar-page-end);
 }
 
-:root[data-music-bar] .shell-view {
-  mask-image: var(--music-bar-fade);
-  -webkit-mask-image: var(--music-bar-fade);
+/* What gives way over the page's foot is the backdrop coming in (see
+   music/player/bar.tsx): the fade above, the other way round. Over all the
+   page holds, and under the bar that shows where it stands. A point longer
+   than the page, whose last line showed on the screens where a point is not a
+   whole number of dots. */
+.page-foot {
+  position: fixed;
+  right: 0;
+  bottom: calc(var(--music-bar-page-end) - 1px);
+  left: 0;
+  z-index: 10;
+  height: calc(var(--music-bar-stretch) + 1px);
+  overflow: hidden;
+  background: var(--surface-deep);
+  pointer-events: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, #000 12%, transparent) calc(var(--music-bar-stretch) * 0.22),
+    color-mix(in srgb, #000 44%, transparent) calc(var(--music-bar-stretch) * 0.47),
+    color-mix(in srgb, #000 76%, transparent) calc(var(--music-bar-stretch) * 0.75),
+    #000 var(--music-bar-stretch)
+  );
+}
+
+/* Standing exactly where the window's own does. */
+.page-foot .home-backdrop {
+  position: absolute;
+  inset: auto 0 calc(1px - var(--music-bar-page-end));
+  height: 100dvh;
 }
 
 /* The bar takes the room at the foot, and the page fades into it. */
@@ -1317,6 +1347,10 @@
 
 :root[data-music-bar] .toasts {
   bottom: calc(var(--music-bar-height) + var(--gutter));
+}
+
+:root[data-music-bar] .selection-bar {
+  bottom: calc(var(--music-bar-height) + var(--gap-wide));
 }
 
 /* --------------------------------------------------------------------------
@@ -1552,8 +1586,9 @@
    and closed; a tenth of a millisecond this way. What reads the screen
    aloud already keeps to the page, which says it is modal. */
 :root[data-now-playing-covers] .shell > .header,
-:root[data-now-playing-covers] .shell > .shell-view,
+:root[data-now-playing-covers] .shell > .shell-scroll,
 :root[data-now-playing-covers] .shell > .scrollbar,
+:root[data-now-playing-covers] .shell > .page-foot,
 :root[data-now-playing-covers] .shell > .music-bar-dock {
   opacity: 0;
 }
@@ -1967,15 +2002,9 @@
 @media (max-width: 760px) {
   :root {
     --music-bar-height: calc(84px + var(--safe-bottom));
-    /* The page gives way over a shorter stretch. */
-    --music-bar-fade: linear-gradient(
-      to bottom,
-      #000 calc(100% - 32px),
-      color-mix(in srgb, #000 88%, transparent) calc(100% - 25px),
-      color-mix(in srgb, #000 56%, transparent) calc(100% - 17px),
-      color-mix(in srgb, #000 24%, transparent) calc(100% - 8px),
-      transparent 100%
-    );
+    /* On the line of the song rather than above it. */
+    --music-bar-page-end: calc(var(--music-bar-height) - 16px);
+    --music-bar-stretch: 32px;
   }
 
   .music-bar-dock {
@@ -2019,11 +2048,6 @@
   /* The cover stands as far from the foot of the bar as from its left edge. */
   .music-bar-dock .player-seek {
     margin: 12px calc(var(--gap) * -1) 0;
-  }
-
-  /* The page ends on the line of the song rather than above it. */
-  :root[data-music-bar] .shell {
-    padding-bottom: calc(var(--music-bar-height) - 16px);
   }
 
   .music-bar-dock .music-bar-now .music-now-cover {

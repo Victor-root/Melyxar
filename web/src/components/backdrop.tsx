@@ -11,7 +11,7 @@
  * second, across the whole screen, while the new page was being built.
  */
 
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useSettings } from "../settings";
 import { DrawnLibrary } from "./door-background";
@@ -64,10 +64,34 @@ export function PageBackdrop({ inPlace = false }: { inPlace?: boolean }) {
   return inPlace ? <Drawn /> : null;
 }
 
+/** The picture the window shows behind its page, or nothing where the page
+ *  asks for none. */
+function WhatIsBehind() {
+  return useSyncExternalStore(follow, askedFor) ? <Drawn /> : null;
+}
+
 /** The window's backdrop, while a page asks for it. Put on the body rather
  *  than in the page: what stands over the page, such as the fade of the page
  *  into the player of music, must never take it along. */
 export function WindowBackdrop() {
-  const shown = useSyncExternalStore(follow, askedFor);
-  return shown ? createPortal(<Drawn />, document.body) : null;
+  return createPortal(<WhatIsBehind />, document.body);
+}
+
+/** The same once more, in a box of its own, for what covers a part of the
+ *  page with the very picture that stands behind it. In step with the
+ *  window's own, which comes up slowly as a page opens and may move. */
+export function BackdropAgain({ className }: { className: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const running = (drawn: Element | null) => drawn?.getAnimations({ subtree: true }) ?? [];
+    const behind = running(document.querySelector("body > .home-backdrop"));
+    running(box.current).forEach((one, at) => {
+      one.startTime = behind[at]?.startTime ?? one.startTime;
+    });
+  }, []);
+  return (
+    <div className={className} aria-hidden="true" ref={box}>
+      <WhatIsBehind />
+    </div>
+  );
 }

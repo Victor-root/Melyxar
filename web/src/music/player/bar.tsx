@@ -12,8 +12,9 @@
  * the page of what is playing.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Picture } from "../../api";
+import { BackdropAgain } from "../../components/backdrop";
 import { useShownPicture } from "../../components/picture";
 import { useMediaQuery } from "../../media-query";
 import { useIsAFilmOnScreen } from "../../on-screen";
@@ -44,7 +45,7 @@ export function MusicBar() {
   // one. Kept until the bar has left: taken away as it starts to go down,
   // the whole page was laid out and drawn again during its way out.
   const there = shown || leaving;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     if (there) {
       root.dataset.musicBar = "";
@@ -67,48 +68,55 @@ export function MusicBar() {
   }
 
   return (
-    <div className={`music-bar-dock${leaving ? " music-bar-leaving" : ""}`} role="region" aria-label={t("music.player")}>
-      <BehindThePlayer still={covered} />
-      <Rail music={music} />
-      {/* The bare room between the buttons opens the page as well; the
-          button of what is playing is the way to it from the keyboard. */}
-      <div
-        className="music-bar-row"
-        onClick={(event) => {
-          const target = event.target as HTMLElement;
-          if (target === event.currentTarget || target.classList.contains("player-zone")) {
-            toggleThePage();
-          }
-        }}
-      >
-        <button
-          type="button"
-          className="music-bar-now"
-          onClick={toggleThePage}
-          title={t(nowPlaying.marked ? "music.close_player" : "music.open_player")}
+    <>
+      {/* The page fades into the backdrop before it reaches the bar, by the
+          backdrop coming in over the last of it: the same picture, point for
+          point, as the page fading out. Faded itself, the page was laid
+          apart whole and faded on every frame, for a strip at its foot. */}
+      <BackdropAgain className="page-foot" />
+      <div className={`music-bar-dock${leaving ? " music-bar-leaving" : ""}`} role="region" aria-label={t("music.player")}>
+        <BehindThePlayer still={covered} />
+        <Rail music={music} />
+        {/* The bare room between the buttons opens the page as well; the
+            button of what is playing is the way to it from the keyboard. */}
+        <div
+          className="music-bar-row"
+          onClick={(event) => {
+            const target = event.target as HTMLElement;
+            if (target === event.currentTarget || target.classList.contains("player-zone")) {
+              toggleThePage();
+            }
+          }}
         >
-          <Cover pictures={song.cover} />
-          <span className="music-bar-words">
-            <span className="music-bar-title">{song.title}</span>
-            <span className="music-bar-artists">{namesOf(song.artists)}</span>
-          </span>
-        </button>
+          <button
+            type="button"
+            className="music-bar-now"
+            onClick={toggleThePage}
+            title={t(nowPlaying.marked ? "music.close_player" : "music.open_player")}
+          >
+            <Cover pictures={song.cover} />
+            <span className="music-bar-words">
+              <span className="music-bar-title">{song.title}</span>
+              <span className="music-bar-artists">{namesOf(song.artists)}</span>
+            </span>
+          </button>
 
-        <div className="player-zone music-bar-transport">
-          <Transport music={music} greyedWhenNone holdToStop />
-        </div>
-        <div className="player-zone music-bar-phone">
-          <PlayButton music={music} holdToStop />
-        </div>
+          <div className="player-zone music-bar-transport">
+            <Transport music={music} greyedWhenNone holdToStop />
+          </div>
+          <div className="player-zone music-bar-phone">
+            <PlayButton music={music} holdToStop />
+          </div>
 
-        <div className="player-zone player-zone-bottom-right music-bar-tools">
-          <LyricsShiftButton song={song.id} />
-          <HeartButton id={song.id} />
-          <Volume music={music} />
-          <Ways music={music} />
+          <div className="player-zone player-zone-bottom-right music-bar-tools">
+            <LyricsShiftButton song={song.id} />
+            <HeartButton id={song.id} />
+            <Volume music={music} />
+            <Ways music={music} />
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 
