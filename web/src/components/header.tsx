@@ -220,7 +220,6 @@ export function Header({
      carries a search: landing on a page of results with the words hidden
      inside an icon is a page answering a question nobody can see. */
   const [looking, setLooking] = useState(() => (parameters.get("search") ?? "") !== "");
-  const out = useHeadroom(scrolling, onAPhone ? headerHidesOnPhone : headerHides);
   const field = useRef<HTMLInputElement>(null);
   /* Set by whatever opens the field, so the cursor goes into it once it is
      there: moved into the menu, the field is not drawn at all until then. */
@@ -331,13 +330,6 @@ export function Header({
      bar is out over it whatever it was doing, and its arrow lowers the page
      back into the player. */
   const nowPlaying = useNowPlayingPage().marked;
-  /* How much of the top of the page the bar covers right now: all of its
-     band while it is out, none once it has stepped aside. */
-  const shown = out || looking || nowPlaying;
-  useLayoutEffect(() => {
-    sayTheBarIsOut(shown);
-    return () => sayTheBarIsOut(null);
-  }, [shown]);
 
   /* A scan is the one thing an administrator needs from wherever they happen
      to be: films were added, a name was corrected, a disk came back. */
@@ -600,7 +592,11 @@ export function Header({
   };
 
   return (
-    <header className={`header${shown ? "" : " header-away"}`}>
+    <StepsAside
+      scrolling={scrolling}
+      allowed={onAPhone ? headerHidesOnPhone : headerHides}
+      held={looking || nowPlaying}
+    >
       <div className="header-inner">
         <div
           className={`header-piece header-start${location.pathname !== "/" || nowPlaying ? " header-start-back" : ""}`}
@@ -897,8 +893,33 @@ export function Header({
           {linking && <LinkDialog onClose={() => setLinking(false)} />}
         </div>
       </div>
-    </header>
+    </StepsAside>
   );
+}
+
+/** The bar as what moves: out, or stepped aside while a page is read down.
+ *  Apart from all it holds, which would otherwise be drawn again each time it
+ *  leaves or comes back, in the middle of a scroll. */
+function StepsAside({
+  scrolling,
+  allowed,
+  held,
+  children,
+}: {
+  scrolling: React.RefObject<HTMLDivElement | null>;
+  allowed: boolean;
+  /** Out whatever the page does: something in it is in use. */
+  held: boolean;
+  children: React.ReactNode;
+}) {
+  const out = useHeadroom(scrolling, allowed) || held;
+  /* How much of the top of the page the bar covers right now: all of its
+     band while it is out, none once it has stepped aside. */
+  useLayoutEffect(() => {
+    sayTheBarIsOut(out);
+    return () => sayTheBarIsOut(null);
+  }, [out]);
+  return <header className={`header${out ? "" : " header-away"}`}>{children}</header>;
 }
 
 /**
