@@ -679,7 +679,7 @@
  * proportions of a screen laid on its side.
  */
 @media (max-width: 600px) and (orientation: portrait) {
-  .home-backdrop.drift[data-light="1"],
+  .home-drift.drift[data-light="1"],
   .door-drift.drift {
     --near-reach: 60vw;
     --near-at: 30% 52%;
@@ -710,7 +710,7 @@
       );
   }
 
-  .home-backdrop.drift[data-light="2"] {
+  .home-drift.drift[data-light="2"] {
     --near-reach: 70vw 24vw;
     --near-at: 50% 62%;
     --far-reach: 50vw;
@@ -741,7 +741,7 @@
       );
   }
 
-  .home-backdrop.drift[data-light="3"] {
+  .home-drift.drift[data-light="3"] {
     --near-reach: 46vw;
     --near-at: 70% 36%;
     --far-reach: 55vw;
@@ -767,7 +767,7 @@
       );
   }
 
-  .home-backdrop.drift[data-light="4"] {
+  .home-drift.drift[data-light="4"] {
     --near-reach: 52vw;
     --near-at: 30% 26%;
     --far-reach: 44vw;
@@ -803,7 +803,7 @@
       );
   }
 
-  .home-backdrop.drift[data-light="5"] {
+  .home-drift.drift[data-light="5"] {
     --near-reach: 46vw;
     --near-at: 56% 62%;
     --far-reach: 50vw;
@@ -840,7 +840,7 @@
       );
   }
 
-  .home-backdrop.drift[data-light="6"] {
+  .home-drift.drift[data-light="6"] {
     --near-reach: 55vw;
     --near-at: 44% 42%;
     --far-reach: 70vw;
@@ -874,7 +874,7 @@
       );
   }
 
-  .home-backdrop.drift[data-light="7"] {
+  .home-drift.drift[data-light="7"] {
     --near-reach: 40vw;
     --near-at: 52% 50%;
     --far-reach: 48vw;
@@ -910,7 +910,7 @@
       );
   }
 
-  .home-backdrop.drift[data-light="8"] {
+  .home-drift.drift[data-light="8"] {
     --near-reach: 22vw 40vh;
     --near-at: 50% 42%;
     --far-reach: 40vw;
@@ -942,7 +942,7 @@
       );
   }
 
-  .home-backdrop.drift[data-light="9"] {
+  .home-drift.drift[data-light="9"] {
     --near-reach: 46vw;
     --near-at: 52% 50%;
     --far-reach: 44vw;
@@ -974,7 +974,7 @@
       );
   }
 
-  .home-backdrop.drift[data-light="10"] {
+  .home-drift.drift[data-light="10"] {
     --near-reach: 70vw 22vw;
     --far-reach: 60vw;
     --constellation-glows:

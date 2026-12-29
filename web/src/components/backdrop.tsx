@@ -43,12 +43,10 @@ function Drawn() {
   if (backdrop === "none") {
     return null;
   }
-  return backdrop === "library" ? (
+  return (
     <div className="home-backdrop" aria-hidden="true">
-      <DrawnLibrary />
+      {backdrop === "library" ? <DrawnLibrary /> : <div className="home-drift drift" data-light={backdropLight} />}
     </div>
-  ) : (
-    <div className="home-backdrop drift" data-light={backdropLight} aria-hidden="true" />
   );
 }
 

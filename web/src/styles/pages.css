@@ -161,15 +161,25 @@
  * screens of rows, and a background sized to the page would have run out
  * long before the scroll did. Held a step behind ordinary content and
  * taking no press, the same as the door's own.
+ *
+ * It carries the ground it is painted on, the page's own: with none, the
+ * graphics card laid it over that ground point by point, the whole window of
+ * it on every frame, where it only has to be put down.
  */
 .home-backdrop {
   position: fixed;
   inset: 0;
   z-index: -1;
   overflow: hidden;
+  background: var(--surface-deep);
   pointer-events: none;
   opacity: 0;
   animation: door-arrive-slowly 1100ms var(--ease) 200ms forwards;
+}
+
+.home-drift {
+  position: absolute;
+  inset: 0;
 }
 
 .section {
