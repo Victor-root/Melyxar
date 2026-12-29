@@ -57,7 +57,7 @@ import app.melyxar.tv.look.WideWidth
 import app.melyxar.tv.look.boxShadow
 import app.melyxar.tv.look.grows
 import app.melyxar.tv.look.halo
-import app.melyxar.tv.look.keptReady
+import app.melyxar.tv.look.keptCard
 import app.melyxar.tv.look.litBy
 import app.melyxar.tv.look.rim
 import app.melyxar.tv.look.shadowTile
@@ -186,7 +186,7 @@ fun PictureCard(
                 // Over the kept picture rather than in it: the rim lighting
                 // has no need of the card being drawn again on every frame.
                 .rim(CardShape, palette.accentBright, 1.5.dp) { lit }
-                .keptReady()
+                .keptCard()
                 .background(ground),
         ) {
             picture(glowing)

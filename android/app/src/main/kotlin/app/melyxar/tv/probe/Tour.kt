@@ -31,6 +31,8 @@ object Tour {
         "no band floor" to setOf(Part.BandFloor),
         "no shadows" to setOf(Part.Shadows),
         "no banner fade" to setOf(Part.BannerFade),
+        "no backdrop" to setOf(Part.Backdrop),
+        "cards not kept" to setOf(Part.KeptCards),
         "everything again" to emptySet(),
     )
 

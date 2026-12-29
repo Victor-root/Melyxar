@@ -31,6 +31,10 @@ enum class Part(val byDefault: Boolean) {
     FanShadows(true),
     BandFloor(true),
     PicturesAhead(true),
+    /** The painting behind the pages. */
+    Backdrop(true),
+    /** The cards of the rows and the grids, each kept as a ready picture. */
+    KeptCards(true),
 }
 
 /** Drawn only while [part] is, read as it draws so the bench leaves it out

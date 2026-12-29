@@ -622,7 +622,7 @@ fun Inside(
                     // film or while the television draws lighter.
                     chosen?.let {
                         LaunchedEffect(it.backdrop, it.backdropLight) { Journal.about("backdrop", "${it.backdrop} ${it.backdropLight}") }
-                        PageBackdrop(it.backdrop, it.backdropLight, Modifier.fillMaxSize().drawWithContent { if (!film && !Lighter.on) drawContent() })
+                        PageBackdrop(it.backdrop, it.backdropLight, Modifier.fillMaxSize().drawWithContent { if (!film && !Lighter.on && Probe.shows(Part.Backdrop)) drawContent() })
                     }
                     LaunchedEffect(here) {
                         focusSaid { "screen shown: ${here.key}" }
