@@ -198,12 +198,13 @@
    the player of music does, in the same shape: holding almost full strength
    at first and letting go faster the nearer the edge. An end with nothing
    beyond it has no stops to speak of, and a row with nothing beyond either
-   wears no fade at all. */
-.row-more-back .row-view,
-.row-more-on .row-view {
-  --back-at: calc(var(--more-back) * var(--fade-lead));
-  --on-at: calc(100% - var(--more-on) * var(--fade-lead));
-  mask-image: linear-gradient(
+   wears no fade at all.
+
+   Worn by the frame while the row goes sideways, and by the cards it falls
+   on the rest of the time (see components/row-ends.ts). */
+.row-view,
+.row-track > [data-cut] {
+  --row-fade: linear-gradient(
     to right,
     transparent var(--back-at),
     color-mix(in srgb, #000 24%, transparent) calc(var(--back-at) + var(--more-back) * var(--fade-length) * 0.25),
@@ -216,6 +217,34 @@
     color-mix(in srgb, #000 24%, transparent) calc(var(--on-at) - var(--more-on) * var(--fade-length) * 0.25),
     transparent var(--on-at)
   );
+}
+
+.row-view {
+  --back-at: calc(var(--more-back) * var(--fade-lead));
+  --on-at: calc(100% - var(--more-on) * var(--fade-lead));
+}
+
+.row-moving:where(.row-more-back, .row-more-on) .row-view {
+  mask-image: var(--row-fade);
+}
+
+/* The same fade in the card's own measure. Laid as a frame round the card,
+   the one kind of mask that can reach past its edges, as far as its shadows
+   and its light go: an ordinary one leaves those whole out there. */
+.row-track > [data-cut] {
+  --back-at: calc(var(--shadow-room) + var(--view-left) + var(--more-back) * var(--fade-lead));
+  --on-at: calc(var(--shadow-room) + var(--view-right) - var(--more-on) * var(--fade-lead));
+}
+
+.row:where(.row-more-back, .row-more-on):where(:not(.row-moving)) .row-track > [data-cut] {
+  -webkit-mask-box-image: var(--row-fade) 0 fill / 0 / var(--shadow-room);
+}
+
+/* Firefox has no such frame: the row wears its fade all the time there. */
+@supports not (-webkit-mask-box-image: none) {
+  .row:where(.row-more-back, .row-more-on) .row-view {
+    mask-image: var(--row-fade);
+  }
 }
 
 /* Outside the row, in the page's own margin, and clear of the four pixels

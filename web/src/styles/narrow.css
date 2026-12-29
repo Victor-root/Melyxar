@@ -770,6 +770,10 @@
     mask-image: none;
   }
 
+  .row-single .row-track > [data-cut] {
+    -webkit-mask-box-image-source: none;
+  }
+
   /* Only the card in the middle shows: the next one waits behind the
      arrow, out of sight, and comes in as the row is pulled. The cut is a few
      points wider than the card, so what is lit round the next one, which

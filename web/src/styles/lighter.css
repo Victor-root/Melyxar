@@ -59,6 +59,10 @@
   -webkit-mask-image: none;
 }
 
+:root[data-lighter] .row-track > [data-cut] {
+  -webkit-mask-box-image-source: none;
+}
+
 :root[data-lighter] .card {
   --card-base-shadow: none;
 }

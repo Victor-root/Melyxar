@@ -12,11 +12,12 @@
  * worse than no button.
  */
 
-import { Children, isValidElement, useCallback, useEffect, useRef, useState } from "react";
+import { Children, isValidElement, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useDragToScroll } from "../dragging";
 import { InARow, useFetchingAhead } from "./card";
+import { alongTheRow, useRowEnds } from "./row-ends";
 import { useRowTurn } from "./row-turn";
 import { useSettings } from "../settings";
 import { ChevronLeftIcon, ChevronRightIcon } from "../icons";
@@ -29,14 +30,6 @@ const ALMOST_A_SCREENFUL = 0.9;
  *  numbers, and a row sitting a tenth of a pixel short of its place must
  *  still count as being in it. */
 const A_HAIR = 0.5;
-
-/** Where a card's left edge sits along the row, counted from the row's own
- *  beginning rather than from the screen: it does not change as the row
- *  moves, and it is the card's place rather than what is drawn, so a card
- *  grown under the pointer is still measured where it belongs. */
-function alongTheRow(card: HTMLElement, track: HTMLElement): number {
-  return card.offsetLeft - track.offsetLeft;
-}
 
 /** The room kept at the sides of the row for a card grown under the pointer.
  *  A card is in its place when it sits just inside that, which is where the
@@ -63,8 +56,7 @@ export function Row({
 }) {
   const { t } = useSettings();
   const track = useRef<HTMLDivElement>(null);
-  const [canGoBack, setCanGoBack] = useState(false);
-  const [canGoOn, setCanGoOn] = useState(false);
+  const { canGoBack, canGoOn, moving, moves, measure } = useRowEnds(track);
   // Held down and pulled, the way the player's own rows already worked.
   const drag = useDragToScroll(track);
   useFetchingAhead(track);
@@ -79,16 +71,6 @@ export function Row({
 
   /* A row opening on one of its cards needs them to be there. */
   const { room, remember } = useRowTurn(track, whoIsIn, opensOn !== undefined);
-
-  const measure = useCallback(() => {
-    const element = track.current;
-    if (!element) {
-      return;
-    }
-    // A pixel of slack: a scroll position is rarely a whole number.
-    setCanGoBack(element.scrollLeft > 1);
-    setCanGoOn(element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
-  }, []);
 
   useEffect(() => {
     const element = track.current;
@@ -133,6 +115,7 @@ export function Row({
     if (!element) {
       return;
     }
+    moves();
 
     const cards = Array.from(element.querySelectorAll<HTMLElement>("[data-card]"));
     const along = (card: HTMLElement) => alongTheRow(card, element);
@@ -209,7 +192,7 @@ export function Row({
 
   return (
     <div
-      className={`row${single ? " row-single" : ""}${canGoBack ? " row-more-back" : ""}${canGoOn ? " row-more-on" : ""}`}
+      className={`row${single ? " row-single" : ""}${canGoBack ? " row-more-back" : ""}${canGoOn ? " row-more-on" : ""}${moving ? " row-moving" : ""}`}
     >
       {canGoBack && (
         <button
@@ -225,7 +208,10 @@ export function Row({
         <div
           className="row-track"
           ref={track}
-          onScroll={measure}
+          onScroll={() => {
+            moves();
+            measure();
+          }}
           onKeyDown={onKeyDown}
           {...drag}
         >
