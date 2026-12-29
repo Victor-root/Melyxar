@@ -81,12 +81,16 @@ LLAMA_DIR="/opt/melyxar/llama"
 # compiler the card needs, each archive held to the checksum written in the
 # source pinned above. Without the pages and the tools it could serve beside
 # its answers. Static, so that the one executable is all the server needs.
+# Sharing the work with other machines (ggml-rpc) is off unless asked for: were
+# it ever turned on here, LLAMA_NOT_BUILT below would have to go.
 LLAMA_OPTIONS=(
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_VULKAN=ON
   -DLLAMA_BUILD_IS_DEV=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
   -DLLAMA_OPENSSL=OFF -DLLAMA_CONNECT=OFF -DLLAMA_BUILD_APP=OFF
   -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
 )
+# The part of it that is not built, by the name reported flaws give it.
+LLAMA_NOT_BUILT="ggml-rpc"
 # The deadline given to its download and, separately, to its build.
 LLAMA_MINUTES="60"
 # Where an earlier version of this script put the program that listened.
@@ -620,6 +624,8 @@ en|security_tool_unknown|%s: its version could not be identified, not checked.
 fr|security_tool_unknown|%s : sa version n’a pas pu être identifiée, non vérifié.
 en|security_tool_not_here|%s is not installed on this machine.
 fr|security_tool_not_here|%s n’est pas installé sur cette machine.
+en|security_not_built|%s: only concerns %s, a part Melyxar does not build. Not affected.
+fr|security_not_built|%s : ne concerne que %s, une partie que Melyxar ne compile pas. Non concerné.
 en|security_fixed_later|Fixed in %s %s.
 fr|security_fixed_later|Corrigée dans %s %s.
 en|security_node_latest|Node %s, no security release since.
@@ -630,8 +636,8 @@ en|security_node_unknown|Node: its releases could not be read, not checked.
 fr|security_node_unknown|Node : ses versions n’ont pas pu être lues, non vérifié.
 en|security_rust_latest|Rust %s, the latest stable release.
 fr|security_rust_latest|Rust %s, la dernière version stable.
-en|security_rust_behind|Rust %s, latest stable %s. To do: rustup update
-fr|security_rust_behind|Rust %s, dernière version stable %s. À faire : rustup update
+en|security_rust_behind|Rust %s, latest stable %s. To do: run Melyxar’s update, which installs it.
+fr|security_rust_behind|Rust %s, dernière version stable %s. À faire : lancer la mise à jour de Melyxar, qui l’installe.
 en|security_rust_unknown|Rust: its latest release could not be read, not checked.
 fr|security_rust_unknown|Rust : sa dernière version n’a pas pu être lue, non vérifié.
 en|security_build_only|Used only to build Melyxar, never by the running server.
@@ -2412,13 +2418,24 @@ SECURITY_UNCHECKED=0
 
 # The libraries of the server, from crates.io. One from Git has no version
 # OSV can be asked about, and is named rather than left out silently.
+#
+# Those compiled into the server on this machine, as Cargo says it: its lock
+# file also names what only another system, a test or an option left out would
+# bring, and a flaw there is no flaw here. All of the lock file when Cargo is
+# not there to tell them apart.
 security_crates() {
+  local lock="$1" built
+  if built="$(cd "$(dirname "$lock")" && PATH="/root/.cargo/bin:${PATH}" cargo tree --workspace --locked --offline \
+    -e normal,build --prefix none --format '{p}' 2>/dev/null)" && [[ -n "$built" ]]; then
+    awk 'NF && !/\((\/|[a-z+]+:\/\/)/ { print $1 "\t" substr($2, 2) }' <<<"$built" | sort -u
+    return 0
+  fi
   awk '
     /^\[\[package\]\]/ { name = ""; version = "" }
     /^name = /         { name = $3; gsub(/"/, "", name) }
     /^version = /      { version = $3; gsub(/"/, "", version) }
     /^source = "registry\+https:\/\/github.com\/rust-lang\/crates.io-index"/ { print name "\t" version }
-  ' "$1" | sort -u
+  ' "$lock" | sort -u
 }
 
 security_git_crates() {
@@ -2672,9 +2689,10 @@ security_latest_tag() {
 }
 
 # One media tool built from source: the flaws reported on the commit it was
-# built from, and for each whether the newest release still carries it.
+# built from, and for each whether the newest release still carries it. One
+# whose title names a part Melyxar leaves out of the build is said, not counted.
 security_tool() {
-  local label="$1" repo="$2" tag="$3" commit="$4" pattern="$5" prefix="$6" work="$7"
+  local label="$1" repo="$2" tag="$3" commit="$4" pattern="$5" prefix="$6" work="$7" not_built="${8:-}"
   local latest latest_commit id record now later
   local -A fixed_later=()
 
@@ -2709,6 +2727,10 @@ security_tool() {
   while IFS= read -r id; do
     record="$(security_record "$id" "$work")" || { warn "$(tr_msg security_offline)"; SECURITY_UNCHECKED=1; return 0; }
     [[ "$(jq -r '.withdrawn // ""' "$record")" == "" ]] || continue
+    if [[ -n "$not_built" ]] && jq -r '.summary // ""' "$record" | grep -qwF -- "$not_built"; then
+      info "$(tr_fmt security_not_built "$id" "$not_built")"
+      continue
+    fi
     SECURITY_FLAWS=$((SECURITY_FLAWS + 1))
     echo
     error "$(tr_fmt security_flaw "$label" "${tag#"$prefix"}" "$id")" 2>&1
@@ -2876,7 +2898,7 @@ action_security() {
     local llama_built
     llama_built="$(<"${INSTALLED_DIR}/llama")"
     security_tool llama.cpp "$LLAMA_URL" "$LLAMA_TAG" "${llama_built%% *}" \
-      '^v[0-9]+\.[0-9]+\.[0-9]+$' v "$work"
+      '^v[0-9]+\.[0-9]+\.[0-9]+$' v "$work" "$LLAMA_NOT_BUILT"
   else
     echo
     info "$(tr_fmt security_tool_not_here llama.cpp)"
