@@ -5,11 +5,12 @@
  * colour.
  */
 
-import { memo, useContext, useState } from "react";
+import { memo, useContext } from "react";
 import { Link } from "react-router-dom";
 import { mostColourfulOf } from "../colour";
 import { InARow, ROOM_IN_A_ROW } from "../components/card";
 import { useShownPicture } from "../components/picture";
+import { useReached } from "../components/reached";
 import { ChevronRightIcon, HeartIcon, PlayIcon } from "../icons";
 import { PauseIcon } from "../player/icons";
 import { PlayingBars } from "./playing-bars";
@@ -118,7 +119,7 @@ function Tile({
   const inARow = useContext(InARow);
   /* Made the first time the tile is reached, like the card of a film: a
      grid of thousands does not hold thousands of hidden buttons. */
-  const [reached, setReached] = useState(false);
+  const { reached, enter, leave, reach } = useReached();
   const liked = liking !== undefined && likes.liked;
   const stop = (doing: () => void) => (event: React.MouseEvent) => {
     event.preventDefault();
@@ -138,8 +139,9 @@ function Tile({
       className={`card card-square${round ? " card-round" : ""}`}
       data-index={index}
       style={{ ["--card-color" as string]: color ?? "var(--surface-raised)" }}
-      onPointerEnter={() => setReached(true)}
-      onFocus={() => setReached(true)}
+      onPointerEnter={enter}
+      onPointerLeave={leave}
+      onFocus={reach}
     >
       <div className="card-picture">
         {picture ? (

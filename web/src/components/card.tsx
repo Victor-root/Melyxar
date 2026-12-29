@@ -18,7 +18,7 @@
  * rewrite when it comes rather than an adjustment.
  */
 
-import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { Card as CardData } from "../api";
 import { whenIdle } from "../idle";
@@ -30,6 +30,7 @@ import { playsOnItsOwn } from "../works";
 import { useShownPicture } from "./picture";
 import { useWorkMenu } from "./cardmenu";
 import { RunningPreview, useHoverPreview } from "./hover-preview";
+import { useReached } from "./reached";
 import { SelectMark, useChoosingPress } from "./selection";
 import { SeenMark } from "./seen";
 import { HeartIcon, IdentifyIcon, ToolIcon, PlayIcon } from "../icons";
@@ -275,8 +276,7 @@ export const Card = memo(function Card({
      card that scrolls into view: measured, a fifth of what drawing the page
      costs while it moves. Kept once made, the pointer going back and forth
      over a card makes nothing again, and they still fade out as they did. */
-  const [reached, setReached] = useState(false);
-  const reach = () => setReached(true);
+  const { reached, enter, leave, reach } = useReached();
   const shown = reached || menu.open;
   /* A video of one's own runs through what it holds under a resting pointer:
      nothing is laid over it, and its play button stands at the corner. */
@@ -309,12 +309,15 @@ export const Card = memo(function Card({
       data-card={card.id}
       style={{ ["--card-color" as string]: card.color ?? "var(--surface-raised)" }}
       onPointerEnter={(event) => {
+        enter(event);
         if (event.pointerType !== "touch") {
-          reach();
           preview.begin();
         }
       }}
-      onPointerLeave={preview.end}
+      onPointerLeave={() => {
+        leave();
+        preview.end();
+      }}
       onFocus={reach}
     >
       <div className="card-picture">

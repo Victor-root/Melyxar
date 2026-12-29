@@ -9,6 +9,7 @@ import { markTheEdgeRoom } from "./edge-room";
 import { keepRingsForTheKeyboard } from "./keyboard-rings";
 import { startLiquid } from "./glass/liquid";
 import { markLighter } from "./lighter";
+import { lightWhatIsUnderTheHand } from "./lit";
 import { SettingsProvider } from "./settings";
 import "./styles/index.css";
 
@@ -16,6 +17,7 @@ import "./styles/index.css";
 setUpMeasuring();
 markTheEdgeRoom();
 keepRingsForTheKeyboard();
+lightWhatIsUnderTheHand();
 markLighter();
 startLiquid();
 

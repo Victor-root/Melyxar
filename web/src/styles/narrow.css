@@ -786,17 +786,17 @@
   /* The cut leaves no room to grow or to glow in: the card under a finger
      keeps its place and its size, lit by its rim alone, and is cut by
      nothing. */
-  .row-single .card:hover,
+  .row-single .card[data-lit],
   .row-single .card:has(:focus-visible, [aria-expanded="true"]) {
     transform: none;
   }
 
-  .row-single .card:hover::before,
+  .row-single .card[data-lit]::before,
   .row-single .card:has(:focus-visible, [aria-expanded="true"])::before {
     opacity: 0;
   }
 
-  .row-single .card:hover::after,
+  .row-single .card[data-lit]::after,
   .row-single .card:has(:focus-visible, [aria-expanded="true"])::after {
     opacity: 1;
   }

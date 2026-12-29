@@ -7,11 +7,11 @@
  * gives it its place after the others: the band knows nothing of albums.
  */
 
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { Library } from "../api";
 import { BandCover, Floor } from "../components/band";
 import { useShownPicture } from "../components/picture";
+import { useReached } from "../components/reached";
 import { ChevronRightIcon, KindIcon } from "../icons";
 import type { Album } from "./api";
 
@@ -33,13 +33,14 @@ export function MusicBandTile({ library, albums }: { library: Library; albums: A
   const fan = coversOf(albums);
   // The records are drawn the first time the pointer or the keyboard comes
   // to the tile, since nothing of them is seen before.
-  const [woken, setWoken] = useState(false);
+  const { reached: woken, enter, leave, reach } = useReached();
   return (
     <Link
       className="band-tile band-tile-music"
       to={`/library/${library.id}`}
-      onPointerEnter={() => setWoken(true)}
-      onFocus={() => setWoken(true)}
+      onPointerEnter={enter}
+      onPointerLeave={leave}
+      onFocus={reach}
       style={{ ["--tile-color" as string]: fan[0]?.color ?? "var(--surface-raised)" }}
     >
       {fan.length > 0 ? (
