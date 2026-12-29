@@ -160,10 +160,12 @@ class PinnedBar {
     val barless = mutableStateListOf<Place>()
     var announced by mutableStateOf<String?>(null)
 
-    /** The first piece of the bar's glass the remote is put on by the key
-     *  of more options: the song's cover while one plays, its first button
-     *  otherwise. */
-    val entry = FocusRequester()
+    private val entries = HashMap<Place, FocusRequester>()
+
+    /** The first piece of the bar's glass over [place] the remote is put on
+     *  by the key of more options: the song's cover while one plays, its
+     *  first button otherwise. */
+    fun entryOf(place: Place): FocusRequester = entries.getOrPut(place) { FocusRequester() }
 
     /** How each screen of the trail goes back to its top, where its own
      *  bar is when none is pinned. */
@@ -174,6 +176,7 @@ class PinnedBar {
         shown.keys.retainAll(trail.toSet())
         barless.retainAll(trail.toSet())
         toTop.keys.retainAll(trail.toSet())
+        entries.keys.retainAll(trail.toSet())
     }
 }
 
@@ -233,7 +236,7 @@ fun PinnedTopBar(screen: FocusRequester, modifier: Modifier = Modifier) {
                     return@onPreviewKeyEvent false
                 }
                 if (!focus.moveFocus(FocusDirection.Down)) {
-                    screen.requestFocus()
+                    screen.requestFocus(FocusDirection.Down)
                 }
                 true
             },
@@ -331,24 +334,28 @@ private fun Bar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                val entry = Modifier.focusRequester(LocalPinnedBar.current.entry)
+                val entry = Modifier.focusRequester(LocalPinnedBar.current.entryOf(chrome.here))
                 // The song playing, while one is.
                 val music = LocalListening.current.queue.current != null
                 if (music) {
                     PlayingNow(entry) { chrome.go(Place.NowPlaying) }
                 }
                 val unread = LocalNotes.current.held.unread
+                val memory = LocalFocusMemory.current
                 chrome.buttons.bar.mapNotNull { button -> barPlace(button)?.let { button to it } }.forEachIndexed { at, (button, place) ->
                     BarButton(
                         place.icon,
                         stringResource(place.name),
                         if (button == "notifications") unread else 0,
-                        if (!music && at == 0) entry else Modifier,
-                    ) { place.press(chrome) }
+                        (if (!music && at == 0) entry else Modifier).focusRequester(memory.requester("bar/$button")),
+                    ) {
+                        memory.pressed("bar/$button")
+                        place.press(chrome)
+                    }
                 }
                 // A rule between who is here and everything that is not.
                 Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(28.dp).background(LocalPalette.current.border))
-                Account(first?.let { Modifier.focusRequester(it) } ?: Modifier)
+                Account((first?.let { Modifier.focusRequester(it) } ?: Modifier).focusRequester(memory.requester(ACCOUNT_BUTTON)))
             }
             if (announced != null) {
                 Announced(announced, onMeasured, Modifier.matchParentSize().graphicsLayer { alpha = 1f - hidden })
@@ -519,6 +526,9 @@ private fun Modifier.songFilled(): Modifier {
 /** The room round the account's menu its shadow spreads into. */
 private val MENU_SHADOW = 40.dp
 
+/** What a screen remembers the account's place in the bar under. */
+private const val ACCOUNT_BUTTON = "bar/account"
+
 /** The most waiting the bell counts before it says "more". */
 private const val MOST_COUNTED = 99
 
@@ -527,6 +537,7 @@ private const val MOST_COUNTED = 99
 @Composable
 private fun Account(modifier: Modifier) {
     val chrome = LocalChrome.current
+    val memory = LocalFocusMemory.current
     val palette = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
     val lit by litBy(interaction)
@@ -575,7 +586,11 @@ private fun Account(modifier: Modifier) {
                     title = chrome.account.name,
                     choices = places.map { stringResource(it.name) } + stringResource(R.string.tv_change_profile),
                     chosen = null,
-                    onChoose = { at -> places.getOrNull(at)?.press?.invoke(chrome) ?: chrome.changeProfile() },
+                    onChoose = { at ->
+                        close()
+                        memory.pressed(ACCOUNT_BUTTON)
+                        places.getOrNull(at)?.press?.invoke(chrome) ?: chrome.changeProfile()
+                    },
                     onClose = close,
                     modifier = Modifier.padding(start = MENU_SHADOW, end = MENU_SHADOW, top = MENU_SHADOW, bottom = MENU_SHADOW + 16.dp),
                     icons = places.map { it.icon } + Icons.Leave,

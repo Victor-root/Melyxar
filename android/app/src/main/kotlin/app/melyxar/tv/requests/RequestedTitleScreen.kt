@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +44,7 @@ import app.melyxar.tv.inside.Face
 import app.melyxar.tv.inside.FocusMemory
 import app.melyxar.tv.inside.Loaded
 import app.melyxar.tv.inside.LocalChrome
+import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.Place
 import app.melyxar.tv.inside.RatingMark
 import app.melyxar.tv.inside.RestoreFocus
@@ -55,9 +55,9 @@ import app.melyxar.tv.inside.Trouble
 import app.melyxar.tv.inside.WorkBackdrop
 import app.melyxar.tv.inside.head
 import app.melyxar.tv.inside.howLong
-import app.melyxar.tv.inside.rememberFocusMemory
 import app.melyxar.tv.inside.ready
 import app.melyxar.tv.inside.rememberLoaded
+import app.melyxar.tv.inside.rememberPageList
 import app.melyxar.tv.inside.remembered
 import app.melyxar.tv.look.AccentButton
 import app.melyxar.tv.look.Badge
@@ -88,7 +88,7 @@ fun RequestedTitleScreen(catalogue: String, tmdbId: String) {
     val language = requestLanguage()
     val loaded = rememberLoaded("request-title:$language:$catalogue:$tmdbId", tries) { titlePage(catalogue, tmdbId, language) }.value
     val page = loaded.ready
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
         when {
@@ -103,7 +103,7 @@ fun RequestedTitleScreen(catalogue: String, tmdbId: String) {
 @Composable
 private fun TitleView(page: TitlePage, memory: FocusMemory, first: FocusRequester) {
     val palette = LocalPalette.current
-    val list = rememberLazyListState()
+    val list = rememberPageList()
     var asking by remember { mutableStateOf(false) }
     WorkBackdrop(listOfNotNull(page.backdrop).map(::Picture))
     ScrollingPage(list) { head ->

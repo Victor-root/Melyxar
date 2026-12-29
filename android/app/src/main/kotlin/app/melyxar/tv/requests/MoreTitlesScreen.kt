@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,12 +31,13 @@ import app.melyxar.server.Found
 import app.melyxar.server.Refusal
 import app.melyxar.server.popularTitles
 import app.melyxar.tv.inside.BarTitle
+import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.LocalSignedOut
 import app.melyxar.tv.inside.RestoreFocus
 import app.melyxar.tv.inside.ScrollingPage
 import app.melyxar.tv.inside.TopBar
 import app.melyxar.tv.inside.head
-import app.melyxar.tv.inside.rememberFocusMemory
+import app.melyxar.tv.inside.rememberPageGrid
 import app.melyxar.tv.inside.rememberReaching
 import app.melyxar.tv.inside.remembered
 import app.melyxar.tv.look.CardGap
@@ -67,9 +67,9 @@ fun MoreTitlesScreen(catalogue: String, genreId: String?, genre: String?) {
     var page by remember { mutableIntStateOf(1) }
     var ended by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(true) }
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
-    val grid = rememberLazyGridState()
+    val grid = rememberPageGrid()
     LaunchedEffect(page) {
         reading = true
         try {

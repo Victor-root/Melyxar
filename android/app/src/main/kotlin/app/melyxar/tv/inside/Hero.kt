@@ -94,6 +94,10 @@ private val UNDER_THE_ROW = 120.dp
 /** How long each work of the banner stands before the next. */
 private const val EACH_STANDS_FOR_MS = 9_000L
 
+/** What the screen remembers the banner's buttons under. */
+private const val PLAY_BUTTON = "banner/play"
+private const val OPEN_BUTTON = "banner/open"
+
 /** The keys that move the remote, which stop the banner turning. */
 private val ARROWS = setOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)
 
@@ -140,10 +144,13 @@ fun Hero(
     }
     // Drawn lighter, it stays on a work until the remote turns it: each turn
     // is a whole new picture to fetch and draw, while the remote is busy.
+    val onScreen = LocalOnScreen.current
     LaunchedEffect(items.size, turns, Lighter.on, steered) {
         if (items.size > 1 && !Lighter.on && !steered) {
-            delay(EACH_STANDS_FOR_MS)
-            step(1)
+            onScreen.eachTimeShown {
+                delay(EACH_STANDS_FOR_MS)
+                step(1)
+            }
         }
     }
     // The next work's pictures, while this one stands, so it comes in whole.
@@ -348,7 +355,12 @@ private fun Words(
         // as the banner turns: it plays what can be played, and opens the
         // rest.
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp).focusRestorer(first)) {
-            val back = Modifier.focusRequester(first).onKey(Key.DirectionLeft) { onStep(-1) }
+            val memory = LocalFocusMemory.current
+            fun pressed(button: String, act: () -> Unit) = {
+                memory.pressed(button)
+                act()
+            }
+            val back = Modifier.focusRequester(first).focusRequester(memory.requester(PLAY_BUTTON)).onKey(Key.DirectionLeft) { onStep(-1) }
             AccentButton(
                 text = stringResource(
                     when {
@@ -357,15 +369,15 @@ private fun Words(
                         else -> R.string.tv_play
                     },
                 ),
-                onClick = if (playable) onPlay else onOpen,
+                onClick = pressed(PLAY_BUTTON, if (playable) onPlay else onOpen),
                 modifier = if (playable) back else back.onKey(Key.DirectionRight) { onStep(1) },
                 icon = if (playable) Icons.Play else Icons.Info,
             )
             if (playable) {
                 PlainButton(
                     stringResource(R.string.tv_open),
-                    onOpen,
-                    Modifier.onKey(Key.DirectionRight) { onStep(1) },
+                    pressed(OPEN_BUTTON, onOpen),
+                    Modifier.focusRequester(memory.requester(OPEN_BUTTON)).onKey(Key.DirectionRight) { onStep(1) },
                     icon = Icons.Info,
                 )
             }

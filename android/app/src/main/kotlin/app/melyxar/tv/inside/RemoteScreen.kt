@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,9 +64,9 @@ fun RemoteScreen() {
     val listening = LocalListening.current
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
-    val list = rememberLazyListState()
+    val list = rememberPageList()
     var round by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {

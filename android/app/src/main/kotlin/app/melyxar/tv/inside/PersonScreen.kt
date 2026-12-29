@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,7 +63,7 @@ fun PersonScreen(id: String, comebacks: Int) {
     var tries by remember { mutableIntStateOf(0) }
     val loaded = rememberLoaded("person:$id", comebacks, tries) { person(id) }.value
     val person = loaded.ready
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val biography = remember { FocusRequester() }
     val top = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
@@ -83,9 +82,10 @@ fun PersonScreen(id: String, comebacks: Int) {
 @Composable
 private fun Page(person: Person, memory: FocusMemory, biography: FocusRequester, top: FocusRequester) {
     val chrome = LocalChrome.current
-    val list = rememberLazyListState()
+    val list = rememberPageList()
     val films = person.works.filter { it.kind == "movie" }
     val series = person.works.filter { it.kind != "movie" }
+    val made = madeInTurn(2)
 
     @Composable
     fun Work(card: Card, under: String) = WorkCard(
@@ -102,6 +102,7 @@ private fun Page(person: Person, memory: FocusMemory, biography: FocusRequester,
                     AboutThem(person, memory, biography, top)
                 }
             }
+            if (made < 2) return@LazyColumn
             section("films", films) {
                 CardRow(stringResource(R.string.tv_person_films), Icons.Film, films, key = { it.id }) { Work(it, "film") }
             }

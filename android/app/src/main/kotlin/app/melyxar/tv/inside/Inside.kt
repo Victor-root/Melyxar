@@ -1,5 +1,6 @@
 package app.melyxar.tv.inside
 
+import android.app.ActivityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,8 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -207,6 +207,11 @@ data class Play(val work: String, val source: String?, val from: Double?)
 internal fun pageUnderTheNext(under: Place?, left: Play, next: Play): Place? =
     (under as? Place.Opened)?.takeIf { it.work == left.work }?.let { Place.Opened(next.work) }
 
+/** Whether this screen is one gone back to over and over, worth keeping
+ *  composed: home, and the grid of a library. */
+private val Place.staysReady: Boolean
+    get() = this == Place.Home || this is Place.Shelf && library.kind != "music" && library.kind != "cameras"
+
 /** The library whose pages these are, which a search asked from them looks
  *  in, as the web's does. */
 private val Place.library: Library?
@@ -380,6 +385,15 @@ fun Inside(
         val film = here is Place.Playing || here is Place.Trailer || here is Place.Live
         notes.filmOnScreen = film
         val kept = rememberSaveableStateHolder()
+        // The screens most gone back to stay ready under the one shown, once
+        // they have been; not under a film, which the memory is left to.
+        val ready = remember { HashSet<String>() }
+        val roomy = remember { !context.getSystemService(ActivityManager::class.java).isLowRamDevice }
+        val waiting = if (film || !roomy) emptyList() else trail.dropLast(1).filter { it.staysReady && it.key in ready }
+        SideEffect {
+            if (film) ready.clear() else ready.add(here.key)
+            ready.retainAll(trail.mapTo(HashSet()) { it.key })
+        }
 
         /** Takes the screens above [depth] off the trail, forgetting them. */
         fun backTo(depth: Int) {
@@ -458,22 +472,23 @@ fun Inside(
             // Requests only while they are on and this account may make them.
             if (requests.access?.mayAsk == true) ON_A_TELEVISION + "requests" else ON_A_TELEVISION,
         )
-        val canGoBack = trail.size > 1
-        // Every screen reads it: a new one only when what it says changed,
-        // or all of them are composed again.
-        val chrome = remember(branding, account, libraries, go, back, canGoBack, onChangeProfile, buttons, here) {
+        // Every screen reads its own: a new one only when what it says
+        // changed, or all of the screen is composed again.
+        val chromes = remember(branding, account, libraries, go, back, onChangeProfile, buttons) { HashMap<Place, Chrome>() }
+        fun chromeOf(place: Place) = chromes.getOrPut(place) {
             Chrome(
                 branding = branding,
                 account = account,
                 libraries = libraries.orEmpty(),
                 go = go,
                 back = back,
-                canGoBack = canGoBack,
+                canGoBack = place != Place.Home,
                 changeProfile = onChangeProfile,
                 buttons = buttons,
-                here = here,
+                here = place,
             )
         }
+        val chrome = chromeOf(here)
         // Its page over home, as if opened from Melyxar's own row.
         LaunchedEffect(opening, libraries) {
             opening ?: return@LaunchedEffect
@@ -503,6 +518,36 @@ fun Inside(
                 backTo(trail.size - 1)
             } else {
                 onLeave()
+            }
+        }
+        // The film is always shown dark, as the web's player is.
+        val filmScreen: @Composable (Place.Playing) -> Unit = { playing ->
+            key(playing.play) {
+                TvLook(paletteOf(chosenAccent, light = false)) {
+                    KeepingSheets {
+                        // The page under the film moves on with the sitting,
+                        // whether the next episode is played or the way out is
+                        // taken once the one playing is over.
+                        fun moveThePageUnder(next: Play) {
+                            val under = trail.lastIndex - 1
+                            pageUnderTheNext(trail.getOrNull(under), playing.play, next)?.let { page ->
+                                kept.removeState(trail[under].key)
+                                trail[under] = page
+                            }
+                        }
+                        PlayerScreen(
+                            playing.play,
+                            onDone = { reached ->
+                                reached?.let(::moveThePageUnder)
+                                backTo(trail.size - 1)
+                            },
+                            onNext = { next ->
+                                moveThePageUnder(next)
+                                trail[trail.lastIndex] = Place.Playing(next)
+                            },
+                        )
+                    }
+                }
             }
         }
         WindowGround(palette.ground)
@@ -541,7 +586,7 @@ fun Inside(
                                                 withFrameNanos {}
                                             }
                                             try {
-                                                pinned.entry.requestFocus()
+                                                pinned.entryOf(here).requestFocus()
                                             } catch (_: IllegalStateException) {
                                                 // A screen without a bar, a film's or a photo's.
                                             }
@@ -587,61 +632,12 @@ fun Inside(
                     if (turnedAway) {
                         MaintenanceScreen(branding, maintenance.standing, stringResource(R.string.tv_change_profile), onChangeProfile)
                     } else {
-                        // The screen as one piece the remote comes back into where it
-                        // left it, which the bar pinned over it leads down to.
-                        Box(Modifier.fillMaxSize().focusRequester(screen).focusRestorer()) {
-                            kept.SaveableStateProvider(here.key) {
-                                when (here) {
-                                    Place.Home -> HomeScreen(comebacks)
-                                    is Place.Shelf -> when (here.library.kind) {
-                                        "music" -> MusicLibraryScreen(here.library, comebacks)
-                                        "cameras" -> CamerasScreen(here.library, comebacks)
-                                        else -> LibraryScreen(here.library, comebacks)
-                                    }
-                                    is Place.Opened -> KeepingSheets { WorkScreen(here.work, comebacks) }
-                                    is Place.Person -> PersonScreen(here.id, comebacks)
-                                    is Place.Search -> SearchScreen(here.library, comebacks)
-                                    is Place.Listed -> ShortlistScreen(here.list, comebacks)
-                                    is Place.Album -> AlbumScreen(here.id, comebacks)
-                                    is Place.Artist -> ArtistScreen(here.id, comebacks)
-                                    is Place.Playlist -> PlaylistScreen(here.id, comebacks)
-                                    is Place.Genre -> GenreScreen(here.library, here.name, comebacks)
-                                    Place.TitleRequests -> RequestsScreen()
-                                    is Place.RequestedTitle -> RequestedTitleScreen(here.catalogue, here.tmdbId)
-                                    is Place.MoreTitles -> MoreTitlesScreen(here.catalogue, here.genreId, here.genre)
-                                    is Place.Trailer -> TrailerScreen(here.title, here.url)
-                                    is Place.Live -> LiveScreen(here.camera)
-                                    Place.NowPlaying -> NowPlayingScreen()
-                                    Place.Settings -> SettingsScreen(sessions)
-                                    Place.Notifications -> NotesScreen()
-                                    Place.Remote -> RemoteScreen()
-                                    // The film is always shown dark, as the web's player is.
-                                    is Place.Playing -> key(here.play) {
-                                        TvLook(paletteOf(chosenAccent, light = false)) {
-                                            KeepingSheets {
-                                                // The page under the film moves on with
-                                                // the sitting, whether the next episode
-                                                // is played or the way out is taken once
-                                                // the one playing is over.
-                                                fun moveThePageUnder(next: Play) {
-                                                    val under = trail.lastIndex - 1
-                                                    pageUnderTheNext(trail.getOrNull(under), here.play, next)?.let { page ->
-                                                        kept.removeState(trail[under].key)
-                                                        trail[under] = page
-                                                    }
-                                                }
-                                                PlayerScreen(
-                                                    here.play,
-                                                    onDone = { reached ->
-                                                        reached?.let(::moveThePageUnder)
-                                                        backTo(trail.size - 1)
-                                                    },
-                                                    onNext = { next ->
-                                                        moveThePageUnder(next)
-                                                        trail[trail.lastIndex] = Place.Playing(next)
-                                                    },
-                                                )
-                                            }
+                        Box(Modifier.fillMaxSize()) {
+                            (waiting + here).forEach { place ->
+                                key(place.key) {
+                                    KeptScreen(kept, place.key, shown = place == here, entry = screen) {
+                                        CompositionLocalProvider(LocalChrome provides chromeOf(place)) {
+                                            Screen(place, comebacks, sessions, film = filmScreen)
                                         }
                                     }
                                 }
@@ -657,5 +653,36 @@ fun Inside(
                 }
             }
         }
+    }
+}
+
+/** What [place] shows, a film left to [film], which moves the trail on. */
+@Composable
+private fun Screen(place: Place, comebacks: Int, sessions: Sessions, film: @Composable (Place.Playing) -> Unit) {
+    when (place) {
+        Place.Home -> HomeScreen(comebacks)
+        is Place.Shelf -> when (place.library.kind) {
+            "music" -> MusicLibraryScreen(place.library, comebacks)
+            "cameras" -> CamerasScreen(place.library, comebacks)
+            else -> LibraryScreen(place.library, comebacks)
+        }
+        is Place.Opened -> KeepingSheets { WorkScreen(place.work, comebacks) }
+        is Place.Person -> PersonScreen(place.id, comebacks)
+        is Place.Search -> SearchScreen(place.library, comebacks)
+        is Place.Listed -> ShortlistScreen(place.list, comebacks)
+        is Place.Album -> AlbumScreen(place.id, comebacks)
+        is Place.Artist -> ArtistScreen(place.id, comebacks)
+        is Place.Playlist -> PlaylistScreen(place.id, comebacks)
+        is Place.Genre -> GenreScreen(place.library, place.name, comebacks)
+        Place.TitleRequests -> RequestsScreen()
+        is Place.RequestedTitle -> RequestedTitleScreen(place.catalogue, place.tmdbId)
+        is Place.MoreTitles -> MoreTitlesScreen(place.catalogue, place.genreId, place.genre)
+        is Place.Trailer -> TrailerScreen(place.title, place.url)
+        is Place.Live -> LiveScreen(place.camera)
+        Place.NowPlaying -> NowPlayingScreen()
+        Place.Settings -> SettingsScreen(sessions)
+        Place.Notifications -> NotesScreen()
+        Place.Remote -> RemoteScreen()
+        is Place.Playing -> film(place)
     }
 }

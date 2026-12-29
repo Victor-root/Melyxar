@@ -60,6 +60,7 @@ import app.melyxar.server.playlists
 import app.melyxar.server.songs
 import app.melyxar.tv.inside.BarTitle
 import app.melyxar.tv.inside.CardRow
+import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.toTheEdges
 import app.melyxar.tv.inside.FocusMemory
 import app.melyxar.tv.inside.LocalChrome
@@ -76,8 +77,8 @@ import app.melyxar.tv.inside.focusTraced
 import app.melyxar.tv.inside.head
 import app.melyxar.tv.inside.ready
 import app.melyxar.tv.inside.rememberReaching
-import app.melyxar.tv.inside.rememberFocusMemory
 import app.melyxar.tv.inside.rememberLoaded
+import app.melyxar.tv.inside.rememberPageGrid
 import app.melyxar.tv.inside.remembered
 import app.melyxar.tv.look.CardGap
 import app.melyxar.tv.look.ChoiceList
@@ -108,7 +109,7 @@ private const val NEWEST_SHOWN = 24
 fun MusicLibraryScreen(library: Library, comebacks: Int) {
     val listening = LocalListening.current
     val scope = rememberCoroutineScope()
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val firstTab = remember { FocusRequester() }
     val firstTile = remember { FocusRequester() }
     val tabs = shownTabs(listening.preferences.hiddenTabs)
@@ -119,7 +120,7 @@ fun MusicLibraryScreen(library: Library, comebacks: Int) {
     var songOrder by rememberSaveable(library.id) { mutableStateOf("title") }
     var songsDescending by rememberSaveable(library.id) { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    val grid = rememberSaveable(library.id, tab, saver = LazyGridState.Saver) { LazyGridState() }
+    val grid = rememberPageGrid(library.id to tab)
 
     /** Plays the whole library, or shuffles it. */
     fun playAll(shuffle: Boolean) {
@@ -206,9 +207,9 @@ private class TabContent(val ready: Boolean, val lay: LazyGridScope.(GridSpot) -
 fun GenreScreen(library: Library, genre: String, comebacks: Int) {
     val chrome = LocalChrome.current
     val palette = LocalPalette.current
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
-    val grid = rememberSaveable(library.id, genre, saver = LazyGridState.Saver) { LazyGridState() }
+    val grid = rememberPageGrid(library.id to genre)
     val list = rememberMusicList("music:genre:${library.id}:$genre", comebacks) { albums(library.id, "title", false, it, genre = genre) }
     val content = paged(list, stringResource(R.string.tv_music_no_album), key = { "album/${it.id}" }) { album, modifier ->
         AlbumTile(album, onClick = { chrome.go(Place.Album(album.id)) }, modifier = modifier)

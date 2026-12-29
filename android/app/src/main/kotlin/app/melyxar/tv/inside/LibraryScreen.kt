@@ -7,17 +7,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,7 +92,7 @@ fun LibraryScreen(library: Library, comebacks: Int) {
     val marks = LocalMarks.current
     val layout = LibraryLayout.of(preferences.now?.libraryViews?.get(library.id))
     val scope = rememberCoroutineScope()
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
     var order by rememberSaveable(library.id) { mutableStateOf("title") }
     var descending by rememberSaveable(library.id) { mutableStateOf(false) }
@@ -110,7 +112,7 @@ fun LibraryScreen(library: Library, comebacks: Int) {
     val works = rememberWorks(browse, comebacks)
     val filters = rememberLoaded("filters:${library.id}", comebacks) { filters(library.id) }.value.ready
     // A grid read another way starts again from its top.
-    val grid = rememberSaveable(browse, saver = LazyGridState.Saver) { LazyGridState() }
+    val grid = rememberPageGrid(browse)
     var at by remember { mutableStateOf<String?>(null) }
     // Where the letter last jumped to begins, until the grid is read
     // another way.
@@ -180,7 +182,9 @@ fun LibraryScreen(library: Library, comebacks: Int) {
         memory.requester(opening.work).requestFocus()
     }
 
-    val letters = filters?.initials.orEmpty().map { it.name }.takeIf { order == "title" && it.size > 1 }
+    val initials = filters?.initials.orEmpty().map { it.name }
+    // After the grid's own two lines.
+    val lettersMade = madeInTurn(LINES_IN_TURN + 1, begins = works.cards != null) > LINES_IN_TURN
     Box(Modifier.fillMaxSize()) {
         // The letters beside the grid rather than over it: drawn over it, the
         // grid stood under them too, and nothing was ever to their left.
@@ -222,8 +226,19 @@ fun LibraryScreen(library: Library, comebacks: Int) {
                     )
                 }
             }
-            letters?.let {
-                Letters(it, current = at, onJump = ::jump, modifier = Modifier.padding(top = LETTERS_TOP, end = LETTERS_END, bottom = Gutter))
+            // Their room is kept until they stand in it, or the grid is laid
+            // out a second time.
+            if (order == "title" && (filters == null || initials.size > 1)) {
+                if (lettersMade && filters != null) {
+                    Letters(
+                        initials,
+                        current = { at },
+                        onJump = ::jump,
+                        modifier = Modifier.padding(top = LETTERS_TOP, end = LETTERS_END, bottom = Gutter),
+                    )
+                } else {
+                    Spacer(Modifier.width(RAIL_WIDE))
+                }
             }
         }
         when (picking) {
@@ -387,6 +402,9 @@ private val LETTER_WIDE = 28.dp
 private val RAIL_ACROSS = 4.dp
 private val RAIL_DOWN = 6.dp
 
+/** The room the rail takes beside the grid. */
+private val RAIL_WIDE = LETTER_WIDE + RAIL_ACROSS * 2 + LETTERS_END
+
 /**
  * The letters the library's titles start with, down the side of the grid as
  * the web's rail: a piece of the bar's glass, always whole on the screen,
@@ -395,7 +413,7 @@ private val RAIL_DOWN = 6.dp
  * work to the remote.
  */
 @Composable
-private fun Letters(letters: List<String>, current: String?, onJump: (String) -> Unit, modifier: Modifier) {
+private fun Letters(letters: List<String>, current: () -> String?, onJump: (String) -> Unit, modifier: Modifier) {
     val said = stringResource(R.string.tv_letters)
     BoxWithConstraints(modifier) {
         val tall = ((maxHeight - RAIL_DOWN * 2) / letters.size).coerceIn(LETTER_SHORTEST, LETTER_TALLEST)
@@ -408,7 +426,8 @@ private fun Letters(letters: List<String>, current: String?, onJump: (String) ->
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             letters.forEach { letter ->
-                Letter(letter, tall, current = letter.equals(current, ignoreCase = true), onClick = { onJump(letter) })
+                val isCurrent by remember(letter) { derivedStateOf { letter.equals(current(), ignoreCase = true) } }
+                Letter(letter, tall, isCurrent, onClick = { onJump(letter) })
             }
         }
     }

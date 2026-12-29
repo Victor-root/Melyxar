@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
@@ -67,7 +66,7 @@ fun SearchScreen(library: Library?, comebacks: Int) {
             .debounce(SEARCH_WAIT_MS)
             .collect { asked = it }
     }
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val field = remember { FocusRequester() }
     val inMusic = library?.kind == "music"
     val works = rememberWorks(Browse(library = library?.id, search = asked), comebacks, asking = asked.isNotEmpty() && !inMusic)
@@ -83,7 +82,7 @@ fun SearchScreen(library: Library?, comebacks: Int) {
     val names = foundNames()
     val episodesName = stringResource(R.string.tv_search_episodes)
     val listening = LocalListening.current
-    val grid = rememberLazyGridState()
+    val grid = rememberPageGrid()
     WorksGrid(
         works = works,
         lying = false,

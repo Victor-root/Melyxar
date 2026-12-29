@@ -33,11 +33,11 @@ import app.melyxar.server.Camera
 import app.melyxar.server.Library
 import app.melyxar.tv.inside.BarTitle
 import app.melyxar.tv.inside.LocalChrome
+import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.Place
 import app.melyxar.tv.inside.RestoreFocus
 import app.melyxar.tv.inside.TopBar
 import app.melyxar.tv.inside.ready
-import app.melyxar.tv.inside.rememberFocusMemory
 import app.melyxar.tv.inside.rememberLoaded
 import app.melyxar.tv.inside.remembered
 import app.melyxar.tv.look.CardShape
@@ -60,7 +60,7 @@ private const val ACROSS = 4
 fun CamerasScreen(library: Library, comebacks: Int) {
     val chrome = LocalChrome.current
     val palette = LocalPalette.current
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
     val cameras = rememberLoaded("cameras:${library.id}", comebacks) { cameras(library.id) }.value.ready
     LazyVerticalGrid(

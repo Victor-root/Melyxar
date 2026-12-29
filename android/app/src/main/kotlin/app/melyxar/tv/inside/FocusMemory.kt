@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -21,7 +22,13 @@ import androidx.compose.ui.focus.onFocusChanged
  * step, and nothing more.
  */
 @Stable
-class FocusMemory(var last: String?) {
+class FocusMemory(last: String?) {
+    var last = last
+        private set
+
+    /** Whether the remote is elsewhere, its screen under another or not yet
+     *  given it back. */
+    var isAway = false
     private val requesters = HashMap<String, FocusRequester>()
     private val noters = HashMap<String, (FocusState) -> Unit>()
 
@@ -31,9 +38,16 @@ class FocusMemory(var last: String?) {
      *  piece's modifier is too and it is not composed again for it. */
     fun noter(key: String): (FocusState) -> Unit = noters.getOrPut(key) { { if (it.isFocused) last = key } }
 
+    /** The piece under [key] was pressed: to come back to, though the remote
+     *  merely passing over it is not noted. */
+    fun pressed(key: String) {
+        last = key
+    }
+
     /** Puts the remote back where it was; false when that piece is not
      *  there any more, or was never set. */
     fun restore(): Boolean {
+        isAway = false
         val requester = last?.let { requesters[it] } ?: return false
         return try {
             requester.requestFocus()
@@ -46,6 +60,10 @@ class FocusMemory(var last: String?) {
 @Composable
 fun rememberFocusMemory(): FocusMemory =
     rememberSaveable(saver = Saver<FocusMemory, String>({ it.last }, { FocusMemory(it) })) { FocusMemory(null) }
+
+/** What the screen shown remembers. Outside of one, the bar pinned over
+ *  them all, what is noted is never read. */
+val LocalFocusMemory = staticCompositionLocalOf { FocusMemory(null) }
 
 /** A piece the screen remembers the remote on, under a key unique on it. */
 fun Modifier.remembered(memory: FocusMemory, key: String): Modifier = this
@@ -90,22 +108,25 @@ fun Modifier.inRow(row: RowMemory, key: Any): Modifier = this
     .onFocusChanged(row.noter(key))
 
 /**
- * Once the screen is drawn, puts the remote back on its last piece, or on
- * [first] when the screen is new or that piece has gone, or on [orElse] when
- * [first] cannot take it.
+ * Each time the screen comes to be shown, puts the remote back on its last
+ * piece, or on [first] when the screen is new or that piece has gone, or on
+ * [orElse] when [first] cannot take it.
  */
 @Composable
 fun RestoreFocus(memory: FocusMemory, first: FocusRequester, ready: Boolean, orElse: FocusRequester? = null) {
+    val onScreen = LocalOnScreen.current
     LaunchedEffect(ready) {
         if (!ready) {
             return@LaunchedEffect
         }
-        // The rows are laid out a frame after the screen is composed.
-        withFrameNanos {}
-        val restored = memory.restore()
-        val onFirst = !restored && takes(first)
-        val elsewhere = !restored && !onFirst && orElse?.let(::takes) == true
-        focusSaid { "screen ready: back on ${memory.last} $restored, on its first $onFirst, elsewhere $elsewhere" }
+        onScreen.eachTimeShown {
+            // The rows are laid out a frame after the screen is composed.
+            withFrameNanos {}
+            val restored = memory.restore()
+            val onFirst = !restored && takes(first)
+            val elsewhere = !restored && !onFirst && orElse?.let(::takes) == true
+            focusSaid { "screen ready: back on ${memory.last} $restored, on its first $onFirst, elsewhere $elsewhere" }
+        }
     }
 }
 

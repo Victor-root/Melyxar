@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,7 +74,7 @@ fun HomeScreen(comebacks: Int) {
     val marks = LocalMarks.current
     var tries by remember { mutableIntStateOf(0) }
     val loaded = rememberLoaded("home", comebacks, tries) { home() }.value
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
     // Without the banner, the remote starts on the first library.
     val firstLibrary = remember { FocusRequester() }
@@ -114,7 +113,7 @@ fun HomeScreen(comebacks: Int) {
         if (shown) WatchNextService.start(context)
     }
     val open = { card: Card -> chrome.go(Place.Opened(card.id)) }
-    val list = rememberLazyListState()
+    val list = rememberPageList()
     Box(Modifier.fillMaxSize()) {
         if (home != null && fetched) {
             ScrollingPage(list) { head ->

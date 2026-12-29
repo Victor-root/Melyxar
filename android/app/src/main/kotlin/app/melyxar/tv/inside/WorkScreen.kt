@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -95,7 +94,7 @@ fun WorkScreen(id: String, comebacks: Int) {
     var tries by remember { mutableIntStateOf(0) }
     val loaded = rememberLoaded("work:$id", comebacks, tries) { work(id) }.value
     val work = loaded.ready
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
         when {
@@ -118,7 +117,7 @@ fun WorkScreen(id: String, comebacks: Int) {
 @Composable
 private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
     val chrome = LocalChrome.current
-    val list = rememberLazyListState()
+    val list = rememberPageList()
     // Learnt as the page is laid out at its top, before the remote moves.
     var tabsOnFirstScreen by remember(work.id) { mutableStateOf(false) }
     // A series and a season are nothing but what they hold: neither
@@ -131,6 +130,7 @@ private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
     val plan = chaptered?.let { rememberLoaded("plan:$it", followsRows = false) { planOf(it) } }
     plan?.let { ChaptersAhead(it) }
     WorkBackdrop(work.backdrop)
+    val made = madeInTurn(2)
     ScrollingPage(list) { head ->
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             item("top") {
@@ -139,6 +139,7 @@ private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
                     Top(work, memory, first)
                 }
             }
+            if (made < 2) return@LazyColumn
             if (work.kind == "series") {
                 // Where the tabs stand on the first screen, the page keeps still on
                 // them and scrolls only once the remote goes down to the episodes.

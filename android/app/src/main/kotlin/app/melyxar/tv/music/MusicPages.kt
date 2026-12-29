@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +52,7 @@ import app.melyxar.tv.inside.CardRow
 import app.melyxar.tv.inside.FocusMemory
 import app.melyxar.tv.inside.Loaded
 import app.melyxar.tv.inside.LocalChrome
+import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.Place
 import app.melyxar.tv.inside.RestoreFocus
 import app.melyxar.tv.inside.RowHead
@@ -61,8 +61,8 @@ import app.melyxar.tv.inside.TopBar
 import app.melyxar.tv.inside.Trouble
 import app.melyxar.tv.inside.head
 import app.melyxar.tv.inside.ready
-import app.melyxar.tv.inside.rememberFocusMemory
 import app.melyxar.tv.inside.rememberLoaded
+import app.melyxar.tv.inside.rememberPageList
 import app.melyxar.tv.inside.remembered
 import app.melyxar.tv.inside.section
 import app.melyxar.tv.look.AccentButton
@@ -203,7 +203,7 @@ private fun <T> MusicScreen(
     var tries by remember { mutableIntStateOf(0) }
     val loaded = rememberLoaded(question, comebacks, tries, ask = ask).value
     val shown = loaded.ready
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
         when {
@@ -219,7 +219,7 @@ private fun <T> MusicScreen(
  *  is in it, then what the page lists, scrolling under the remote. */
 @Composable
 private fun MusicPage(head: @Composable () -> Unit, content: LazyListScope.() -> Unit) {
-    val list = rememberLazyListState()
+    val list = rememberPageList()
     ScrollingPage(list) { page ->
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.fillMaxSize()) {
             item("top") {

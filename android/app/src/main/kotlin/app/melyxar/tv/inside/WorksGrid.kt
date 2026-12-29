@@ -62,6 +62,9 @@ private const val MOST = 200
  *  is asked for, in cards. */
 private const val AHEAD = 18
 
+/** The turns the cards of the first screen are made in: a line, then all. */
+internal const val LINES_IN_TURN = 2
+
 /** How far a grid is read on to reach a card asked for, as the web reads it. */
 private const val FURTHEST = 2000
 
@@ -170,8 +173,9 @@ fun rememberWorks(browse: Browse, comebacks: Int, asking: Boolean = true): Works
     val signedOut = LocalSignedOut.current
     val moved = LocalMarks.current.rowsMoved
     val works = remember(api, browse) { Works(api, browse, answers, signedOut) }
+    val onScreen = LocalOnScreen.current
     LaunchedEffect(works, comebacks, moved, works.tries, asking) {
-        if (asking) works.refresh()
+        if (asking) onScreen.eachTimeShown { works.refresh() }
     }
     return works
 }
@@ -269,6 +273,8 @@ fun CardGrid(
     val lines = layout == LibraryLayout.Lines
     val lies = layout.lies(lying)
     val frame = layout.frame(lying)
+    val made = madeInTurn(LINES_IN_TURN, begins = cards != null)
+    val inALine = if (lines) 1 else ((screenWidth() - Gutter * 2 + CardGap) / (frame.width + CardGap)).toInt().coerceAtLeast(1)
     Box(modifier.fillMaxSize()) {
         ScrollingPage(grid) { head ->
             LazyVerticalGrid(
@@ -288,7 +294,7 @@ fun CardGrid(
                         Text(empty, fontSize = 16.sp, color = palette.textSoft, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
-                val shown = cards.orEmpty()
+                val shown = cards.orEmpty().let { if (made < LINES_IN_TURN) it.take(inALine) else it }
                 // The cards before where the letter begins, its mark, and the
                 // rest: two runs, each card still counted from the first.
                 val marked = startsAt?.let { starts -> shown.indexOfFirst { it.id == starts.work } }?.takeIf { it >= 0 } ?: shown.size

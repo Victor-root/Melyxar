@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -85,7 +84,7 @@ fun FolderPage(work: Work, memory: FocusMemory, first: FocusRequester) {
         lying = true,
         empty = stringResource(R.string.tv_folder_empty),
         memory = memory,
-        grid = rememberLazyGridState(),
+        grid = rememberPageGrid(),
         onOpen = { chrome.go(Place.Opened(it.id)) },
         firstCard = first,
         noteOf = { notes[it.id] },

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -160,7 +159,7 @@ fun SettingsScreen(sessions: Sessions) {
     val listening = LocalListening.current
     val chosen = preferences.now
     val music = listening.preferences
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var asked by remember { mutableStateOf<Asked?>(null) }
@@ -170,7 +169,7 @@ fun SettingsScreen(sessions: Sessions) {
     val profiles = rememberLoaded("door:names") { names().names.map { it.name } }.value.ready.orEmpty()
         .plus(sessions.of(api.origin).map { it.name })
         .distinct()
-    val list = rememberLazyListState()
+    val list = rememberPageList()
     /** The section open, or the list of them. */
     var section by rememberSaveable { mutableStateOf<String?>(null) }
     /** The way back onto the section left. */

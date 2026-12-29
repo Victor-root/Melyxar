@@ -50,22 +50,25 @@ fun <T> rememberLoaded(question: String, vararg keys: Any?, followsRows: Boolean
         val kept = answers[question] as Loaded.Ready<T>?
         mutableStateOf<Loaded<T>>(kept ?: Loaded.Waiting)
     }
+    val onScreen = LocalOnScreen.current
     LaunchedEffect(api, question, moved, *keys) {
-        try {
-            val asked = SystemClock.uptimeMillis()
-            val answer = Loaded.Ready(api.ask())
-            Probe.answered(question, SystemClock.uptimeMillis() - asked)
-            answers[question] = answer
-            loaded.value = answer
-        } catch (refused: Refusal) {
-            if (refused.signedOut) {
-                signedOut()
-            } else if (loaded.value !is Loaded.Ready) {
-                loaded.value = Loaded.Failed
-            }
-        } catch (_: IOException) {
-            if (loaded.value !is Loaded.Ready) {
-                loaded.value = Loaded.Failed
+        onScreen.eachTimeShown {
+            try {
+                val asked = SystemClock.uptimeMillis()
+                val answer = Loaded.Ready(api.ask())
+                Probe.answered(question, SystemClock.uptimeMillis() - asked)
+                answers[question] = answer
+                loaded.value = answer
+            } catch (refused: Refusal) {
+                if (refused.signedOut) {
+                    signedOut()
+                } else if (loaded.value !is Loaded.Ready) {
+                    loaded.value = Loaded.Failed
+                }
+            } catch (_: IOException) {
+                if (loaded.value !is Loaded.Ready) {
+                    loaded.value = Loaded.Failed
+                }
             }
         }
     }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -48,7 +47,9 @@ import app.melyxar.tv.inside.BarTitle
 import app.melyxar.tv.inside.CardRow
 import app.melyxar.tv.inside.FocusMemory
 import app.melyxar.tv.inside.Listen
+import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.listensOnItsKey
+import app.melyxar.tv.inside.rememberPageList
 import app.melyxar.tv.inside.rememberVoice
 import app.melyxar.tv.inside.Loaded
 import app.melyxar.tv.inside.LocalChrome
@@ -59,7 +60,6 @@ import app.melyxar.tv.inside.ScrollingPage
 import app.melyxar.tv.inside.TopBar
 import app.melyxar.tv.inside.Voice
 import app.melyxar.tv.inside.head
-import app.melyxar.tv.inside.rememberFocusMemory
 import app.melyxar.tv.inside.ready
 import app.melyxar.tv.inside.rememberLoaded
 import app.melyxar.tv.inside.remembered
@@ -110,9 +110,9 @@ fun RequestsScreen() {
             .debounce(ASKED_AFTER_MS)
             .collect { asked = it }
     }
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val firstTab = remember { FocusRequester() }
-    val list = rememberLazyListState()
+    val list = rememberPageList()
     val language = requestLanguage()
     ScrollingPage(list) { head ->
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.fillMaxSize().listensOnItsKey(voice)) {

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -42,13 +41,14 @@ import app.melyxar.theme.Palette
 import app.melyxar.tv.inside.BarTitle
 import app.melyxar.tv.inside.Chrome
 import app.melyxar.tv.inside.LocalChrome
+import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.Place
 import app.melyxar.tv.inside.ReadingColumn
 import app.melyxar.tv.inside.RestoreFocus
 import app.melyxar.tv.inside.ScrollingPage
 import app.melyxar.tv.inside.TopBar
 import app.melyxar.tv.inside.head
-import app.melyxar.tv.inside.rememberFocusMemory
+import app.melyxar.tv.inside.rememberPageList
 import app.melyxar.tv.inside.remembered
 import app.melyxar.tv.instantOf
 import app.melyxar.tv.look.Glyph
@@ -99,9 +99,9 @@ fun NotesScreen() {
     val notes = LocalNotes.current
     val palette = LocalPalette.current
     val wording = rememberWording()
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
-    val list = rememberLazyListState()
+    val list = rememberPageList()
     val held = notes.held
     // What the corner said is here now.
     LaunchedEffect(Unit) { notes.dismissAll() }

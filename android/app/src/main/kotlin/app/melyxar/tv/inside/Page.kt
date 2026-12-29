@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -16,10 +19,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -67,6 +74,42 @@ fun Modifier.head(page: PageHead, part: String): Modifier = onFocusChanged { pag
  *  to its top: from further down the list goes there its own way, which
  *  skips the most of it. */
 private const val NEAR_THE_TOP = 2
+
+/** How much of a page is kept composed off the screen, in screens. What is
+ *  ahead is made while nothing moves, rather than as it scrolls in, and what
+ *  was left behind is found as it was on the way back. */
+@OptIn(ExperimentalFoundationApi::class)
+private val KeptReady = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 2f)
+
+/** Where a page laid out as a list stands. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberPageList(): LazyListState = rememberLazyListState(KeptReady)
+
+/** The same for a page laid out as a grid, back at its top once it is no
+ *  longer the grid [of] the same thing. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberPageGrid(of: Any? = null): LazyGridState = key(of) { rememberLazyGridState(KeptReady) }
+
+/**
+ * How many of a page's [parts] are made so far: the first at once, and one
+ * more with each frame from when the page [begins]. Made all together, they
+ * held the television still for several. A page come back to is made whole,
+ * as it must be to stand where it stood.
+ */
+@Composable
+fun madeInTurn(parts: Int, begins: Boolean = true): Int {
+    val memory = LocalFocusMemory.current
+    var made by remember { mutableIntStateOf(if (memory.last == null) 1 else parts) }
+    LaunchedEffect(begins) {
+        while (begins && made < parts) {
+            withFrameNanos {}
+            made += 1
+        }
+    }
+    return made
+}
 
 /**
  * A page that scrolls under the remote, the same on every screen: its head,

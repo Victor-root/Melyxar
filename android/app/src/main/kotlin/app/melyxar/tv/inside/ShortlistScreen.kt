@@ -1,7 +1,6 @@
 package app.melyxar.tv.inside
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -26,7 +25,7 @@ enum class Shortlist { Favourites, WatchLater }
 fun ShortlistScreen(list: Shortlist, comebacks: Int) {
     val chrome = LocalChrome.current
     val marks = LocalMarks.current
-    val memory = rememberFocusMemory()
+    val memory = LocalFocusMemory.current
     val first = remember { FocusRequester() }
     val works = rememberWorks(
         when (list) {
@@ -40,7 +39,7 @@ fun ShortlistScreen(list: Shortlist, comebacks: Int) {
         lying = false,
         empty = stringResource(if (list == Shortlist.Favourites) R.string.tv_favourites_empty else R.string.tv_watch_later_empty),
         memory = memory,
-        grid = rememberLazyGridState(),
+        grid = rememberPageGrid(),
         onOpen = { chrome.go(Place.Opened(it.id)) },
         firstCard = first,
         belongs = {
