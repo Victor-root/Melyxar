@@ -3,7 +3,6 @@ package app.melyxar.tv.door
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -47,7 +46,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -95,6 +93,7 @@ import app.melyxar.tv.look.litBy
 import app.melyxar.tv.look.rememberPictures
 import app.melyxar.tv.look.rim
 import app.melyxar.tv.look.shadowRaised
+import coil3.compose.AsyncImage
 import java.io.IOException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -476,8 +475,12 @@ fun Face(name: String, avatar: String?, facePicture: String?, across: Dp, modifi
     if (avatar != null) {
         ServerPicture(listOf(Picture(avatar)), across, modifier.size(across))
     } else {
-        Image(
-            painterResource(facePictureOf(name, facePicture).drawing),
+        // Through the pictures' own loader, which keeps it: read from the
+        // application itself, it was drawn out whole on every page, for the
+        // corner of its bar.
+        AsyncImage(
+            model = facePictureOf(name, facePicture).drawing,
+            imageLoader = LocalPictures.current,
             contentDescription = null,
             modifier = modifier.size(across),
             contentScale = ContentScale.Crop,

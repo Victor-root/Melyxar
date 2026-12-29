@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -40,7 +42,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -277,11 +283,12 @@ private fun BandTile(kind: String, name: String, fan: List<Leafed>, square: Bool
                 Modifier.align(Alignment.TopCenter).padding(top = TileHeight * 0.14f),
             )
         } else {
+            val seen = fan.take(IN_A_FAN).map { rememberGraphicsLayer() }
             // Drawn lighter, the fan stands on no floor of its own reflection.
             if (Probe.shows(Part.BandFloor) && !Lighter.on) {
-                Fan(fan, square, records = false, open = { lit }, mirror = true)
+                Reflection(seen, square, open = { lit })
             }
-            Fan(fan, square, woken, { lit })
+            Fan(fan, seen, square, woken, open = { lit })
         }
         // The foot of the tile sinks into the ground, under the name.
         Box(
@@ -343,36 +350,52 @@ private fun Arrow(lit: () -> Float) {
 /** The tile of a large screen the web's arrow is drawn for, against this one. */
 private val ARROW_SCALE = TileWidth / 340.dp
 
+/** Where a leaf of the fan stands: its size, how far it is moved across and
+ *  down, and how far it leans about its foot. */
+private class Stance(val across: Dp, val down: Dp, private val leaf: Leaf, private val square: Boolean) {
+    fun shiftedBy(opened: Float, width: Float): Float =
+        // A shift counted in the widths of a poster, whatever is drawn.
+        (leaf.shift + leaf.opensBy * opened) * (if (square) 2f / 3f / COVER_SIZE else 1f) * width
+
+    fun raisedBy(opened: Float, height: Float): Float = if (leaf.shift == 0f) -0.04f * height * opened else 0f
+
+    fun leansBy(opened: Float): Float = leaf.tilt + leaf.tiltsBy * opened
+}
+
+private fun stancesOf(square: Boolean): List<Stance> = FAN.map { leaf ->
+    val down = TileHeight * leaf.height * if (square) COVER_SIZE else 1f
+    Stance(if (square) down else down * 2 / 3, down, leaf, square)
+}
+
+private val POSTERS_STAND = stancesOf(square = false)
+private val COVERS_STAND = stancesOf(square = true)
+
+private val LeafCorner = 8.dp
+private val LeafShape = RoundedCornerShape(LeafCorner)
+
 /** The fan of posters, or of square covers, standing on a line at 69% of
  *  the tile. Covers stand where the posters would, two thirds of their
  *  height across apart, and the [records] slide out from behind the middle
- *  ones as the fan opens. As the [mirror], the same fan is the floor it
- *  stands on, and carries neither the shadow nor the sheen of the thing
- *  itself. */
+ *  ones as the fan opens. Each picture is also kept in [seen], for the
+ *  floor it stands on. */
 @Composable
-private fun Fan(fan: List<Leafed>, square: Boolean, records: Boolean, open: () -> Float, mirror: Boolean = false) {
+private fun Fan(fan: List<Leafed>, seen: List<GraphicsLayer>, square: Boolean, records: Boolean, open: () -> Float) {
     val palette = LocalPalette.current
-    val shape = RoundedCornerShape(8.dp)
-    val scale = if (square) COVER_SIZE else 1f
-    // A shift counted in the widths of a poster, whatever is drawn.
-    val reach = if (square) 2f / 3f / COVER_SIZE else 1f
-    Box(Modifier.fillMaxSize().then(if (mirror) Modifier.floor() else Modifier)) {
+    Box(Modifier.fillMaxSize()) {
         // The outer leaves first, so the front one is drawn over them.
-        FAN.withIndex().reversed().forEach { (at, leaf) ->
+        (if (square) COVERS_STAND else POSTERS_STAND).withIndex().reversed().forEach { (at, stance) ->
             val shown = fan.getOrNull(at) ?: return@forEach
-            val down: Dp = TileHeight * leaf.height * scale
-            val across = if (square) down else down * 2 / 3
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = TileHeight * GROUND - down)
-                    .size(across, down)
+                    .padding(top = TileHeight * GROUND - stance.down)
+                    .size(stance.across, stance.down)
                     .graphicsLayer {
                         val opened = open()
                         transformOrigin = TransformOrigin(0.5f, 1f)
-                        translationX = (leaf.shift + leaf.opensBy * opened) * reach * size.width
-                        translationY = if (at == 0) -0.04f * size.height * opened else 0f
-                        rotationZ = leaf.tilt + leaf.tiltsBy * opened
+                        translationX = stance.shiftedBy(opened, size.width)
+                        translationY = stance.raisedBy(opened, size.height)
+                        rotationZ = stance.leansBy(opened)
                     },
             ) {
                 if (records && at < WITH_A_RECORD) {
@@ -389,38 +412,74 @@ private fun Fan(fan: List<Leafed>, square: Boolean, records: Boolean, open: () -
                         // afresh at every frame of it, which a television
                         // cannot keep up with.
                         .then(
-                            if (mirror || !Probe.shows(Part.FanShadows)) {
+                            if (!Probe.shows(Part.FanShadows)) {
                                 Modifier
                             } else if (at == 0) {
                                 Modifier.boxShadow(
-                                    shape,
+                                    LeafShape,
                                     palette.shadowRaised,
                                     BoxShadow(palette.text.copy(alpha = 0.20f), blur = 0.dp, spread = 1.dp),
                                     BoxShadow(palette.accentGlow, blur = 38.dp, spread = (-6).dp),
                                 )
                             } else {
-                                Modifier.boxShadow(shape, BoxShadow(palette.text.copy(alpha = 0.14f), blur = 0.dp, spread = 1.dp))
+                                Modifier.boxShadow(LeafShape, BoxShadow(palette.text.copy(alpha = 0.14f), blur = 0.dp, spread = 1.dp))
                             },
                         )
-                        .clip(shape),
+                        .clip(LeafShape)
+                        .then(if (Lighter.on) Modifier else Modifier.sheen(palette.text)),
                 ) {
-                    ServerPicture(shown.pictures, across, Modifier.fillMaxSize())
-                    if (!mirror && !Lighter.on) Box(
-                        Modifier.fillMaxSize().drawWithCache {
-                            // The sheen across each poster.
-                            val sheen = Brush.linearGradient(
-                                0f to palette.text.copy(alpha = 0.11f),
-                                0.34f to Color.Transparent,
-                                start = Offset(0f, 0f),
-                                end = Offset(size.width * 0.4f, size.height),
-                            )
-                            onDrawBehind { drawRect(sheen) }
-                        },
-                    )
+                    ServerPicture(shown.pictures, stance.across, Modifier.fillMaxSize().keptIn(seen[at]))
                 }
             }
         }
     }
+}
+
+/** The sheen across each poster. */
+private fun Modifier.sheen(light: Color): Modifier = drawWithCache {
+    val sheen = Brush.linearGradient(
+        0f to light.copy(alpha = 0.11f),
+        0.34f to Color.Transparent,
+        start = Offset(0f, 0f),
+        end = Offset(size.width * 0.4f, size.height),
+    )
+    onDrawWithContent {
+        drawContent()
+        drawRect(sheen)
+    }
+}
+
+/** Draws this piece through [layer], cut to a leaf's corners, so it can be
+ *  drawn again elsewhere as it is, without being composed twice. */
+private fun Modifier.keptIn(layer: GraphicsLayer): Modifier = drawWithContent {
+    layer.record { this@drawWithContent.drawContent() }
+    layer.setRoundRectOutline(cornerRadius = LeafCorner.toPx())
+    layer.clip = true
+    drawLayer(layer)
+}
+
+/** The floor the fan stands on: what the fan keeps in [seen], where each
+ *  leaf stands, with neither the shadow nor the sheen of the thing itself. */
+@Composable
+private fun Reflection(seen: List<GraphicsLayer>, square: Boolean, open: () -> Float) {
+    val stances = if (square) COVERS_STAND else POSTERS_STAND
+    Spacer(
+        Modifier.fillMaxSize().floor().drawBehind {
+            val opened = open()
+            for (at in seen.indices.reversed()) {
+                val stance = stances[at]
+                val across = stance.across.toPx()
+                val down = stance.down.toPx()
+                withTransform({
+                    translate(
+                        (size.width - across) / 2 + stance.shiftedBy(opened, across),
+                        size.height * GROUND - down + stance.raisedBy(opened, down),
+                    )
+                    rotate(stance.leansBy(opened), pivot = Offset(across / 2, down))
+                }) { drawLayer(seen[at]) }
+            }
+        },
+    )
 }
 
 /** The record behind a cover, as the web's `.band-record`: the size of the

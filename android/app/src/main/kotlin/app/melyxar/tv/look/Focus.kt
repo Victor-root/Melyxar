@@ -117,16 +117,16 @@ private class RimNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (made.isStale(this)) {
-            outline = shape.createOutline(size, layoutDirection, this)
-            edge.rewind()
-            edge.addOutline(shape.createOutline(Size(size.width + 2 * BLEED, size.height + 2 * BLEED), layoutDirection, this))
-            edge.translate(Offset(-BLEED, -BLEED))
-            stroke = Stroke(width.toPx() * 2)
-        }
         drawContent()
         val shown = lit()
         if (shown > 0f) {
+            if (made.isStale(this)) {
+                outline = shape.createOutline(size, layoutDirection, this)
+                edge.rewind()
+                edge.addOutline(shape.createOutline(Size(size.width + 2 * BLEED, size.height + 2 * BLEED), layoutDirection, this))
+                edge.translate(Offset(-BLEED, -BLEED))
+                stroke = Stroke(width.toPx() * 2)
+            }
             clipPath(edge) { drawOutline(outline!!, color, alpha = shown, style = stroke) }
         }
     }

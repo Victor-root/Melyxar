@@ -1,6 +1,8 @@
 package app.melyxar.tv.look
 
+import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -35,6 +37,12 @@ import kotlinx.coroutines.coroutineScope
  *  the home screen's alone fill the usual fifth. */
 private const val PICTURES_KEPT = 0.35
 
+/** The share of the television's whole memory they may fill instead where
+ *  that is more: from Android 8 on they lie outside the app's own, whose
+ *  limit is the same on boxes with two and three times the memory. Without
+ *  it, a large library scrolled through left none of the home screen's. */
+private const val PICTURES_KEPT_OF_ALL = 1.0 / 24
+
 /** The most pictures decoded at once, what the picture loader takes alone. */
 private const val MOST_AT_ONCE = 4
 
@@ -55,10 +63,18 @@ fun rememberPictures(api: Api): ImageLoader {
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { api.http })) }
             .eventListener(PictureProbe)
-            .memoryCache { MemoryCache.Builder().maxSizePercent(context, PICTURES_KEPT).build() }
+            .memoryCache { MemoryCache.Builder().maxSizeBytes(roomForPictures(context)).build() }
             .bitmapFactoryMaxParallelism(picturesAtOnce())
             .build()
     }
+}
+
+private fun roomForPictures(context: Context): Long {
+    val system = context.getSystemService(ActivityManager::class.java)
+    val ofTheApp = (system.memoryClass * 1024 * 1024 * PICTURES_KEPT).toLong()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || system.isLowRamDevice) return ofTheApp
+    val all = ActivityManager.MemoryInfo().also(system::getMemoryInfo).totalMem
+    return maxOf(ofTheApp, (all * PICTURES_KEPT_OF_ALL).toLong())
 }
 
 /** A work's pictures, and how wide they are drawn. */

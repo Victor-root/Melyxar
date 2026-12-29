@@ -125,11 +125,11 @@ private class BoxShadowNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (made.isStale(this)) {
-            make()
-        }
         val strength = shown()
         if (strength > 0f && Probe.shows(Part.Shadows) && !Lighter.on) {
+            if (made.isStale(this)) {
+                make()
+            }
             drawIntoCanvas { canvas ->
                 layers.forEach { layer ->
                     val baked = layer.baked ?: BakedShadows.of(pieceSize, pieceCorner, layer).also { layer.baked = it }

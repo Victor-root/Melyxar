@@ -18,15 +18,16 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Dp
 import app.melyxar.R
 import app.melyxar.theme.markPixel
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** The logo in a colour, made once per colour for as long as the
  *  application runs. */
-private val made = HashMap<Int, ImageBitmap>()
+private val made = ConcurrentHashMap<Int, ImageBitmap>()
 
-private fun markIn(resources: Resources, colour: Int): ImageBitmap = synchronized(made) {
-    made.getOrPut(colour) {
+private fun markIn(resources: Resources, colour: Int): ImageBitmap =
+    made.computeIfAbsent(colour) {
         val relief = BitmapFactory.decodeResource(
             resources,
             R.drawable.melyxar_relief,
@@ -39,15 +40,14 @@ private fun markIn(resources: Resources, colour: Int): ImageBitmap = synchronize
         }
         Bitmap.createBitmap(pixels, relief.width, relief.height, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
-}
 
 /** Melyxar's logo in the account's colour, as the web draws it. */
 @Composable
 fun MelyxarMark(size: Dp, modifier: Modifier = Modifier) {
     val colour = LocalPalette.current.mark.toArgb()
     val resources = LocalResources.current
-    val mark by produceState<ImageBitmap?>(null, colour) {
-        value = withContext(Dispatchers.Default) { markIn(resources, colour) }
+    val mark by produceState(made[colour], colour) {
+        value = made[colour] ?: withContext(Dispatchers.Default) { markIn(resources, colour) }
     }
     Box(modifier.size(size)) {
         mark?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) }

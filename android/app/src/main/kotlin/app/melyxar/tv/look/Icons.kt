@@ -1,19 +1,28 @@
 package app.melyxar.tv.look
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.util.IdentityHashMap
+import kotlin.math.ceil
 
 /*
  * The web interface's icons (`web/src/icons.tsx`, `web/src/player/icons.tsx`),
@@ -317,13 +326,47 @@ object Icons {
     }
 }
 
+/**
+ * The icons' masks, each drawn once for a size and kept for as long as the
+ * application runs, on the thread that draws. The library's own painter
+ * works its paths out anew for every place an icon is shown, a dozen for
+ * the top bar alone each time a page opens.
+ */
+private object IconMasks {
+    private val kept = IdentityHashMap<ImageVector, HashMap<Int, ImageBitmap>>()
+
+    fun of(icon: ImageVector, pixels: Int): ImageBitmap =
+        kept.getOrPut(icon) { HashMap() }.getOrPut(pixels) { draw(icon, pixels) }
+
+    private fun draw(icon: ImageVector, pixels: Int): ImageBitmap {
+        val mask = ImageBitmap(pixels, pixels, ImageBitmapConfig.Alpha8)
+        val canvas = Canvas(mask)
+        canvas.scale(pixels / icon.viewportWidth, pixels / icon.viewportHeight)
+        icon.root.filterIsInstance<VectorPath>().forEach { drawn ->
+            val path = drawn.pathData.toPath()
+            if (drawn.fill != null) canvas.drawPath(path, Paint())
+            if (drawn.stroke != null) {
+                val pen = Paint().apply {
+                    style = PaintingStyle.Stroke
+                    strokeWidth = drawn.strokeLineWidth
+                    strokeCap = drawn.strokeLineCap
+                    strokeJoin = drawn.strokeLineJoin
+                }
+                canvas.drawPath(path, pen)
+            }
+        }
+        return mask
+    }
+}
+
 /** An icon drawn in one colour. */
 @Composable
 fun Glyph(icon: ImageVector, color: Color, size: Dp, modifier: Modifier = Modifier) {
-    Image(
-        painter = rememberVectorPainter(icon),
-        contentDescription = null,
-        colorFilter = ColorFilter.tint(color),
-        modifier = modifier.size(size),
+    Spacer(
+        modifier.size(size).drawWithCache {
+            val mask = IconMasks.of(icon, ceil(this.size.minDimension).toInt().coerceAtLeast(1))
+            val tint = ColorFilter.tint(color)
+            onDrawBehind { drawImage(mask, colorFilter = tint) }
+        },
     )
 }

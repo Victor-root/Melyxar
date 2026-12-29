@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,19 +16,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -117,20 +123,16 @@ fun WorkCard(
             ServerPicture(pictures, across, Modifier.matchParentSize())
         }
         progress?.takeIf { it > 0f }?.let { done ->
-            Box(
+            Spacer(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .height(4.dp)
-                    .background(if (glowing) Color.Transparent else Color.Black.copy(alpha = 0.55f)),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(done)
-                        .background(if (glowing) palette.accentBright else palette.accent),
-                )
-            }
+                    .drawBehind {
+                        if (!glowing.value) drawRect(Color.Black.copy(alpha = 0.55f))
+                        drawRect(if (glowing.value) palette.accentBright else palette.accent, size = size.copy(width = size.width * done))
+                    },
+            )
         }
         if (card.watchedMarks) {
             SeenCorner(whereabouts, card.episodes, Modifier.align(Alignment.TopEnd))
@@ -139,11 +141,14 @@ fun WorkCard(
     Probe.cardComposed(began)
 }
 
+private val CardTitle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
+
 /**
  * A card of a row or a grid: its [picture] in a frame [across] by [down] on
  * [ground], then its title and what is said under it. The remote coming to
  * it lights it as the pointer does on the web; [picture] is told whether it
- * is lit.
+ * is lit, to be read as it draws: composed again for it, the card the remote
+ * leaves and the one it comes to weighed on the frames the page moves in.
  */
 @Composable
 fun PictureCard(
@@ -156,12 +161,12 @@ fun PictureCard(
     onClick: () -> Unit,
     modifier: Modifier,
     named: Boolean = true,
-    picture: @Composable BoxScope.(glowing: Boolean) -> Unit,
+    picture: @Composable BoxScope.(glowing: State<Boolean>) -> Unit,
 ) {
     val palette = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
     val lit by litBy(interaction)
-    val glowing by remember { derivedStateOf { lit > 0.001f } }
+    val glowing = remember { derivedStateOf { lit > 0.001f } }
     Column(
         modifier = modifier
             .width(across)
@@ -187,12 +192,10 @@ fun PictureCard(
             picture(glowing)
         }
         if (named && Probe.shows(Part.Titles)) {
-            Text(
+            BasicText(
                 title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 18.sp,
-                color = if (glowing) palette.text else palette.text.copy(alpha = 0.92f),
+                style = LocalTextStyle.current.merge(CardTitle),
+                color = { if (glowing.value) palette.text else palette.text.copy(alpha = 0.92f) },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp),
