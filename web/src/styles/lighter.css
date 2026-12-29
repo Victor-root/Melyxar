@@ -19,6 +19,7 @@
 
 :root[data-lighter] :is(.header-piece, .browse-piece, .letters, .glass-slice, .letter-drop, .toasts-more) {
   --header-glass: var(--surface-raised);
+  --glass-behind: none;
   backdrop-filter: none;
 }
 
@@ -63,5 +64,6 @@
 }
 
 :root[data-lighter] :is(.header-piece, .glass-slice, .panel) {
+  --glass-cast: none;
   box-shadow: none;
 }

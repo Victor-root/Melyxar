@@ -41,30 +41,6 @@
   transform: translateY(calc(-100% - 24px));
 }
 
-/* Drawn again while away, when the window comes back (see
-   components/bar-redrawn.ts): put in its place, then slid away as usual,
-   faint enough not to be seen. */
-.header-away:is([data-redrawn="unseen"], [data-redrawn="leaving"]):not(:has(:focus-visible, [aria-expanded="true"]:not(.header-fold))) {
-  opacity: 0.01;
-}
-
-.header-away[data-redrawn="unseen"]:not(:has(:focus-visible, [aria-expanded="true"]:not(.header-fold))) {
-  transform: none;
-}
-
-/* Out of reach while it stands in its place, and given its reach back as it
-   starts sliding away: given back once above the top, the pieces were drawn
-   again there, where the browser does not draw, and the drawing was lost. */
-.header-away[data-redrawn="unseen"] .header-piece {
-  pointer-events: none;
-}
-
-/* Put in its place, and back above the top when asked out meanwhile,
-   without moving. */
-.header:is([data-redrawn="unseen"], [data-redrawn="settling"]) {
-  transition: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .header {
     transition: none;
@@ -99,6 +75,11 @@
  * than waiting on the pointer, since these two pieces are the bar itself.
  */
 .header-piece {
+  /* The light around the piece, laid by what draws it below. */
+  --glass-cast:
+    var(--shadow-card),
+    0 0 14px 2px var(--accent-glow);
+
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -106,9 +87,7 @@
   height: var(--header-piece);
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  box-shadow:
-    var(--shadow-card),
-    0 0 14px 2px var(--accent-glow);
+  box-shadow: var(--glass-cast);
 }
 
 /* The glass itself, which the bar of a grid and its letters are made of
@@ -119,14 +98,69 @@
 .letters,
 .glass-rim,
 .glass-slice {
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   /* A glow of the accent over the whole piece, even from end to end, laid on
      the glass the bar has always been. Follows the accent somebody chose. */
   --header-glow: color-mix(in srgb, var(--accent) 22%, transparent);
-  background:
+  /* What it does to the page behind it, its line and its wash. */
+  --glass-behind: blur(18px);
+  --glass-line: color-mix(in srgb, var(--accent) 55%, transparent);
+  --glass-wash:
     linear-gradient(var(--header-glow), var(--header-glow)),
     var(--header-glass);
-  backdrop-filter: blur(18px);
+
+  border: 1px solid var(--glass-line);
+  /* The rim of liquid glass, on a device that chose it. */
+  border-image: var(--glass-rim, none);
+  background: var(--glass-wash);
+  backdrop-filter: var(--glass-behind);
+}
+
+/*
+ * Wide, a piece is drawn in two parts under what it holds: one that blurs the
+ * page and is empty, and over it the wash, the line and the light around.
+ *
+ * What blurs the page behind it has everything it holds drawn in a surface of
+ * its own, which a browser leaves undrawn while it is out of sight. With the
+ * icons in there, the bar came back with nothing drawn, and the browser held
+ * the whole page still until it was, up to three frames: a jolt on the way
+ * back up, wherever on the page. Empty, there is nothing to draw, and the
+ * icons beside it are drawn ahead like all that stands just off the screen.
+ *
+ * Not on a phone, whose pieces fade as they give way to one another: a box
+ * that fades leaves the glass inside it nothing of the page to blur.
+ */
+@media (min-width: 601px) {
+  .header-piece {
+    position: relative;
+    isolation: isolate;
+    border-color: transparent;
+    border-image: none;
+    background: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .header-piece::before,
+  .header-piece::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .header-piece::before {
+    z-index: -3;
+    backdrop-filter: var(--glass-behind);
+  }
+
+  .header-piece::after {
+    z-index: -2;
+    border: 1px solid var(--glass-line);
+    border-image: var(--glass-rim, none);
+    background: var(--glass-wash);
+    box-shadow: var(--glass-cast);
+  }
 }
 
 /* The rim of a piece drawn apart from its glass: its line and its glow,

@@ -11,12 +11,20 @@
 
 /* Seen through, for what floats over the page and holds little. */
 :root[data-liquid] [data-glass="clear"] {
-  border-color: transparent;
-  border-image: var(--glass-rim, none);
-  background: var(--liquid-tint);
   /* The colours last: the card then does them along with the bend. */
-  backdrop-filter: blur(var(--glass-blur)) var(--glass-bend,) saturate(1.5);
-  box-shadow: var(--liquid-shadow);
+  --glass-behind: blur(var(--glass-blur)) var(--glass-bend,) saturate(1.5);
+  --glass-line: transparent;
+  --glass-wash: var(--liquid-tint);
+  --glass-cast: var(--liquid-shadow);
+}
+
+/* The pieces of the bar at the top lay theirs themselves (styles/header.css). */
+:root[data-liquid] [data-glass="clear"]:not(.header-piece) {
+  border-color: var(--glass-line);
+  border-image: var(--glass-rim, none);
+  background: var(--glass-wash);
+  backdrop-filter: var(--glass-behind);
+  box-shadow: var(--glass-cast);
 }
 
 /* The same to the eye, with nothing passing behind to be bent. */
@@ -148,6 +156,9 @@
 :root[data-liquid]
   .header-away:not(:has(:focus-visible, [aria-expanded="true"]:not(.header-fold)))
   [data-glass="clear"],
+:root[data-liquid]
+  .header-away:not(:has(:focus-visible, [aria-expanded="true"]:not(.header-fold)))
+  .header-piece::before,
 :root[data-liquid][data-bar-away] .music-tabs[data-unrolled="no"] [data-glass="clear"] {
   backdrop-filter: none;
   transition: backdrop-filter 0s linear var(--calm);
