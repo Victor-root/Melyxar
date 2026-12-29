@@ -5,16 +5,18 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,8 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.melyxar.R
@@ -56,6 +61,20 @@ import java.util.Locale
 /** How wide every panel is, the file's with its path as a track's. */
 private val PANEL_WIDE = 340.dp
 
+/** How many of them a screen shows, made ahead with the page. */
+private const val PANELS_ACROSS = 3
+
+/** How a panel is written: the room round it, its title, a line and the air
+ *  between two, and its lead, which may run on over several, of so many
+ *  letters each, with a little air under it. */
+private val PANEL_PADDING = 16.dp
+private val TITLE_TALL = 20.dp
+private val LINE_TALL = 15.7.sp
+private val LINES_APART = 4.dp
+private val LEAD_RUNS_ON = 22.sp
+private const val LEAD_ACROSS = 46
+private val UNDER_THE_LEAD = 6.dp
+
 /** The room round the panels for their edge to light in. */
 private val PANELS_ROOM = 8.dp
 
@@ -69,7 +88,14 @@ private class Panel(
     val lead: String?,
     val facts: List<Pair<String, String>>,
     val warnings: List<String> = emptyList(),
-)
+) {
+    /** How tall it stands, near enough. */
+    fun tall(density: Density): Dp = with(density) {
+        val line = LINES_APART + LINE_TALL.toDp()
+        val led = lead?.let { line + LEAD_RUNS_ON.toDp() * (it.length / LEAD_ACROSS) + UNDER_THE_LEAD } ?: 0.dp
+        PANEL_PADDING * 2 + TITLE_TALL + led + line * (facts.size + warnings.size)
+    }
+}
 
 /**
  * What the file of [version] holds, at the very end of a work's page, as the
@@ -78,30 +104,31 @@ private class Panel(
  * recorded. Each panel takes the remote in turn, so the page reaches them.
  *
  * Every panel as wide and as tall as the tallest: of their own sizes, the
- * row jumped up and down as the remote went along it. They are few, so laid
- * out all at once, which is what lets them be measured against each other.
+ * row jumped up and down as the remote went along it. How tall is worked out
+ * from their lines rather than measured: a film may hold tens of tracks, and
+ * laying out every one to measure them against each other held the page still.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaInfo(version: Version, memory: FocusMemory) {
     val panels = panelsOf(version)
     val row = remember { RowMemory() }
+    val density = LocalDensity.current
+    val tallest = panels.maxOf { it.tall(density) }
     Column(Modifier.padding(bottom = SectionGap - PANELS_ROOM)) {
         RowHead(stringResource(R.string.tv_media_info), Icons.Info)
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRowScrolling()) {
-            Row(
-                modifier = Modifier
-                    .landsAsLeft(row, panels.first().key)
-                    .horizontalScroll(rememberScrollState())
-                    .height(IntrinsicSize.Max)
-                    .padding(horizontal = Gutter, vertical = PANELS_ROOM),
+            LazyRow(
+                state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = PANELS_ACROSS) }),
+                contentPadding = PaddingValues(horizontal = Gutter, vertical = PANELS_ROOM),
                 horizontalArrangement = Arrangement.spacedBy(CardGap),
+                modifier = Modifier.fillMaxWidth().landsAsLeft(row, panels.first().key),
             ) {
-                panels.forEach { panel ->
+                items(panels, key = { it.key }) { panel ->
                     PanelOf(
                         panel,
                         Modifier
-                            .fillMaxHeight()
+                            .heightIn(min = tallest)
                             .inRow(row, panel.key)
                             .remembered(memory, "media/${version.id}/${panel.key}"),
                     )
@@ -236,14 +263,14 @@ private fun PanelOf(panel: Panel, modifier: Modifier) {
             .width(PANEL_WIDE)
             .listLine { lit }
             .focusable(interactionSource = interaction)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(PANEL_PADDING),
+        verticalArrangement = Arrangement.spacedBy(LINES_APART),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Glyph(panel.icon, palette.accentBright, 20.dp)
             Text(panel.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
         }
-        panel.lead?.let { Text(it, fontSize = 13.sp, color = palette.textSoft, modifier = Modifier.padding(bottom = 6.dp)) }
+        panel.lead?.let { Text(it, fontSize = 13.sp, color = palette.textSoft, modifier = Modifier.padding(bottom = UNDER_THE_LEAD)) }
         panel.facts.forEach { (label, value) ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(label, fontSize = 13.sp, color = palette.textSoft, modifier = Modifier.weight(1f))
