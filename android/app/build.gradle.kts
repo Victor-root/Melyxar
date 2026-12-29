@@ -199,6 +199,11 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
+// Lint runs on libraries of its own, raised past the same flaws as the plugins'.
+configurations.matching { it.name == "androidLintTool" }.configureEach {
+    libs.bundles.raised.tools.get().forEach { dependencyConstraints.add(project.dependencies.constraints.create(it)) }
+}
+
 // Every library the application is built with, the ones they bring along
 // included, written down with its exact version in gradle.lockfile. The
 // security check of the server's script reads it there, on a machine where no

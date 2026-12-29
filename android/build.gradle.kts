@@ -8,6 +8,11 @@ buildscript {
     dependencyLocking {
         lockMode.set(LockMode.LENIENT)
     }
+    dependencies {
+        constraints {
+            libs.bundles.raised.tools.get().forEach { classpath(it) }
+        }
+    }
 }
 
 // Every plugin is declared here once, so the whole build resolves them on one
