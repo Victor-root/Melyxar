@@ -1,7 +1,6 @@
 package app.melyxar.tv.probe
 
 import android.os.SystemClock
-import android.util.Log
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -14,11 +13,9 @@ import kotlinx.coroutines.launch
 /**
  * A walk through the home screen played by itself, the remote's keys sent
  * by the probe, once for each way of drawing it: down through its rows and
- * back, then still while the banner turns. Each stretch is logged under the
- * tag "MlxPerf.Tour", so the whole of it is read in one go.
+ * back, then still while the banner turns, each stretch told to the journal.
  */
 object Tour {
-    private const val TAG = "MlxPerf.Tour"
     private const val STEP_MS = 700L
     private const val SETTLE_MS = 2_000L
     /** Longer than the banner stands on one work, so it turns once in it. */
@@ -49,9 +46,12 @@ object Tour {
         val before = Probe.switches()
         activity.lifecycleScope.launch {
             try {
-                Log.i(TAG, "start")
-                press(activity, KeyEvent.KEYCODE_BACK)
-                delay(SETTLE_MS)
+                Journal.recorder?.note("the tour begins")
+                // Out of this page of the settings, then of the settings.
+                repeat(2) {
+                    activity.onBackPressedDispatcher.onBackPressed()
+                    delay(SETTLE_MS)
+                }
                 // From the bar, whatever the remote was left on, down to the banner.
                 repeat(TO_THE_BAR) {
                     press(activity, KeyEvent.KEYCODE_DPAD_UP)
@@ -61,7 +61,7 @@ object Tour {
                 SETUPS.forEach { (name, left) ->
                     Probe.leaveOut(left, before)
                     delay(SETTLE_MS)
-                    Probe.measure("$name, rows")
+                    Bench.gather("$name, rows")
                     repeat(ROWS) {
                         press(activity, KeyEvent.KEYCODE_DPAD_DOWN)
                         delay(STEP_MS)
@@ -70,16 +70,16 @@ object Tour {
                         press(activity, KeyEvent.KEYCODE_DPAD_UP)
                         delay(STEP_MS)
                     }
-                    Probe.measured()
+                    Bench.gathered()
                     delay(SETTLE_MS)
-                    Probe.measure("$name, banner turning")
+                    Bench.gather("$name, banner turning")
                     delay(BANNER_MS)
-                    Probe.measured()
+                    Bench.gathered()
                 }
             } finally {
                 Probe.leaveOut(emptySet(), before)
                 running = false
-                Log.i(TAG, "done")
+                Journal.recorder?.note("the tour is over")
             }
         }
     }

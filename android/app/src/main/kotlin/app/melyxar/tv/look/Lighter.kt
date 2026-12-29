@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import app.melyxar.tv.probe.Journal
 
 /**
  * Whether this television draws its screens lighter, for a box that cannot
@@ -21,8 +22,8 @@ import androidx.core.content.edit
  * the next at once and only when the remote turns it. The tiles of the
  * libraries lose their pools of light, the sheen of their posters and the
  * floor they are reflected in. Pictures are fetched a size smaller and come
- * without fading in, and the probe no longer reads the main thread after
- * each key. Every piece is still there and answers the remote the same.
+ * without fading in. Every piece is still there and answers the remote the
+ * same.
  */
 object Lighter {
     private const val KEPT = "television"
@@ -36,10 +37,14 @@ object Lighter {
 
     fun keep(context: Context) {
         kept = context.getSharedPreferences(KEPT, Context.MODE_PRIVATE).also { on = it.getBoolean(LIGHTER, false) }
+        say()
     }
 
     fun choose(lighter: Boolean) {
         on = lighter
         kept?.edit { putBoolean(LIGHTER, lighter) }
+        say()
     }
+
+    private fun say() = Journal.about("drawn", if (on) "lighter" else "in full")
 }

@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import app.melyxar.BuildConfig
 import app.melyxar.server.Api
 import app.melyxar.server.Picture
 import app.melyxar.server.fitting
@@ -55,7 +54,7 @@ fun rememberPictures(api: Api): ImageLoader {
     return remember(api) {
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { api.http })) }
-            .apply { if (BuildConfig.TRACES) eventListener(PictureProbe) }
+            .eventListener(PictureProbe)
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, PICTURES_KEPT).build() }
             .bitmapFactoryMaxParallelism(picturesAtOnce())
             .build()
@@ -101,7 +100,7 @@ private suspend fun ImageLoader.fetchAhead(context: Context, api: Api, density: 
     coroutineScope {
         addresses.map { async { execute(ImageRequest.Builder(context).data(it).build()) } }.awaitAll()
     }
-    Probe.fetchedAhead(addresses.size, SystemClock.uptimeMillis() - began, memoryCache)
+    Probe.say { "${addresses.size} pictures fetched ahead in ${SystemClock.uptimeMillis() - began}ms, ${(memoryCache?.size ?: 0) shr 20} of ${(memoryCache?.maxSize ?: 0) shr 20} MB kept" }
 }
 
 /**

@@ -4,6 +4,6 @@
 # QR codes loads nothing by name and needs none. The methods a page calls
 # through a JavaScript interface are kept by the default optimize file.
 
-# MlxPerf: names kept while the smoothness probe reads the main thread's
-# stack. Removed with the probe.
+# Names kept: the journal of smoothness tells where the main thread was by
+# them, on televisions nothing can be attached to.
 -dontobfuscate

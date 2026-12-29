@@ -32,6 +32,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -75,6 +76,8 @@ import app.melyxar.tv.notes.NotesCorner
 import app.melyxar.tv.notes.NotesScreen
 import app.melyxar.tv.play.KeepingSheets
 import app.melyxar.tv.play.PlayerScreen
+import app.melyxar.tv.probe.Bench
+import app.melyxar.tv.probe.Journal
 import app.melyxar.tv.probe.Part
 import app.melyxar.tv.probe.Probe
 import app.melyxar.tv.probe.probed
@@ -503,6 +506,7 @@ fun Inside(
             }
         }
         WindowGround(palette.ground)
+        val view = LocalView.current
         TvLook(palette) {
             CompositionLocalProvider(LocalChrome provides chrome, LocalAccountPreferences provides preferences, LocalPinnedBar provides pinned, LocalCardMenus provides cardMenus) {
                 Box(
@@ -572,11 +576,13 @@ fun Inside(
                     // its choice is known; kept ready, but not drawn, under a
                     // film or while the television draws lighter.
                     chosen?.let {
+                        LaunchedEffect(it.backdrop, it.backdropLight) { Journal.about("backdrop", "${it.backdrop} ${it.backdropLight}") }
                         PageBackdrop(it.backdrop, it.backdropLight, Modifier.fillMaxSize().drawWithContent { if (!film && !Lighter.on) drawContent() })
                     }
                     LaunchedEffect(here) {
                         focusSaid { "screen shown: ${here.key}" }
                         Probe.screenShown(here.key)
+                        Bench.screenShown(view)
                     }
                     if (turnedAway) {
                         MaintenanceScreen(branding, maintenance.standing, stringResource(R.string.tv_change_profile), onChangeProfile)

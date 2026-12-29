@@ -1,5 +1,6 @@
 package app.melyxar.tv.inside
 
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -9,6 +10,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import app.melyxar.server.Api
 import app.melyxar.server.Refusal
 import app.melyxar.tv.look.LocalServer
+import app.melyxar.tv.probe.Probe
 import java.io.IOException
 
 /** What a screen asked the server, while it waits and once it is answered. */
@@ -50,7 +52,9 @@ fun <T> rememberLoaded(question: String, vararg keys: Any?, followsRows: Boolean
     }
     LaunchedEffect(api, question, moved, *keys) {
         try {
+            val asked = SystemClock.uptimeMillis()
             val answer = Loaded.Ready(api.ask())
+            Probe.answered(question, SystemClock.uptimeMillis() - asked)
             answers[question] = answer
             loaded.value = answer
         } catch (refused: Refusal) {

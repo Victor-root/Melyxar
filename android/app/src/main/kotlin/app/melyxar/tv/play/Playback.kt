@@ -35,6 +35,7 @@ import app.melyxar.server.Refusal
 import app.melyxar.server.StreamSession
 import app.melyxar.server.Track
 import app.melyxar.server.TrackChoice
+import app.melyxar.tv.probe.Probe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -349,6 +350,9 @@ class Playback(
         }
         player.addAnalyticsListener(journal)
         player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) =
+                Probe.say { "the film dropped $droppedFrames pictures in ${elapsedMs}ms" }
+
             override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                 videoDecoder = decoderName
             }

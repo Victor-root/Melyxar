@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.melyxar.tv.probe.WatchedByTheJournal
+import app.melyxar.tv.probe.heardByTheJournal
 
 /*
  * The controls of the web interface (`styles/controls.css`, `work.css`), made
@@ -208,7 +210,8 @@ val WindowAir = 40.dp
 @Composable
 fun WindowDialog(onClose: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.padding(WindowAir)) { content() }
+        WatchedByTheJournal()
+        Box(Modifier.padding(WindowAir).heardByTheJournal()) { content() }
     }
 }
 

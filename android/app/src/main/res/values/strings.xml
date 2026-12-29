@@ -374,6 +374,18 @@
     <string name="tv_frame_rate_shown">Shown</string>
     <string name="tv_frame_rate_meter">%1$d fps · slowest %2$d ms</string>
     <string name="tv_settings_probe">Smoothness test</string>
+    <string name="tv_setting_journal">Smoothness journal</string>
+    <string name="tv_setting_journal_why">Records each press of the remote and how smooth the screen was after it, to find what makes it stutter. No title, no name and nothing typed is recorded, and it only leaves this television when copied.</string>
+    <string name="tv_journal_on">Recording</string>
+    <string name="tv_journal_off">Stopped</string>
+    <string name="tv_journal_copy">Copy the journal</string>
+    <plurals name="tv_journal_presses">
+        <item quantity="one">%1$d action</item>
+        <item quantity="other">%1$d actions</item>
+    </plurals>
+    <string name="tv_journal_copied">Copied, %1$d,000 characters</string>
+    <string name="tv_journal_clear">Clear the journal</string>
+    <string name="tv_journal_cleared">Cleared</string>
     <string name="tv_setting_probe_shadows">Shadows</string>
     <string name="tv_setting_probe_banner_fade">Banner fade</string>
     <string name="tv_setting_probe_picture_fade">Picture fade</string>

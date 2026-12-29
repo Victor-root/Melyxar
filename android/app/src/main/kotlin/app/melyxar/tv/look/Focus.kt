@@ -27,7 +27,6 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Dp
-import app.melyxar.tv.probe.Probe
 import kotlinx.coroutines.launch
 
 /*
@@ -53,15 +52,7 @@ fun litBy(interaction: InteractionSource): State<Float> {
                 else -> return@collect
             }
             val target = if (focuses.isEmpty()) 0f else 1f
-            Probe.litStarted()
-            launch {
-                Probe.litRunning(1)
-                try {
-                    lit.animateTo(target, calm())
-                } finally {
-                    Probe.litRunning(-1)
-                }
-            }
+            launch { lit.animateTo(target, calm()) }
         }
     }
     return lit.asState()

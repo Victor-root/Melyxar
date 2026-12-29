@@ -379,6 +379,19 @@
     <string name="tv_frame_rate_shown">Affichées</string>
     <string name="tv_frame_rate_meter">%1$d ips · plus lente %2$d ms</string>
     <string name="tv_settings_probe">Test de fluidité</string>
+    <string name="tv_setting_journal">Journal de fluidité</string>
+    <string name="tv_setting_journal_why">Note chaque appui sur la télécommande et la fluidité de l\'écran qui suit, pour trouver ce qui le fait saccader. Aucun titre, aucun nom ni rien de ce qui est saisi n\'est noté, et il ne quitte ce téléviseur que s\'il est copié.</string>
+    <string name="tv_journal_on">En cours</string>
+    <string name="tv_journal_off">Arrêté</string>
+    <string name="tv_journal_copy">Copier le journal</string>
+    <plurals name="tv_journal_presses">
+        <item quantity="one">%1$d action</item>
+        <item quantity="many">%1$d d\'actions</item>
+        <item quantity="other">%1$d actions</item>
+    </plurals>
+    <string name="tv_journal_copied">Copié, %1$d 000 caractères</string>
+    <string name="tv_journal_clear">Vider le journal</string>
+    <string name="tv_journal_cleared">Vidé</string>
     <string name="tv_setting_probe_shadows">Ombres</string>
     <string name="tv_setting_probe_banner_fade">Fondu de la bannière</string>
     <string name="tv_setting_probe_picture_fade">Fondu des images</string>

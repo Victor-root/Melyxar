@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +76,8 @@ import app.melyxar.tv.play.passSoundOn
 import app.melyxar.tv.play.grainStepName
 import app.melyxar.tv.play.wideGamutBrightnessName
 import app.melyxar.tv.play.soundPassedOn
+import app.melyxar.tv.probe.Bench
+import app.melyxar.tv.probe.Journal
 import app.melyxar.tv.probe.Part
 import app.melyxar.tv.probe.Probe
 import app.melyxar.tv.probe.Tour
@@ -95,7 +98,8 @@ private val LIGHT_NAMES = listOf(
     R.string.tv_light_6, R.string.tv_light_7, R.string.tv_light_8, R.string.tv_light_9, R.string.tv_light_10,
 )
 
-/** What the smoothness probe can leave out, and what it is called. */
+/** What can be left out of the screens to measure its cost, and what it is
+ *  called. */
 private val PROBE_PARTS = listOf(
     Part.Shadows to R.string.tv_setting_probe_shadows,
     Part.BannerFade to R.string.tv_setting_probe_banner_fade,
@@ -592,13 +596,40 @@ fun SettingsScreen(sessions: Sessions) {
                     }
                 }
                 if (open == "probe") {
-                    PROBE_PARTS.forEachIndexed { index, (part, name) ->
+                    group("journal", null, null) {
+                        val title = stringResource(R.string.tv_setting_journal)
+                        val ways = listOf(true, false)
+                        val names = listOf(stringResource(R.string.tv_journal_on), stringResource(R.string.tv_journal_off))
+                        val why = stringResource(R.string.tv_setting_journal_why)
+                        Line("journal", title, names[ways.indexOf(Journal.on)], memory, first) {
+                            ask(title, ways, names, Journal.on, note = why, choose = Journal::choose)
+                        }
+                    }
+                    if (Journal.on || !Journal.isEmpty) {
+                        group("journal-copy", null, null) {
+                            var copied by remember { mutableStateOf<Int?>(null) }
+                            val said = copied?.let { stringResource(R.string.tv_journal_copied, (it / 1000).coerceAtLeast(1)) }
+                                ?: pluralStringResource(R.plurals.tv_journal_presses, Journal.actions, Journal.actions)
+                            Line("journal-copy", stringResource(R.string.tv_journal_copy), said, memory) {
+                                Journal.copy { copied = it }
+                            }
+                        }
+                        group("journal-clear", null, null) {
+                            var cleared by remember { mutableStateOf(false) }
+                            val said = stringResource(R.string.tv_journal_cleared).takeIf { cleared }
+                            Line("journal-clear", stringResource(R.string.tv_journal_clear), said, memory) {
+                                Journal.clear()
+                                cleared = true
+                            }
+                        }
+                    }
+                    PROBE_PARTS.forEach { (part, name) ->
                         group("probe-${part.name}", null, null) {
                             val title = stringResource(name)
                             val ways = listOf(true, false)
                             val names = listOf(stringResource(R.string.tv_probe_shown), stringResource(R.string.tv_probe_left_out))
                             val now = Probe.shows(part)
-                            Line("probe-${part.name}", title, names[ways.indexOf(now)], memory, first.takeIf { index == 0 }) {
+                            Line("probe-${part.name}", title, names[ways.indexOf(now)], memory) {
                                 ask(title, ways, names, now) { Probe.show(part, it) }
                             }
                         }
@@ -607,9 +638,13 @@ fun SettingsScreen(sessions: Sessions) {
                         Line(
                             "probe-bench",
                             stringResource(R.string.tv_setting_probe_bench),
-                            stringResource(R.string.tv_probe_bench_waiting).takeIf { Probe.armed },
+                            stringResource(R.string.tv_probe_bench_waiting).takeIf { Bench.armed },
                             memory,
-                        ) { Probe.armBench() }
+                        ) {
+                            // What it measures is told to the journal.
+                            Journal.choose(true)
+                            Bench.arm()
+                        }
                     }
                     group("probe-tour", null, null) {
                         val activity = LocalActivity.current as? ComponentActivity
@@ -618,7 +653,10 @@ fun SettingsScreen(sessions: Sessions) {
                             stringResource(R.string.tv_setting_probe_tour),
                             stringResource(R.string.tv_probe_tour_running).takeIf { Tour.running },
                             memory,
-                        ) { activity?.let(Tour::start) }
+                        ) {
+                            Journal.choose(true)
+                            activity?.let(Tour::start)
+                        }
                     }
                 }
             }

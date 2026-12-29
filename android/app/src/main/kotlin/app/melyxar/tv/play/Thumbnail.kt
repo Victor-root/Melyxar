@@ -142,11 +142,7 @@ private class Sheets(private val pictures: ImageLoader, private val context: Con
      *  kept, once that sheet is in. */
     suspend fun tile(address: String, spot: Spot, thumbnails: Thumbnails): ImageBitmap? = tiles[address to spot] ?: run {
         val reader = open(address).await() ?: return null
-        val began = SystemClock.uptimeMillis()
-        withContext(Dispatchers.IO) { cutOut(reader, spot, thumbnails) }?.also {
-            tiles[address to spot] = it
-            Probe.thumbnailCut(SystemClock.uptimeMillis() - began)
-        }
+        withContext(Dispatchers.IO) { cutOut(reader, spot, thumbnails) }?.also { tiles[address to spot] = it }
     }
 
     /** The sheet at [address] made ready to be cut from, unless it is or is
@@ -154,9 +150,8 @@ private class Sheets(private val pictures: ImageLoader, private val context: Con
     fun open(address: String): Deferred<BitmapRegionDecoder?> = readers.getOrPut(address) {
         scope.async {
             val began = SystemClock.uptimeMillis()
-            val bytes = bytesOf(address)
-            val reader = bytes?.let { withContext(Dispatchers.IO) { readerOf(it) } }
-            Probe.sheetOpened(address.substringAfterLast('/'), bytes?.size, SystemClock.uptimeMillis() - began)
+            val reader = bytesOf(address)?.let { withContext(Dispatchers.IO) { readerOf(it) } }
+            Probe.say { "a sheet of thumbnails ready in ${SystemClock.uptimeMillis() - began}ms" }
             // One that did not come is asked for again the next time.
             if (reader == null) readers.remove(address)
             reader

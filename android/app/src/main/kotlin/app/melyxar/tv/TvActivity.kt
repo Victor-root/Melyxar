@@ -27,7 +27,9 @@ import app.melyxar.tv.look.FrameRateMeter
 import app.melyxar.tv.look.Lighter
 import app.melyxar.tv.play.KeptWordsLook
 import app.melyxar.tv.look.TvScale
+import app.melyxar.tv.probe.Journal
 import app.melyxar.tv.probe.Probe
+import app.melyxar.tv.probe.followedByTheJournal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -44,7 +46,8 @@ class TvActivity : ComponentActivity() {
         // and lift what is typed in above it, on every version of Android.
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        Probe.watch(this)
+        Probe.keep(this)
+        Journal.keep(this)
         Lighter.keep(this)
         FrameRate.keep(this)
         KeptWordsLook.keep(this)
@@ -61,7 +64,7 @@ class TvActivity : ComponentActivity() {
         opening = intent.getStringExtra(OPENING)
         setContent {
             TvScale {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().followedByTheJournal()) {
                     TvApp(servers, sessions, opening, onOpened = { opening = null }, onLeave = ::finish)
                     FrameRateMeter(Modifier.align(Alignment.TopEnd))
                 }

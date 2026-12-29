@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
+import app.melyxar.tv.probe.Probe
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlinx.coroutines.Job
@@ -127,7 +128,9 @@ class Glide(
         val far = stillToGo
         val near = abs(far) < THERE
         val move = if (near || Lighter.on) far else paceTo(far, speed, seconds).also { speed = it.speed }.move
-        return abs(scrollBy(move)) < abs(move) - THERE || near
+        val moved = scrollBy(move)
+        Probe.moved(down = true, moved)
+        return abs(moved) < abs(move) - THERE || near
     }
 }
 

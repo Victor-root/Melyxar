@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.melyxar.tv.probe.heardByTheJournal
 
 /** How large a list of choices is drawn: small over a film, where it must
  *  leave the picture seen, large as a window of its own over a screen of
@@ -119,6 +120,7 @@ fun ChoiceList(
     BackHandler(onBack = onClose)
     Column(
         modifier = modifier
+            .heardByTheJournal()
             .width(if (values.all { it == null }) scale.narrow else scale.wide)
             .focusProperties { onExit = { cancelFocusChange() } }
             .then(if (choices.isEmpty()) Modifier.focusRequester(start).focusable() else Modifier.focusGroup())

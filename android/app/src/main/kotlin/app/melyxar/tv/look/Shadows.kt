@@ -130,7 +130,6 @@ private class BoxShadowNode(
         }
         val strength = shown()
         if (strength > 0f && Probe.shows(Part.Shadows) && !Lighter.on) {
-            Probe.shadowDrawn()
             drawIntoCanvas { canvas ->
                 layers.forEach { layer ->
                     val baked = layer.baked ?: BakedShadows.of(pieceSize, pieceCorner, layer).also { layer.baked = it }
@@ -143,7 +142,6 @@ private class BoxShadowNode(
     }
 
     private fun DrawScope.make() {
-        Probe.shadowMade()
         val outline = shape.createOutline(size, layoutDirection, this)
         val corner = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
         pieceCorner = corner
