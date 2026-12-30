@@ -13,6 +13,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useRequestsNews } from "../live";
+import { useSettings } from "../settings";
 import { requestsApi } from "./api";
 import type { Asking, Catalogue, RequestAccess, TitleRequest } from "./api";
 
@@ -46,6 +47,7 @@ export function useRequests(): Requests {
 }
 
 export function RequestsProvider({ children }: { children: ReactNode }) {
+  const { language } = useSettings();
   const [access, setAccess] = useState<RequestAccess | null>(null);
   const [mine, setMine] = useState<TitleRequest[] | null>(null);
   const [asked, setAsked] = useState(0);
@@ -54,7 +56,7 @@ export function RequestsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     requestsApi
-      .access(controller.signal)
+      .access(language, controller.signal)
       .then(async (read) => {
         setAccess(read);
         setMine(read.may_ask ? await requestsApi.mine(controller.signal) : null);
@@ -63,7 +65,7 @@ export function RequestsProvider({ children }: { children: ReactNode }) {
         /* Kept as it was: the next word of the line asks again. */
       });
     return () => controller.abort();
-  }, [asked]);
+  }, [asked, language]);
 
   useRequestsNews(() => setAsked((count) => count + 1));
 

@@ -54,9 +54,9 @@ export interface Release {
 }
 
 /** Why a title is offered: a title this account watched or keeps among its
-    favourites, or nothing but what everybody likes. */
+    favourites, all it likes at once, or nothing but what everybody likes. */
 export interface Because {
-  of: "watched" | "favourite" | "popular";
+  of: "watched" | "favourite" | "taste" | "popular";
   title: string | null;
   catalogue: Catalogue | null;
   tmdb_id: string | null;
@@ -172,8 +172,6 @@ export interface TitlePage {
   seasons: SeasonChoice[];
   release: Release | null;
   reasons: Reason[];
-  /** What goes with it, here or not. */
-  alike: Found[];
   /** Whether this account asked not to be offered it. */
   put_aside: boolean;
 }
@@ -246,7 +244,8 @@ export interface RequestsAdministration {
 }
 
 export const requestsApi = {
-  access: (signal?: AbortSignal) => get<RequestAccess>("/api/v1/requests/access", signal),
+  access: (language: string, signal?: AbortSignal) =>
+    get<RequestAccess>(`/api/v1/requests/access?language=${language}`, signal),
   search: (query: string, language: string, signal?: AbortSignal) =>
     get<Found[]>(
       `/api/v1/requests/search?query=${encodeURIComponent(query)}&language=${language}`,
@@ -263,9 +262,17 @@ export const requestsApi = {
     get<Found[]>(`/api/v1/requests/cinemas?page=${page}&language=${language}`, signal),
   week: (page: number, language: string, signal?: AbortSignal) =>
     get<Found[]>(`/api/v1/requests/week?page=${page}&language=${language}`, signal),
-  alike: (catalogue: Catalogue, tmdbId: string, page: number, language: string, signal?: AbortSignal) =>
+  recommended: (page: number, language: string, signal?: AbortSignal) =>
+    get<Found[]>(`/api/v1/requests/recommended?page=${page}&language=${language}`, signal),
+  /** What goes with a title, what is `here` told too or left out. */
+  alike: (
+    catalogue: Catalogue,
+    tmdbId: string,
+    asked: { page: number; here: boolean; language: string },
+    signal?: AbortSignal,
+  ) =>
     get<Found[]>(
-      `/api/v1/requests/alike/${catalogue}/${encodeURIComponent(tmdbId)}?page=${page}&language=${language}`,
+      `/api/v1/requests/alike/${catalogue}/${encodeURIComponent(tmdbId)}?page=${asked.page}&here=${asked.here}&language=${asked.language}`,
       signal,
     ),
   /** Where some titles are out, each named by its catalogue and its number. */

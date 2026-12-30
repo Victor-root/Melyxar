@@ -1,7 +1,6 @@
 /*
- * What the page of requests offers before anything is typed: rows of titles
- * chosen from what this account watched and likes, each saying why, what it
- * left unfinished, what everybody looks at, somebody it keeps meeting, a gem,
+ * What the page of requests offers before anything is typed: what goes with
+ * all this account watched and likes, what it left unfinished, what everybody looks at, somebody it keeps meeting, a gem,
  * and what cinemas show.
  */
 
@@ -44,9 +43,13 @@ function Offered({ row }: { row: OfferedRow }) {
   if (because.title === null || because.catalogue === null || because.tmdb_id === null) {
     return (
       <section className="section">
-        <RowHead title={t("requests.suggested_popular")} to={moreAddress(row.catalogue)}>
-          <span className="request-kind">{t(`requests.catalogue.${row.catalogue}`)}</span>
-        </RowHead>
+        {because.of === "taste" ? (
+          <RowHead title={t("requests.because.taste")} to="/requests/recommended" />
+        ) : (
+          <RowHead title={t("requests.suggested_popular")} to={moreAddress(row.catalogue)}>
+            <span className="request-kind">{t(`requests.catalogue.${row.catalogue}`)}</span>
+          </RowHead>
+        )}
         <Tiles titles={row.items} />
       </section>
     );

@@ -1,7 +1,7 @@
 /*
- * The longer lists behind the rows of the page of requests: what is popular
- * in a catalogue, what everybody looks at this week, what cinemas show and
- * what goes with one title.
+ * The longer lists behind the rows of the page of requests: what goes with all
+ * an account likes or with one title, what everybody looks at this week, what
+ * cinemas show and what is popular in a catalogue.
  */
 
 import { useParams, useSearchParams } from "react-router-dom";
@@ -10,7 +10,14 @@ import { requestsApi } from "./api";
 import type { Found } from "./api";
 import { TitlesByPage } from "./by-page";
 
-export type Longer = "more" | "week" | "cinemas" | "alike";
+export type Longer = "more" | "recommended" | "week" | "cinemas" | "alike";
+
+/** The lists that are the same whoever opens them from wherever. */
+const NAMED = {
+  recommended: "requests.because.taste",
+  week: "requests.week_all",
+  cinemas: "requests.in_cinemas",
+} as const;
 
 interface List {
   key: string;
@@ -26,10 +33,10 @@ export function MoreTitles({ of }: { of: Longer }) {
   const [parameters] = useSearchParams();
 
   let list: List;
-  if (of === "week" || of === "cinemas") {
+  if (of !== "more" && of !== "alike") {
     list = {
       key: of,
-      name: t(of === "week" ? "requests.week_all" : "requests.in_cinemas"),
+      name: t(NAMED[of]),
       read: (page, signal) => requestsApi[of](page, language, signal),
     };
   } else if (catalogue !== "films" && catalogue !== "series") {
@@ -45,7 +52,7 @@ export function MoreTitles({ of }: { of: Longer }) {
     list = {
       key: `${catalogue}:${id}`,
       name: t("requests.alike_to", { title: parameters.get("title") ?? "" }),
-      read: (page, signal) => requestsApi.alike(catalogue, id, page, language, signal),
+      read: (page, signal) => requestsApi.alike(catalogue, id, { page, here: false, language }, signal),
     };
   }
   const { key, ...told } = list;

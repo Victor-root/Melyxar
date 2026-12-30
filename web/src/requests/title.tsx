@@ -20,7 +20,7 @@ import { elsewhere, groupCrew } from "../screens/work";
 import { howLong, howMany, outOfTen, readableDay, numberOfOne } from "../readable";
 import { useSettings } from "../settings";
 import { requestsApi } from "./api";
-import type { Catalogue, Reason, Release, TitlePage, TitlePerson } from "./api";
+import type { Catalogue, Found, Reason, Release, TitlePage, TitlePerson } from "./api";
 import { AskDialog } from "./ask";
 import { gatheredAddress } from "./gathered";
 import { somebodyAddress } from "./person";
@@ -257,16 +257,7 @@ export function RequestTitlePage() {
         </section>
       )}
 
-      {page.alike.length > 0 && (
-        <section className="section">
-          <RowHead mark={<FilmIcon size={24} />} title={t("requests.alike")} />
-          <Row>
-            {page.alike.map((one) => (
-              <Tile key={`${one.catalogue}:${one.tmdb_id}`} found={one} />
-            ))}
-          </Row>
-        </section>
-      )}
+      <Alike found={found} />
 
       {asking && <AskDialog found={found} onClose={() => setAsking(false)} />}
     </main>
@@ -368,5 +359,31 @@ function WhyAndWhere({ page }: { page: TitlePage }) {
         </Panel>
       )}
     </div>
+  );
+}
+
+/** What goes with the title, here or not. Asked for on its own: finding it
+ *  takes a question for each thing the title is about, and the page does not
+ *  wait for it. */
+function Alike({ found }: { found: Found }) {
+  const { t, language } = useSettings();
+  const { catalogue, tmdb_id: id } = found;
+  const alike = useAsked(
+    (signal) => requestsApi.alike(catalogue, id, { page: 1, here: true, language }, signal),
+    [catalogue, id, language],
+    `request-alike:${language}:${catalogue}:${id}`,
+  );
+  if (!alike.answer?.length) {
+    return null;
+  }
+  return (
+    <section className="section">
+      <RowHead mark={<FilmIcon size={24} />} title={t("requests.alike")} />
+      <Row>
+        {alike.answer.map((one) => (
+          <Tile key={`${one.catalogue}:${one.tmdb_id}`} found={one} />
+        ))}
+      </Row>
+    </section>
   );
 }
