@@ -98,7 +98,7 @@ fun <T> CardRow(
                     .landsAsLeft(row, (items.getOrNull(startsOn) ?: items.firstOrNull())?.let(key)),
             ) {
                 items(items.size, key = { key(items[it]) }) { at ->
-                    Box(Modifier.inRow(row, key(items[at]))) { card(items[at]) }
+                    Box(Modifier.drawnInTurn().inRow(row, key(items[at]))) { card(items[at]) }
                 }
             }
         }

@@ -1,15 +1,11 @@
 package app.melyxar.tv.requests
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +29,7 @@ import app.melyxar.server.popularTitles
 import app.melyxar.tv.inside.BarTitle
 import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.LocalSignedOut
+import app.melyxar.tv.inside.PageGrid
 import app.melyxar.tv.inside.RestoreFocus
 import app.melyxar.tv.inside.ScrollingPage
 import app.melyxar.tv.inside.TopBar
@@ -40,7 +37,6 @@ import app.melyxar.tv.inside.head
 import app.melyxar.tv.inside.rememberPageGrid
 import app.melyxar.tv.inside.rememberReaching
 import app.melyxar.tv.inside.remembered
-import app.melyxar.tv.look.CardGap
 import app.melyxar.tv.look.Gutter
 import app.melyxar.tv.look.Icons
 import app.melyxar.tv.look.LocalPalette
@@ -93,14 +89,7 @@ fun MoreTitlesScreen(catalogue: String, genreId: String?, genre: String?) {
         }
     }
     ScrollingPage(grid) { head ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(PosterWidth),
-            state = grid,
-            contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 40.dp),
-            horizontalArrangement = Arrangement.spacedBy(CardGap),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        PageGrid(grid, columns = GridCells.Adaptive(PosterWidth), between = 22.dp) {
             item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.head(head, "top")) {
                     TopBar(inset = Gutter) {

@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +84,7 @@ import app.melyxar.tv.probe.Part
 import app.melyxar.tv.probe.Probe
 import app.melyxar.tv.probe.probed
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /** The height of the banner, under which the first row shows. */
 val HeroHeight = 340.dp
@@ -127,6 +129,8 @@ fun Hero(
     onPlay: (WithCard<HeroMore>) -> Unit,
     onOpen: (String) -> Unit,
     first: FocusRequester,
+    /** Whether the page stands where any of the banner shows. */
+    inSight: () -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     var shown by remember { mutableIntStateOf(0) }
@@ -147,9 +151,11 @@ fun Hero(
     val onScreen = LocalOnScreen.current
     LaunchedEffect(items.size, turns, Lighter.on, steered) {
         if (items.size > 1 && !Lighter.on && !steered) {
-            onScreen.eachTimeShown {
-                delay(EACH_STANDS_FOR_MS)
-                step(1)
+            snapshotFlow { onScreen.value && inSight() }.collectLatest { seen ->
+                if (seen) {
+                    delay(EACH_STANDS_FOR_MS)
+                    step(1)
+                }
             }
         }
     }

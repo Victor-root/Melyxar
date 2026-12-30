@@ -5,6 +5,7 @@ import java.text.DateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -136,13 +137,19 @@ private val TWO_LETTERS: Map<String, String> by lazy {
     Locale.getISOLanguages().associateBy { Locale.forLanguageTag(it).isO3Language }
 }
 
+/** The names of the languages asked for so far, empty for one without: the
+ *  system takes long to find each, and a file names the same ones over. */
+private val languageNames = ConcurrentHashMap<Pair<String, Locale>, String>()
+
 /** A language as a track names it, in the words of [shownIn], or nothing
  *  for a language nobody named. */
 fun languageName(code: String?, shownIn: Locale): String? {
     val written = code?.lowercase()?.takeIf { it.isNotBlank() && it != "und" } ?: return null
-    val three = TERMINOLOGY[written] ?: written
-    val name = Locale.forLanguageTag(TWO_LETTERS[three] ?: three).getDisplayLanguage(shownIn)
-    return name.takeIf { it.isNotBlank() && it != three }?.replaceFirstChar { it.titlecase(shownIn) }
+    return languageNames.getOrPut(written to shownIn) {
+        val three = TERMINOLOGY[written] ?: written
+        val name = Locale.forLanguageTag(TWO_LETTERS[three] ?: three).getDisplayLanguage(shownIn)
+        name.takeIf { it != three }.orEmpty().replaceFirstChar { it.titlecase(shownIn) }
+    }.ifBlank { null }
 }
 
 /** A day as the server writes it, year, month and day. */

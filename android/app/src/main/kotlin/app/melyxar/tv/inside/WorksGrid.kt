@@ -3,7 +3,6 @@ package app.melyxar.tv.inside
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -11,7 +10,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -277,13 +275,10 @@ fun CardGrid(
     val inALine = if (lines) 1 else ((screenWidth() - Gutter * 2 + CardGap) / (frame.width + CardGap)).toInt().coerceAtLeast(1)
     Box(modifier.fillMaxSize()) {
         ScrollingPage(grid) { head ->
-            LazyVerticalGrid(
+            PageGrid(
+                grid,
                 columns = if (lines) GridCells.Fixed(1) else GridCells.Adaptive(frame.width),
-                state = grid,
-                contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 40.dp),
-                horizontalArrangement = Arrangement.spacedBy(CardGap),
-                verticalArrangement = Arrangement.spacedBy(if (lines) 12.dp else 22.dp),
-                modifier = Modifier.fillMaxSize(),
+                between = if (lines) 12.dp else 22.dp,
             ) {
                 item(key = "top", span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
                     Box(Modifier.head(head, "top")) { top(head) }
@@ -302,6 +297,7 @@ fun CardGrid(
                     itemsIndexed(shown.subList(from, until), key = { _, card -> card.id }, contentType = { _, _ -> "card" }) { onRun, card ->
                         val at = from + onRun
                         val reached = Modifier
+                            .drawnInTurn()
                             .remembered(memory, card.id)
                             .then(if (at == 0 && firstCard != null) Modifier.focusRequester(firstCard) else Modifier)
                             .onFocusChanged { if (it.isFocused) onReach(at, card) }

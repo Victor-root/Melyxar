@@ -3,13 +3,10 @@ package app.melyxar.tv.requests
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +50,7 @@ import app.melyxar.tv.inside.rememberPageList
 import app.melyxar.tv.inside.rememberVoice
 import app.melyxar.tv.inside.Loaded
 import app.melyxar.tv.inside.LocalChrome
+import app.melyxar.tv.inside.PageColumn
 import app.melyxar.tv.inside.Place
 import app.melyxar.tv.inside.ReadingColumn
 import app.melyxar.tv.inside.RestoreFocus
@@ -67,7 +65,6 @@ import app.melyxar.tv.instantOf
 import app.melyxar.tv.look.AccentButton
 import app.melyxar.tv.look.GlassBar
 import app.melyxar.tv.look.GlassTab
-import app.melyxar.tv.look.Gutter
 import app.melyxar.tv.look.Icons
 import app.melyxar.tv.look.LocalPalette
 import app.melyxar.tv.look.PlainButton
@@ -115,7 +112,7 @@ fun RequestsScreen() {
     val list = rememberPageList()
     val language = requestLanguage()
     ScrollingPage(list) { head ->
-        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.fillMaxSize().listensOnItsKey(voice)) {
+        PageColumn(list, bottom = 40.dp, modifier = Modifier.listensOnItsKey(voice)) {
             item("top") {
                 Column(Modifier.head(head, "top")) {
                     TopBar { BarTitle(Icons.Request, stringResource(R.string.tv_requests)) }

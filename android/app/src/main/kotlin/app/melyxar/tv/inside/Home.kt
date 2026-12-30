@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -117,7 +116,7 @@ fun HomeScreen(comebacks: Int) {
     Box(Modifier.fillMaxSize()) {
         if (home != null && fetched) {
             ScrollingPage(list) { head ->
-                LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                PageColumn(list) {
                     item("top") {
                         Box(Modifier.head(head, "top")) {
                             if (home.hero.isNotEmpty()) {
@@ -126,6 +125,7 @@ fun HomeScreen(comebacks: Int) {
                                     onPlay = { chrome.play(Play(it.card.id, it.card.source, marks.whereabouts(it.card).resume?.toDouble())) },
                                     onOpen = { chrome.go(Place.Opened(it)) },
                                     first = first,
+                                    inSight = { list.firstVisibleItemIndex == 0 },
                                 )
                             } else {
                                 Box(Modifier.height(100.dp))

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -95,14 +94,14 @@ private fun Page(person: Person, memory: FocusMemory, biography: FocusRequester,
     )
 
     ScrollingPage(list) { head ->
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+        PageColumn(list) {
             item("top") {
                 Column(Modifier.head(head, "top")) {
                     TopBar()
                     AboutThem(person, memory, biography, top)
                 }
             }
-            if (made < 2) return@LazyColumn
+            if (made < 2) return@PageColumn
             section("films", films) {
                 CardRow(stringResource(R.string.tv_person_films), Icons.Film, films, key = { it.id }) { Work(it, "film") }
             }

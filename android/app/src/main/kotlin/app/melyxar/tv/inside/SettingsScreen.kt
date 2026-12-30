@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -247,7 +245,7 @@ fun SettingsScreen(sessions: Sessions) {
 
     Box(Modifier.fillMaxSize()) {
         ScrollingPage(list) { head ->
-            LazyColumn(state = list, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.fillMaxSize()) {
+            PageColumn(list, bottom = 40.dp) {
                 item("top") {
                     Box(Modifier.head(head, "top")) {
                         val inside = SECTIONS.firstOrNull { it.key == section }
@@ -261,7 +259,7 @@ fun SettingsScreen(sessions: Sessions) {
                     }
                 }
                 if (chosen == null) {
-                    return@LazyColumn
+                    return@PageColumn
                 }
                 // The room a head of the lines used to leave under the bar.
                 item("under-the-bar") { Spacer(Modifier.height(30.dp)) }
@@ -284,7 +282,7 @@ fun SettingsScreen(sessions: Sessions) {
                             }
                         }
                     }
-                    return@LazyColumn
+                    return@PageColumn
                 }
                 if (open == "look") {
                     group("look", null, null, Modifier.head(head, "look")) {

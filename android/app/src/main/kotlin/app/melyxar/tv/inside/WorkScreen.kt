@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,16 +129,16 @@ private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
     val plan = chaptered?.let { rememberLoaded("plan:$it", followsRows = false) { planOf(it) } }
     plan?.let { ChaptersAhead(it) }
     WorkBackdrop(work.backdrop)
-    val made = madeInTurn(2)
+    val made = madeInTurn(3)
     ScrollingPage(list) { head ->
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+        PageColumn(list) {
             item("top") {
                 Column(Modifier.head(head, "top")) {
                     TopBar()
                     Top(work, memory, first)
                 }
             }
-            if (made < 2) return@LazyColumn
+            if (made < 2) return@PageColumn
             if (work.kind == "series") {
                 // Where the tabs stand on the first screen, the page keeps still on
                 // them and scrolls only once the remote goes down to the episodes.
@@ -167,6 +166,7 @@ private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
             if (work.cast.isNotEmpty() || work.guestStars.isNotEmpty()) {
                 item("cast") { CastAndGuests(work, memory) }
             }
+            if (made < 3) return@PageColumn
             if (chaptered != null && plan != null) {
                 item("chapters") { WorkChapters(plan, memory) { at -> chrome.play(Play(work.id, chaptered, at)) } }
             }

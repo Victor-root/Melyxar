@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +16,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
@@ -65,6 +63,7 @@ import app.melyxar.tv.inside.toTheEdges
 import app.melyxar.tv.inside.FocusMemory
 import app.melyxar.tv.inside.LocalChrome
 import app.melyxar.tv.inside.OrderButtons
+import app.melyxar.tv.inside.PageGrid
 import app.melyxar.tv.inside.PageHead
 import app.melyxar.tv.inside.Place
 import app.melyxar.tv.inside.RestoreFocus
@@ -80,7 +79,6 @@ import app.melyxar.tv.inside.rememberReaching
 import app.melyxar.tv.inside.rememberLoaded
 import app.melyxar.tv.inside.rememberPageGrid
 import app.melyxar.tv.inside.remembered
-import app.melyxar.tv.look.CardGap
 import app.melyxar.tv.look.ChoiceList
 import app.melyxar.tv.look.GlassBar
 import app.melyxar.tv.look.GlassIcon
@@ -153,14 +151,12 @@ fun MusicLibraryScreen(library: Library, comebacks: Int) {
     val lined = tab == "songs"
     Box(Modifier.fillMaxSize()) {
         ScrollingPage(grid) { head ->
-            LazyVerticalGrid(
+            PageGrid(
+                grid,
                 columns = GridCells.Adaptive(TileWidth),
-                state = grid,
-                contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 40.dp),
-                horizontalArrangement = Arrangement.spacedBy(CardGap),
                 // The songs a line each against the next, as the web's list.
-                verticalArrangement = Arrangement.spacedBy(if (lined) 0.dp else 26.dp),
-                modifier = Modifier.fillMaxSize().focusTraced("music library"),
+                between = if (lined) 0.dp else 26.dp,
+                modifier = Modifier.focusTraced("music library"),
             ) {
                 wide("top") {
                     Box(Modifier.head(head, "top").padding(bottom = if (lined) 26.dp else 0.dp)) {
@@ -215,14 +211,7 @@ fun GenreScreen(library: Library, genre: String, comebacks: Int) {
         AlbumTile(album, onClick = { chrome.go(Place.Album(album.id)) }, modifier = modifier)
     }
     ScrollingPage(grid) { head ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(TileWidth),
-            state = grid,
-            contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 40.dp),
-            horizontalArrangement = Arrangement.spacedBy(CardGap),
-            verticalArrangement = Arrangement.spacedBy(26.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        PageGrid(grid, columns = GridCells.Adaptive(TileWidth), between = 26.dp) {
             wide("top") {
                 Column(Modifier.head(head, "top")) {
                     // The grid keeps the page's margin already.

@@ -95,6 +95,9 @@ private const val WITH_A_RECORD = 3
  *  outer ones stopping just inside the tile's sides. */
 private const val COVER_SIZE = 0.75f
 
+/** What drawing a tile costs, in cards. */
+private const val TILE_WEIGHS = 3
+
 /** A tile of the band. */
 private val TileWidth = 208.dp
 private val TileHeight = TileWidth * 9 / 16
@@ -200,6 +203,7 @@ fun Band(
                     square = music,
                     onClick = { onOpen(library) },
                     modifier = Modifier
+                        .drawnInTurn(TILE_WEIGHS)
                         .remembered(memory, "band/${library.id}")
                         .inRow(row, library.id)
                         .then(if (at == 0) Modifier.focusRequester(first) else Modifier),

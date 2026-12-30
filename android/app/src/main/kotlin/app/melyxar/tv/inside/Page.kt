@@ -2,15 +2,22 @@ package app.melyxar.tv.inside
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,7 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.melyxar.tv.look.CardGap
 import app.melyxar.tv.look.Glide
 import app.melyxar.tv.look.Gutter
 import app.melyxar.tv.look.LeftToTheGlide
@@ -75,12 +84,6 @@ fun Modifier.head(page: PageHead, part: String): Modifier = onFocusChanged { pag
  *  skips the most of it. */
 private const val NEAR_THE_TOP = 2
 
-/** How much of a page is kept composed off the screen, in screens. What is
- *  ahead is made while nothing moves, rather than as it scrolls in, and what
- *  was left behind is found as it was on the way back. */
-@OptIn(ExperimentalFoundationApi::class)
-private val KeptReady = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 2f)
-
 /** Where a page laid out as a list stands. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -91,6 +94,41 @@ fun rememberPageList(): LazyListState = rememberLazyListState(KeptReady)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun rememberPageGrid(of: Any? = null): LazyGridState = key(of) { rememberLazyGridState(KeptReady) }
+
+/** A page laid out as a list, more of it than the screen shows staying laid
+ *  out (see [PageRoom]). */
+@Composable
+fun PageColumn(list: LazyListState, bottom: Dp = 0.dp, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
+    val room = checkNotNull(LocalPageRoom.current)
+    LazyColumn(
+        state = list,
+        contentPadding = margins(room, bottom = bottom),
+        modifier = modifier.fillMaxSize().reachesPast(room),
+        content = content,
+    )
+}
+
+/** The same for a page laid out as a grid, its lines [between] each other. */
+@Composable
+fun PageGrid(
+    grid: LazyGridState,
+    columns: GridCells,
+    between: Dp,
+    bottom: Dp = 40.dp,
+    modifier: Modifier = Modifier,
+    content: LazyGridScope.() -> Unit,
+) {
+    val room = checkNotNull(LocalPageRoom.current)
+    LazyVerticalGrid(
+        columns = columns,
+        state = grid,
+        contentPadding = margins(room, sides = Gutter, bottom = bottom),
+        horizontalArrangement = Arrangement.spacedBy(CardGap),
+        verticalArrangement = Arrangement.spacedBy(between),
+        modifier = modifier.fillMaxSize().reachesPast(room),
+        content = content,
+    )
+}
 
 /**
  * How many of a page's [parts] are made so far: the first at once, and one
@@ -133,7 +171,7 @@ fun ScrollingPage(list: LazyListState, content: @Composable (PageHead) -> Unit) 
             },
         )
     }
-    ScrollingPage(glide, isNear = { list.firstVisibleItemIndex <= NEAR_THE_TOP }, jump = { list.animateScrollToItem(0) }, content)
+    ScrollingPage(glide, list, isNear = { list.firstVisibleItemIndex <= NEAR_THE_TOP }, jump = { list.animateScrollToItem(0) }, content)
 }
 
 /** The same for a page laid out as a grid. */
@@ -152,7 +190,11 @@ fun ScrollingPage(grid: LazyGridState, content: @Composable (PageHead) -> Unit) 
     }
     ScrollingPage(
         glide,
-        isNear = { (grid.layoutInfo.visibleItemsInfo.firstOrNull()?.row ?: 0) <= NEAR_THE_TOP },
+        grid,
+        isNear = {
+            val first = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == grid.firstVisibleItemIndex }
+            (first?.row ?: 0) <= NEAR_THE_TOP
+        },
         jump = { grid.animateScrollToItem(0) },
         content,
     )
@@ -160,7 +202,7 @@ fun ScrollingPage(grid: LazyGridState, content: @Composable (PageHead) -> Unit) 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ScrollingPage(glide: Glide, isNear: () -> Boolean, jump: suspend () -> Unit, content: @Composable (PageHead) -> Unit) {
+private fun ScrollingPage(glide: Glide, page: ScrollableState, isNear: () -> Boolean, jump: suspend () -> Unit, content: @Composable (PageHead) -> Unit) {
     val head = remember { PageHead() }
     val held by remember { derivedStateOf { head.held } }
     val screen by rememberUpdatedState(LocalWindowInfo.current.containerSize.height)
@@ -178,7 +220,10 @@ private fun ScrollingPage(glide: Glide, isNear: () -> Boolean, jump: suspend () 
         pinned.toTop[here] = { goUp() }
         onDispose { pinned.toTop.remove(here) }
     }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides LeftToTheGlide) {
+    val room = remember(page) { PageRoom() }
+    val shown = LocalOnScreen.current
+    LaunchedEffect(room, page) { room.drawsInTurn(page, shown) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides LeftToTheGlide, LocalPageRoom provides room) {
         Box(Modifier.glides(glide, PAGE_STANDS_AT) { held }) { content(head) }
     }
 }
