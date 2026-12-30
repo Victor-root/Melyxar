@@ -1,7 +1,7 @@
 /*
  * Titles read a page at a time as far as the provider goes, the next one read
- * as the end of the list comes near: more of a shelf of suggestions, what a
- * studio made, the films of a saga.
+ * as the end of the list comes near: more of a row of the page of requests,
+ * what a studio made, the films of a saga.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,7 +19,7 @@ export function TitlesByPage({
 }: {
   name: string;
   /** What the list gathers, in a word beside its name. */
-  kind: string;
+  kind?: string;
   read: (page: number, signal: AbortSignal) => Promise<Found[]>;
 }) {
   const [titles, setTitles] = useState<Found[]>([]);
@@ -61,7 +61,7 @@ export function TitlesByPage({
     <>
       <div className="section-head request-more-head">
         <h2>{name}</h2>
-        <span className="request-kind">{kind}</span>
+        {kind && <span className="request-kind">{kind}</span>}
       </div>
       <div className="request-grid">
         {titles.map((one) => (

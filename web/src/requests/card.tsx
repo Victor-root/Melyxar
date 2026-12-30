@@ -10,6 +10,7 @@ import { Link } from "react-router-dom";
 import { FilmIcon } from "../icons";
 import { useSettings } from "../settings";
 import type { Catalogue } from "./api";
+import { ReleaseLine } from "./releases";
 
 /** Where the whole page of a title is. */
 export function titleAddress(catalogue: Catalogue, tmdbId: string): string {
@@ -23,6 +24,7 @@ export function TitleCard({
   poster,
   overview,
   to,
+  outNow,
   children,
 }: {
   catalogue: Catalogue;
@@ -32,6 +34,9 @@ export function TitleCard({
   overview?: string | null;
   /** Where pressing the poster or the name leads: the page of the title. */
   to?: string;
+  /** The number of a title still to be had, for a line saying where it is
+      out. */
+  outNow?: string;
   children?: ReactNode;
 }) {
   const { t } = useSettings();
@@ -68,6 +73,7 @@ export function TitleCard({
           {year !== null && <span className="request-year">{year}</span>}
         </h3>
         <span className="request-kind">{t(`requests.catalogue.${catalogue}`)}</span>
+        {outNow && <ReleaseLine catalogue={catalogue} tmdbId={outNow} />}
         {overview && <p className="request-overview">{overview}</p>}
         {children}
       </div>

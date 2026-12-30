@@ -267,6 +267,56 @@ export function RequestIcon(props: IconProps) {
   );
 }
 
+/** A plus, for asking for a title at once. */
+export function AddIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12 5v14M5 12h14" />
+    </Icon>
+  );
+}
+
+/** A cinema ticket, for a film that is out nowhere else yet. */
+export function CinemaIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M3.4 7.2h17.2v3.2a1.8 1.8 0 0 0 0 3.4v3H3.4v-3a1.8 1.8 0 0 0 0-3.4Z" />
+      <path d="M14.4 7.4v9.2" strokeDasharray="1.6 2.2" />
+    </Icon>
+  );
+}
+
+/** A globe, for a title out in another country only. */
+export function AbroadIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M3.6 12h16.8M12 3.4c2.6 2.4 3.8 5.4 3.8 8.6s-1.2 6.2-3.8 8.6c-2.6-2.4-3.8-5.4-3.8-8.6S9.4 5.8 12 3.4Z" />
+    </Icon>
+  );
+}
+
+/** A basket, for what is rented or bought. */
+export function BasketIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 5h2.2L8 15h9.6l2-7H6.8" />
+      <circle cx="9.4" cy="18.8" r="1.2" />
+      <circle cx="16.2" cy="18.8" r="1.2" />
+    </Icon>
+  );
+}
+
+/** A disc, for a title sold on one. */
+export function DiscIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="8.6" />
+      <circle cx="12" cy="12" r="2.4" />
+    </Icon>
+  );
+}
+
 /* -------------------------------------------------------------------------
  * Moving about
  * ---------------------------------------------------------------------- */

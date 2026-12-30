@@ -53,15 +53,18 @@ function sayRequest(
 ): NoteSaid {
   const named = said.year ? `${said.title} (${said.year})` : said.title;
   const mine = "/requests/mine";
-  const about = (first?: string | null) =>
-    [first, said.overview].filter(Boolean).join(" · ") || null;
+  const about = (...first: (string | null | undefined)[]) =>
+    [...first, said.overview].filter(Boolean).join(" · ") || null;
   const wearing = { poster: said.poster ?? undefined, named };
   const news: RequestNews = said.news;
   switch (news.what) {
     case "asked":
       return {
         title: t("notes.request_asked", { by: news.by, title: named }),
-        detail: about(news.seasons.length > 0 ? seasonsNamed(news.seasons, t) : null),
+        detail: about(
+          news.stage && t(`requests.release.${news.stage}`),
+          news.seasons.length > 0 ? seasonsNamed(news.seasons, t) : null,
+        ),
         to: "/admin/requests",
         ...wearing,
       };

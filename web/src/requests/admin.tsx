@@ -102,6 +102,7 @@ function WaitingTitle({
       poster={first.poster}
       overview={first.overview}
       to={titleAddress(title.catalogue, title.tmdb_id)}
+      outNow={title.tmdb_id}
     >
       <div className="request-standing">
         <span className={`state-pill ${title.accepted ? "state-ok" : "state-news"}`}>

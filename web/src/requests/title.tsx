@@ -7,25 +7,30 @@
  */
 
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { useAsked } from "../asking";
 import { CreditNames } from "../components/credit-names";
 import { Row, RowHead } from "../components/row";
-import { TrailerDialog } from "../components/trailer";
-import { PeopleIcon, FilmIcon, TrailerIcon } from "../icons";
+import { Panel } from "../components/panel";
+import { useShownPicture } from "../components/picture";
+import { BasketIcon, DiscIcon, EyeOffIcon, FilmIcon, HeartIcon, PeopleIcon, PlaybackIcon, StarIcon } from "../icons";
 import { QuietLink } from "../navigating";
 import { elsewhere, groupCrew } from "../screens/work";
 import { howLong, howMany, outOfTen, readableDay, numberOfOne } from "../readable";
 import { useSettings } from "../settings";
-import { hostedOf } from "../trailers";
-import type { Hosted } from "../trailers";
 import { requestsApi } from "./api";
-import type { Catalogue, TitlePerson } from "./api";
+import type { Catalogue, Reason, Release, TitlePage, TitlePerson } from "./api";
 import { AskDialog } from "./ask";
 import { gatheredAddress } from "./gathered";
 import { somebodyAddress } from "./person";
+import { usePutAside } from "./quick";
+import { ReleaseLine } from "./releases";
+import { releaseWords } from "./release-words";
 import { StandingBar } from "./standing-bar";
 import { useRequests } from "./store";
+import { Tile } from "./tile";
+import { TrailerButton } from "./trailer-button";
 import { useTabPage } from "../tab-page";
 
 /** How many of the cast are shown. */
@@ -65,14 +70,14 @@ function Face({ person }: { person: TitlePerson }) {
 export function RequestTitlePage() {
   const { catalogue, id } = useParams();
   const { t, language } = useSettings();
-  const { access } = useRequests();
+  const { access, asideOf } = useRequests();
+  const putAside = usePutAside();
   const title = useAsked(
     (signal) => requestsApi.title(catalogue as Catalogue, id ?? "", language, signal),
     [catalogue, id, language],
     `request-title:${language}:${catalogue}:${id}`,
   );
   const [asking, setAsking] = useState(false);
-  const [trailer, setTrailer] = useState<Hosted | null>(null);
   /* A picture the provider does not hand over leaves the page as it is for a
      title without one, never a broken picture. */
   const [posterFailed, setPosterFailed] = useState(false);
@@ -110,8 +115,7 @@ export function RequestTitlePage() {
     { provider: "tmdb", address: elsewhere("tmdb", found.tmdb_id, kind) },
     ...(page.imdb_id ? [{ provider: "imdb", address: elsewhere("imdb", page.imdb_id, kind) }] : []),
   ];
-  const hosted = page.trailers.map(hostedOf).find((one) => one !== null) ?? null;
-  const away = hosted ? null : (page.trailers[0] ?? null);
+  const aside = asideOf(found.catalogue, found.tmdb_id) ?? page.put_aside;
 
   return (
     <main className="work">
@@ -152,17 +156,17 @@ export function RequestTitlePage() {
 
           <div className="work-actions">
             <StandingBar found={found} onAsk={() => setAsking(true)} large />
-            {hosted && (
-              <button type="button" className="button button-large" onClick={() => setTrailer(hosted)}>
-                <TrailerIcon size={22} />
-                {t("work.trailer")}
+            <TrailerButton trailers={page.trailers} title={found.title} />
+            {found.held === null && (
+              <button
+                type="button"
+                className="button button-large"
+                aria-pressed={aside}
+                onClick={() => putAside(found, !aside)}
+              >
+                <EyeOffIcon size={20} />
+                {t(aside ? "requests.offer_again" : "requests.not_wanted")}
               </button>
-            )}
-            {away && (
-              <a className="button button-large" href={away} target="_blank" rel="noreferrer noopener">
-                <TrailerIcon size={22} />
-                {t("work.trailer")}
-              </a>
             )}
           </div>
 
@@ -225,6 +229,8 @@ export function RequestTitlePage() {
         </div>
       </section>
 
+      <WhyAndWhere page={page} />
+
       {page.seasons.length > 0 && (
         <section className="section">
           <RowHead mark={<FilmIcon size={24} />} title={t("work.seasons")} />
@@ -251,8 +257,116 @@ export function RequestTitlePage() {
         </section>
       )}
 
+      {page.alike.length > 0 && (
+        <section className="section">
+          <RowHead mark={<FilmIcon size={24} />} title={t("requests.alike")} />
+          <Row>
+            {page.alike.map((one) => (
+              <Tile key={`${one.catalogue}:${one.tmdb_id}`} found={one} />
+            ))}
+          </Row>
+        </section>
+      )}
+
       {asking && <AskDialog found={found} onClose={() => setAsking(false)} />}
-      {trailer && <TrailerDialog trailer={trailer} title={found.title} onClose={() => setTrailer(null)} />}
     </main>
+  );
+}
+
+/** One line of a panel: what it is about, and what is known of it. */
+function Known({ mark, title, detail, off }: { mark: ReactNode; title: string; detail: string; off?: boolean }) {
+  return (
+    <li className={off ? "known known-off" : "known"}>
+      <span className="known-mark" aria-hidden="true">
+        {mark}
+      </span>
+      <span className="known-words">
+        <strong>{title}</strong>
+        <span>{detail}</span>
+      </span>
+    </li>
+  );
+}
+
+function ReasonShown({ reason }: { reason: Reason }) {
+  const { t } = useSettings();
+  const { picture, itDidNotLoad } = useShownPicture(reason.for === "genres" ? [] : reason.poster);
+  if (reason.for === "genres") {
+    return (
+      <Known mark={<HeartIcon size={20} filled={false} />} title={reason.names.join(", ")} detail={t("requests.why.genres")} />
+    );
+  }
+  return (
+    <Known
+      mark={
+        picture ? (
+          <img src={picture.src} srcSet={picture.srcSet} sizes="40px" alt="" onError={itDidNotLoad} />
+        ) : (
+          <PeopleIcon size={20} />
+        )
+      }
+      title={t(`requests.why.${reason.for}`, { name: reason.name })}
+      detail={howMany(reason.titles, "requests.why.met", (key, values) => t(key, { title: reason.last_title, ...values }))}
+    />
+  );
+}
+
+/** Every way a title can be had, those nobody knows of said as such: a disc
+ *  nobody wrote down may well be sold. */
+function WaysOut({ release }: { release: Release }) {
+  const { t } = useSettings();
+  const unknown = t("requests.release.unknown");
+  const ways = [
+    { mark: <PlaybackIcon size={20} />, name: "streaming", by: release.streaming.join(", ") },
+    { mark: <BasketIcon size={20} />, name: "on_demand", by: release.on_demand.join(", ") },
+    { mark: <DiscIcon size={20} />, name: "on_disc", by: release.on_disc ? t("requests.release.out") : "" },
+  ];
+  return (
+    <ul className="known-list">
+      {ways.map((way) => (
+        <Known
+          key={way.name}
+          mark={way.mark}
+          title={t(`requests.release.way.${way.name}`)}
+          detail={way.by || unknown}
+          off={!way.by}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** Why the title should please this account, and where it is out. */
+function WhyAndWhere({ page }: { page: TitlePage }) {
+  const { t, language } = useSettings();
+  const { found, release, reasons } = page;
+  const country = release && new Intl.DisplayNames([language], { type: "region" }).of(release.country);
+  const said = releaseWords(release, t);
+  if (reasons.length === 0 && !release) {
+    return null;
+  }
+  return (
+    <div className="panels title-panels">
+      {reasons.length > 0 && (
+        <Panel icon={StarIcon} title={t("requests.why")}>
+          <ul className="known-list">
+            {reasons.map((reason) => (
+              <ReasonShown key={reason.for === "genres" ? "genres" : `${reason.for}:${reason.name}`} reason={reason} />
+            ))}
+          </ul>
+        </Panel>
+      )}
+      {release && (
+        <Panel
+          icon={PlaybackIcon}
+          title={t("requests.release.where")}
+          lead={country ?? undefined}
+          action={said && said.stage !== "out" ? <ReleaseLine catalogue={found.catalogue} tmdbId={found.tmdb_id} /> : undefined}
+        >
+          <WaysOut release={release} />
+          <p className="offered-source">{t("requests.release.source")}</p>
+        </Panel>
+      )}
+    </div>
   );
 }

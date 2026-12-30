@@ -14,6 +14,7 @@ import { useToast } from "../notifications/toasts";
 import { requestsApi } from "./api";
 import type { Found } from "./api";
 import { TitleCard } from "./card";
+import { useWarning } from "./quick";
 import { useRequests } from "./store";
 
 /** The longest note the server keeps. */
@@ -23,6 +24,7 @@ export function AskDialog({ found, onClose }: { found: Found; onClose: () => voi
   const { t, language } = useSettings();
   const toast = useToast();
   const { ask } = useRequests();
+  const warning = useWarning(found);
   const series = found.catalogue === "series";
   const seasons = useAsked(
     (signal) => (series ? requestsApi.seasons(found.tmdb_id, language, signal) : Promise.resolve([])),
@@ -75,7 +77,9 @@ export function AskDialog({ found, onClose }: { found: Found; onClose: () => voi
         year={found.year}
         poster={found.poster}
         overview={found.overview}
+        outNow={found.tmdb_id}
       />
+      {warning && <p className="request-warning">{warning}</p>}
       {refused && <p className="notice">{t(refused)}</p>}
       {series && (
         <fieldset className="request-seasons">

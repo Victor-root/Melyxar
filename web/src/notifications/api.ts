@@ -52,7 +52,8 @@ export type Said =
 
 /** What happened to a title asked for. */
 export type RequestNews =
-  | { what: "asked"; by: string; seasons: number[] }
+  /** `stage` for a title not out here yet when it was asked for. */
+  | { what: "asked"; by: string; seasons: number[]; stage?: "abroad" | "cinemas" | "coming" }
   | { what: "accepted" }
   | { what: "refused"; answer: string }
   | { what: "added" };

@@ -117,6 +117,12 @@
   text-decoration: underline;
 }
 
+/* What can be done about it from there, level with its words. */
+.toast-action {
+  flex: none;
+  align-self: center;
+}
+
 /* How many more wait their turn, under the three shown. */
 .toasts-more {
   pointer-events: auto;

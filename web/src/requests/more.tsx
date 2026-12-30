@@ -1,29 +1,53 @@
 /*
- * Many more titles of one shelf of suggestions: the most popular of a
- * catalogue, in a genre when one is named. Reached from "see more" under a
- * shelf.
+ * The longer lists behind the rows of the page of requests: what is popular
+ * in a catalogue, what everybody looks at this week, what cinemas show and
+ * what goes with one title.
  */
 
 import { useParams, useSearchParams } from "react-router-dom";
 import { useSettings } from "../settings";
 import { requestsApi } from "./api";
+import type { Found } from "./api";
 import { TitlesByPage } from "./by-page";
 
-export function MoreTitles() {
+export type Longer = "more" | "week" | "cinemas" | "alike";
+
+interface List {
+  key: string;
+  name: string;
+  /** What it gathers, beside its name; nothing when the name says it. */
+  kind?: string;
+  read: (page: number, signal: AbortSignal) => Promise<Found[]>;
+}
+
+export function MoreTitles({ of }: { of: Longer }) {
   const { t, language } = useSettings();
-  const { catalogue } = useParams();
+  const { catalogue, id = "" } = useParams();
   const [parameters] = useSearchParams();
-  if (catalogue !== "films" && catalogue !== "series") {
+
+  let list: List;
+  if (of === "week" || of === "cinemas") {
+    list = {
+      key: of,
+      name: t(of === "week" ? "requests.week_all" : "requests.in_cinemas"),
+      read: (page, signal) => requestsApi[of](page, language, signal),
+    };
+  } else if (catalogue !== "films" && catalogue !== "series") {
     return <p className="notice">{t("error.not_found")}</p>;
+  } else if (of === "more") {
+    list = {
+      key: catalogue,
+      name: t("requests.suggested_popular"),
+      kind: t(`requests.catalogue.${catalogue}`),
+      read: (page, signal) => requestsApi.popular(catalogue, page, language, signal),
+    };
+  } else {
+    list = {
+      key: `${catalogue}:${id}`,
+      name: t("requests.alike_to", { title: parameters.get("title") ?? "" }),
+      read: (page, signal) => requestsApi.alike(catalogue, id, page, language, signal),
+    };
   }
-  const genre = parameters.get("genre");
-  const name = parameters.get("name");
-  return (
-    <TitlesByPage
-      key={`${catalogue}:${genre ?? ""}:${language}`}
-      name={name ? t("requests.suggested_genre", { genre: name }) : t("requests.suggested_popular")}
-      kind={t(`requests.catalogue.${catalogue}`)}
-      read={(page, signal) => requestsApi.popular(catalogue, genre, page, language, signal)}
-    />
-  );
+  const { key, ...told } = list;
+  return <TitlesByPage key={`${key}:${language}`} {...told} />;
 }

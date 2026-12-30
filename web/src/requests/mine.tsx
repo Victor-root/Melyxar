@@ -37,6 +37,7 @@ function MyRequest({ request }: { request: TitleRequest }) {
       year={request.year}
       poster={request.poster}
       to={titleAddress(request.catalogue, request.tmdb_id)}
+      outNow={request.state === "pending" || request.state === "accepted" ? request.tmdb_id : undefined}
     >
       <div className="request-standing">
         <span className={`state-pill ${STATE_COLOUR[request.state]}`}>{t(`requests.state.${request.state}`)}</span>

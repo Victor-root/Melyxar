@@ -7,7 +7,7 @@
  */
 
 import { get, post, put, remove } from "../api";
-import type { Named } from "../api";
+import type { Named, Picture } from "../api";
 import type { FacePicture } from "../faces";
 
 export type Catalogue = "films" | "series";
@@ -39,16 +39,100 @@ export interface Found {
   mine: string | null;
 }
 
-/** A row of titles to suggest: from a genre this account watches, or the
-    most popular of all. */
-export interface Shelf {
-  /** Nothing for what is popular whatever it is. */
-  genre: string | null;
-  /** That genre at the provider, which seeing more asks the rest of. */
-  genre_id: string | null;
+/** Where a title is out, in the country that goes with the language read. */
+export interface Release {
+  /** Two letters. */
+  country: string;
+  /** Out there, out in another country only, in cinemas and out no other way,
+      or not out at all yet. Nothing when nobody can tell. */
+  stage: "out" | "abroad" | "cinemas" | "coming" | null;
+  /** The services that show it, the most used first, and those that rent or
+      sell it. */
+  streaming: string[];
+  on_demand: string[];
+  on_disc: boolean;
+}
+
+/** Why a title is offered: a title this account watched or keeps among its
+    favourites, or nothing but what everybody likes. */
+export interface Because {
+  of: "watched" | "favourite" | "popular";
+  title: string | null;
+  catalogue: Catalogue | null;
+  tmdb_id: string | null;
+  poster: Picture[];
+}
+
+/** One title put forward on its own. */
+export interface PutForward {
+  found: Found;
+  tagline: string | null;
+  backdrop: string | null;
+  logo: string | null;
+  runtime_minutes: number | null;
+  rating: number | null;
+  genres: string[];
+  trailers: string[];
+}
+
+export interface OfferedRow {
+  because: Because;
   catalogue: Catalogue;
   items: Found[];
 }
+
+/** One film of a saga, or one season of a series. */
+export interface Step {
+  title: string | null;
+  season: number | null;
+  poster: string | null;
+  seen: boolean;
+  missing: boolean;
+}
+
+/** A saga or a series in the middle of being watched, and what comes next of
+    it that is not here. */
+export interface Unfinished {
+  name: string;
+  /** The film missing, or the series a season is missing of. */
+  missing: Found;
+  missing_season: number | null;
+  steps: Step[];
+}
+
+/** Somebody met in many of the titles watched. */
+export interface FamiliarFace {
+  id: string;
+  name: string;
+  photo: string | null;
+  titles: number;
+  last_title: string;
+  items: Found[];
+}
+
+/** The page of requests, composed for this account. */
+export interface Showcase {
+  banner: (PutForward & { because: Because })[];
+  rows: OfferedRow[];
+  unfinished: Unfinished[];
+  week: Found[];
+  face: FamiliarFace | null;
+  gem: (PutForward & { genre: string | null }) | null;
+}
+
+/** Somebody of a title met in titles watched. */
+interface Met {
+  name: string;
+  titles: number;
+  last_title: string;
+  poster: Picture[];
+}
+
+/** Why a title should please this account. */
+export type Reason =
+  | ({ for: "director" } & Met)
+  | ({ for: "actor" } & Met)
+  | { for: "genres"; names: string[] };
 
 /** One season of a series, as it may be asked for. */
 export interface SeasonChoice {
@@ -86,6 +170,12 @@ export interface TitlePage {
   cast: TitlePerson[];
   crew: { id: string; name: string; role: string }[];
   seasons: SeasonChoice[];
+  release: Release | null;
+  reasons: Reason[];
+  /** What goes with it, here or not. */
+  alike: Found[];
+  /** Whether this account asked not to be offered it. */
+  put_aside: boolean;
 }
 
 /** Somebody as the provider describes them, and everything they made, newest
@@ -162,15 +252,32 @@ export const requestsApi = {
       `/api/v1/requests/search?query=${encodeURIComponent(query)}&language=${language}`,
       signal,
     ),
-  suggestions: (language: string, signal?: AbortSignal) =>
-    get<Shelf[]>(`/api/v1/requests/suggestions?language=${language}`, signal),
-  popular: (catalogue: Catalogue, genre: string | null, page: number, language: string, signal?: AbortSignal) =>
+  showcase: (language: string, signal?: AbortSignal) =>
+    get<Showcase>(`/api/v1/requests/showcase?language=${language}`, signal),
+  popular: (catalogue: Catalogue, page: number, language: string, signal?: AbortSignal) =>
     get<Found[]>(
-      `/api/v1/requests/popular?catalogue=${catalogue}&page=${page}&language=${language}${
-        genre ? `&genre=${encodeURIComponent(genre)}` : ""
-      }`,
+      `/api/v1/requests/popular?catalogue=${catalogue}&page=${page}&language=${language}`,
       signal,
     ),
+  cinemas: (page: number, language: string, signal?: AbortSignal) =>
+    get<Found[]>(`/api/v1/requests/cinemas?page=${page}&language=${language}`, signal),
+  week: (page: number, language: string, signal?: AbortSignal) =>
+    get<Found[]>(`/api/v1/requests/week?page=${page}&language=${language}`, signal),
+  alike: (catalogue: Catalogue, tmdbId: string, page: number, language: string, signal?: AbortSignal) =>
+    get<Found[]>(
+      `/api/v1/requests/alike/${catalogue}/${encodeURIComponent(tmdbId)}?page=${page}&language=${language}`,
+      signal,
+    ),
+  /** Where some titles are out, each named by its catalogue and its number. */
+  releases: (titles: string[], language: string) =>
+    get<(Release & { catalogue: Catalogue; tmdb_id: string })[]>(
+      `/api/v1/requests/releases?titles=${titles.map(encodeURIComponent).join(",")}&language=${language}`,
+    ),
+  /** Has a title offered no more, or offered again. */
+  putAside: (catalogue: Catalogue, tmdbId: string, aside: boolean) => {
+    const address = `/api/v1/requests/aside/${catalogue}/${encodeURIComponent(tmdbId)}`;
+    return aside ? put<null>(address, {}) : remove<null>(address);
+  },
   seasons: (tmdbId: string, language: string, signal?: AbortSignal) =>
     get<SeasonChoice[]>(
       `/api/v1/requests/series/${encodeURIComponent(tmdbId)}/seasons?language=${language}`,

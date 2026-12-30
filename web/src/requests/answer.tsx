@@ -17,6 +17,7 @@ export function Answer({ found, onAsk }: { found: Found; onAsk: () => void }) {
       poster={found.poster}
       overview={found.overview}
       to={titleAddress(found.catalogue, found.tmdb_id)}
+      outNow={found.held ? undefined : found.tmdb_id}
     >
       <StandingBar found={found} onAsk={onAsk} />
     </TitleCard>

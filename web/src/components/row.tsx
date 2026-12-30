@@ -247,28 +247,39 @@ export function Row({
  */
 export function RowHead({
   mark,
+  above,
   title,
   to,
   children,
 }: {
   mark?: React.ReactNode;
+  /** A few words over the title, that it finishes. */
+  above?: string;
   title: string;
   to?: string;
   children?: React.ReactNode;
 }) {
   const { t } = useSettings();
+  const named = to ? (
+    <Link className="section-through" to={to}>
+      {title}
+      <ChevronRightIcon size={17} />
+    </Link>
+  ) : (
+    title
+  );
 
   return (
     <div className="section-head">
       <h2>
         {mark}
-        {to ? (
-          <Link className="section-through" to={to}>
-            {title}
-            <ChevronRightIcon size={17} />
-          </Link>
+        {above ? (
+          <span className="section-words">
+            <span className="section-above">{above} </span>
+            {named}
+          </span>
         ) : (
-          title
+          named
         )}
       </h2>
       {children}

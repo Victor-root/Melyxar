@@ -11,7 +11,18 @@ import type { Found } from "./api";
 import { standingOf } from "./standing";
 import { useRequests } from "./store";
 
-export function StandingBar({ found, onAsk, large = false }: { found: Found; onAsk: () => void; large?: boolean }) {
+export function StandingBar({
+  found,
+  onAsk,
+  large = false,
+  words,
+}: {
+  found: Found;
+  onAsk: () => void;
+  large?: boolean;
+  /** What the button that asks says, when it asks for less than the title. */
+  words?: string;
+}) {
   const { t } = useSettings();
   const { mine } = useRequests();
   const standing = standingOf(found, mine);
@@ -40,7 +51,7 @@ export function StandingBar({ found, onAsk, large = false }: { found: Found; onA
             </span>
           )}
           <button type="button" className={button} onClick={onAsk}>
-            {others > 0 ? t("requests.ask_too") : t("requests.ask")}
+            {words ?? t(others > 0 ? "requests.ask_too" : "requests.ask")}
           </button>
         </>
       )}

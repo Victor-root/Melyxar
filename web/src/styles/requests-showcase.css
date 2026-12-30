@@ -1,0 +1,753 @@
+/*
+ * The page of requests before anything is typed: the banner it opens on, the
+ * rows of titles offered, and the blocks between them. The cards of a search
+ * and of the requests made are in requests.css.
+ */
+
+/* --------------------------------------------------------------------------
+ * The banner, and what stands over it
+ * ----------------------------------------------------------------------- */
+
+.requests-discovering {
+  position: relative;
+}
+
+/* The name of the page, its tabs and the field, where any other page has
+   them. */
+.requests-over {
+  padding: calc(var(--header-height) + var(--gap-wide)) var(--gutter) 0;
+}
+
+.requests-rows {
+  position: relative;
+  z-index: 1;
+  padding: 0 var(--gutter) var(--gap-section);
+}
+
+.requests-rows > .section {
+  margin-bottom: var(--gap-section);
+}
+
+/* Over the banner rather than above it, which runs up behind the bar. A press
+   between the pieces is a press on the banner. */
+.requests-wide .requests-over {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.requests-wide .requests-over > * {
+  pointer-events: auto;
+}
+
+/* Read over any picture, bright or busy. */
+.requests-wide .requests-over h1 {
+  text-shadow: 0 0 5px var(--surface-deep), 0 0 18px var(--surface-deep);
+}
+
+.requests-wide .request-search {
+  background: color-mix(in srgb, var(--surface-deep) 84%, transparent);
+}
+
+/* The field takes the room of two lines of words, so this banner is never as
+   low as the one of the home page may be set. */
+.hero-offered,
+.hero-offered-awaited {
+  --field-room: calc(48px + 2 * var(--gap-wide));
+  --hero-height: min(max(calc(var(--banner-share) * 1vw), 620px), 92vh);
+}
+
+.hero-offered-awaited {
+  height: var(--hero-height);
+  border-radius: 0;
+}
+
+.hero-offered .hero-words {
+  /* Wide enough for its buttons to stand on one line. */
+  max-width: min(calc(640px + 2 * var(--gutter)), 80%);
+  padding-top: calc(var(--header-height) + var(--field-room));
+  justify-content: flex-end;
+  padding-bottom: calc(var(--gap-section) + var(--gap));
+}
+
+.hero-offered .hero-buttons {
+  align-items: center;
+}
+
+.hero-offered .request-standing {
+  margin: 0;
+  padding: 0;
+}
+
+.offered-not-wanted {
+  padding-inline: 14px;
+}
+
+/* Why a title is there: the poster of the one it comes from, and its name. */
+.offered-why {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  margin: 0;
+  padding: 5px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--surface-deep) 72%, transparent);
+  font-size: 13.5px;
+  color: var(--text-soft);
+}
+
+.offered-why:has(img) {
+  padding-left: 6px;
+}
+
+.offered-why img {
+  flex: none;
+  width: 26px;
+  aspect-ratio: 2 / 3;
+  border-radius: 13px 4px 4px 13px;
+  object-fit: cover;
+}
+
+.offered-why strong {
+  font-weight: 650;
+  color: var(--text);
+}
+
+/* --------------------------------------------------------------------------
+ * Where a title is out
+ * ----------------------------------------------------------------------- */
+
+.release-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  /* Kept while nobody knows yet, so nothing moves when it is said. */
+  min-height: 1.5em;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
+.release-line > svg {
+  flex: none;
+}
+
+.release-line > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.release-line[data-stage="cinemas"],
+.release-line[data-stage="coming"] {
+  color: var(--attention);
+}
+
+.release-line[data-stage="abroad"] {
+  color: var(--news);
+}
+
+.release-line[data-stage="here"] {
+  color: var(--ok);
+}
+
+.request-warning {
+  margin: var(--gap) 0 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-control);
+  background: var(--attention-wash);
+  font-size: 13.5px;
+}
+
+/* --------------------------------------------------------------------------
+ * A title offered, among others in a row
+ * ----------------------------------------------------------------------- */
+
+.offered-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.offered-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The round button that asks at once: quiet, since a row holds one for every
+   title, and lit only under the hand. */
+.ask-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-raised);
+  color: var(--text);
+  transition: transform var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.ask-mark:hover:not(:disabled) {
+  transform: scale(1.08);
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.ask-mark:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ask-mark:disabled {
+  opacity: 0.45;
+}
+
+.ask-mark-done,
+.ask-mark-done:hover:not(:disabled) {
+  border-color: var(--ok);
+  background: var(--ok-wash);
+  color: var(--ok);
+}
+
+.offered-aside {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+/* A place in the list of the week: its figure behind the poster, outlined, as
+   tall as two thirds of it. */
+.row-track > .ranked {
+  position: relative;
+  flex-basis: calc(var(--card-width) * 1.42);
+  padding-left: calc(var(--card-width) * 0.42);
+}
+
+.ranked-place {
+  position: absolute;
+  left: 0;
+  top: calc(var(--card-width) * 1.5);
+  transform: translateY(-100%);
+  font-family: "Melyxar Display", "Inter", sans-serif;
+  font-size: calc(var(--card-width) * 1.12);
+  font-weight: 700;
+  line-height: 0.76;
+  letter-spacing: -0.09em;
+  color: var(--surface-hover);
+  -webkit-text-stroke: 5px color-mix(in srgb, var(--text) 52%, var(--surface-deep));
+  paint-order: stroke fill;
+  pointer-events: none;
+}
+
+@media (min-width: 1400px) {
+  .row-track > .ranked {
+    flex-basis: calc(var(--card-width-wide) * 1.42);
+    padding-left: calc(var(--card-width-wide) * 0.42);
+  }
+
+  .ranked-place {
+    top: calc(var(--card-width-wide) * 1.5);
+    font-size: calc(var(--card-width-wide) * 1.12);
+  }
+}
+
+/* The poster a row comes from, and the words its title finishes. */
+.row-seed {
+  width: 38px;
+  aspect-ratio: 2 / 3;
+  border-radius: 6px;
+  object-fit: cover;
+  box-shadow: var(--shadow-tile);
+}
+
+/* Two lines of words and a poster: what stands beside them stands at their
+   middle. */
+.section-head:has(.section-words) {
+  align-items: center;
+}
+
+.section-words {
+  display: flex;
+  flex-direction: column;
+  padding-left: 6px;
+  line-height: 1.25;
+}
+
+.section-above {
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-soft);
+}
+
+.offered-lead {
+  margin: calc(-1 * var(--gap-tight)) 0 var(--gap);
+  font-size: 13.5px;
+  color: var(--text-soft);
+}
+
+.offered-source {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+/* --------------------------------------------------------------------------
+ * What was left unfinished
+ * ----------------------------------------------------------------------- */
+
+.unfinished-ones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
+  gap: var(--gap);
+}
+
+.unfinished {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px 28px;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--panel-flat);
+}
+
+.steps {
+  display: flex;
+  flex: 1 1 300px;
+  gap: 16px;
+  max-width: 420px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 130px;
+}
+
+.step-poster {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--surface-hover);
+}
+
+.step-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.step-seen .step-poster img {
+  opacity: 0.55;
+}
+
+.step-tick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--ok);
+  color: var(--surface-deep);
+}
+
+.step-tick > svg {
+  stroke-width: 3;
+}
+
+.step-missing .step-poster {
+  box-shadow:
+    0 0 0 3px var(--surface-deep),
+    0 0 0 5px var(--accent),
+    0 0 20px 6px var(--accent-glow);
+}
+
+.step-name {
+  display: -webkit-box;
+  margin-top: 10px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--text-faint);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.step-missing .step-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.unfinished-words {
+  display: flex;
+  flex: 1 1 210px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.unfinished-words h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.unfinished-words h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.unfinished-words h3 a:hover {
+  text-decoration: underline;
+}
+
+.unfinished-words p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-soft);
+}
+
+/* --------------------------------------------------------------------------
+ * Somebody met often
+ * ----------------------------------------------------------------------- */
+
+.familiar {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px 44px;
+  overflow: hidden;
+  padding: 30px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-window);
+  background:
+    linear-gradient(to right, transparent 30%, color-mix(in srgb, var(--accent) 22%, transparent)),
+    var(--panel-flat);
+}
+
+.familiar-photo {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  /* As wide as a portrait that tall may be before the face fills it. */
+  width: min(34%, 350px);
+  height: 100%;
+  object-fit: cover;
+  object-position: center 15%;
+  mask-image: linear-gradient(to right, transparent, #000 45%);
+}
+
+.familiar-words {
+  display: flex;
+  flex: 1 1 250px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  max-width: 340px;
+}
+
+.familiar-words h2 {
+  margin: 0;
+  font-size: clamp(26px, 2.6vw, 38px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.familiar-words p {
+  margin: 0;
+  color: var(--text-soft);
+}
+
+.familiar-words .button {
+  margin-top: 6px;
+}
+
+.familiar-kind {
+  font-size: 13.5px;
+}
+
+/* A row in the room between the words and the photo, whose own arrows stand
+   on either side of it. */
+.familiar-titles {
+  flex: 1 1 420px;
+  min-width: 0;
+  margin-right: min(30%, 330px);
+}
+
+/* --------------------------------------------------------------------------
+ * The gem
+ * ----------------------------------------------------------------------- */
+
+/* Out to both edges of the screen, like the banner. Its words are the light
+   kind over the picture whatever the theme. */
+.requests-rows > .gem {
+  position: relative;
+  isolation: isolate;
+  margin-inline: calc(-1 * var(--gutter));
+  padding: 56px var(--gutter);
+  background: var(--app-ground);
+  --surface-deep: var(--app-ground);
+  --text: var(--on-app-ground);
+  --text-soft: color-mix(in srgb, var(--on-app-ground) 80%, transparent);
+  --text-faint: color-mix(in srgb, var(--on-app-ground) 62%, transparent);
+  --surface-raised: color-mix(in srgb, var(--on-app-ground) 14%, var(--app-ground));
+  --surface-hover: color-mix(in srgb, var(--on-app-ground) 22%, var(--app-ground));
+  --border: color-mix(in srgb, var(--on-app-ground) 24%, transparent);
+  color: var(--text);
+}
+
+.gem-picture {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center var(--where-a-band-is-cut);
+}
+
+.gem::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--app-ground) 94%, transparent) 10%,
+    color-mix(in srgb, var(--app-ground) 74%, transparent) 40%,
+    color-mix(in srgb, var(--app-ground) 12%, transparent) 78%
+  );
+}
+
+.gem-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 620px;
+}
+
+.gem-words p {
+  margin: 0;
+}
+
+.gem-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  color: color-mix(in srgb, var(--attention) 65%, var(--on-app-ground));
+}
+
+.gem-overview {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15.5px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.gem-why {
+  font-size: 13.5px;
+  color: var(--text-soft);
+}
+
+/* In the order they are written on a phone too, where those of the banner are
+   not. */
+.gem .gem-words > * {
+  order: 0;
+}
+
+.gem .hero-buttons {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.gem .request-standing {
+  margin: 0;
+  padding: 0;
+}
+
+/* --------------------------------------------------------------------------
+ * The page of a title: why it should please, and where it is out
+ * ----------------------------------------------------------------------- */
+
+.title-panels {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  margin-bottom: var(--gap-section);
+}
+
+.known-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.known {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+}
+
+.known-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--surface-hover);
+  color: var(--accent-bright);
+}
+
+.known-mark:has(img) {
+  height: 60px;
+}
+
+.known-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.known-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--text-soft);
+}
+
+.known-words strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.known-off .known-mark {
+  color: var(--text-faint);
+}
+
+.known-off strong {
+  font-weight: 500;
+  color: var(--text-soft);
+}
+
+.known-list + .offered-source {
+  margin-top: var(--gap);
+}
+
+/* --------------------------------------------------------------------------
+ * Narrower
+ * ----------------------------------------------------------------------- */
+
+/* The name of the page and its tabs no longer rise into the band of the bar:
+   they take a line of their own over the field. */
+@media (max-width: 1359px) {
+  .hero-offered,
+  .hero-offered-awaited {
+    --field-room: calc(48px + 42px + 3 * var(--gap-wide));
+    --hero-height: min(max(calc(var(--banner-share) * 1vw), 680px), 92vh);
+  }
+}
+
+@media (max-width: 860px) {
+  .hero-offered,
+  .hero-offered-awaited {
+    --hero-height: clamp(520px, calc(var(--whole-height, 100dvh) * 0.78), 640px);
+  }
+
+  .hero-offered .hero-words {
+    max-width: 100%;
+  }
+
+  /* Four buttons do not go on a line of a phone: the two that say what to do
+     stay whole, and the ways in and out follow. */
+  .hero-offered .hero-buttons {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .hero-offered .hero-dots-slot {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .offered-why {
+    align-self: center;
+  }
+
+  .hero-offered .release-line {
+    align-self: center;
+    order: 3;
+  }
+
+  .familiar {
+    padding: 20px;
+  }
+
+  /* Beside the words, never under them. */
+  .familiar-words {
+    max-width: 62%;
+  }
+
+  .familiar-photo {
+    width: 46%;
+    height: 46%;
+    mask-image: linear-gradient(to right, transparent, #000 60%), linear-gradient(to top, transparent, #000 40%);
+    mask-composite: intersect;
+  }
+
+  .familiar-titles {
+    margin-right: 0;
+    flex-basis: 100%;
+  }
+
+  .gem::before {
+    background: color-mix(in srgb, var(--app-ground) 74%, transparent);
+  }
+
+  .gem .hero-title-drawn {
+    justify-content: flex-start;
+  }
+
+  .gem .hero-facts {
+    justify-content: flex-start;
+    text-align: left;
+  }
+}

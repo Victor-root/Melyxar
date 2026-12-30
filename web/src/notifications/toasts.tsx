@@ -48,6 +48,9 @@ export interface Toast {
   shownForMs?: number | null;
   /** Told when it is pressed, before it leads anywhere. */
   onOpen?: () => void;
+  /** What can be done about it from there, in a button of its own: taking
+   *  back what it says was done. */
+  action?: { words: string; run: () => void };
 }
 
 interface Shown extends Toast {
@@ -162,6 +165,18 @@ function ToastCard({ toast, onGone }: { toast: Shown; onGone: (id: number) => vo
         </Link>
       ) : (
         <span className="toast-words">{words}</span>
+      )}
+      {toast.action && (
+        <button
+          type="button"
+          className="button button-small toast-action"
+          onClick={() => {
+            toast.action?.run();
+            onGone(id);
+          }}
+        >
+          {toast.action.words}
+        </button>
       )}
       <button
         type="button"

@@ -291,6 +291,9 @@ function BehindTheDoor() {
               <Route path="/requests" element={<RequestsPage view="ask" />} />
               <Route path="/requests/mine" element={<RequestsPage view="mine" />} />
               <Route path="/requests/more/:catalogue" element={<RequestsPage view="more" />} />
+              <Route path="/requests/week" element={<RequestsPage view="week" />} />
+              <Route path="/requests/cinemas" element={<RequestsPage view="cinemas" />} />
+              <Route path="/requests/alike/:catalogue/:id" element={<RequestsPage view="alike" />} />
               <Route path="/requests/title/:catalogue/:id" element={<RequestTitlePage />} />
               <Route path="/requests/person/:id" element={<RequestPersonPage />} />
               <Route path="/requests/studio/:id" element={<RequestsPage view="studio" />} />

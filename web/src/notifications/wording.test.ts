@@ -125,6 +125,8 @@ describe("what a notification says", () => {
       poster: "https://pictures.invalid/x.jpg",
       named: "Salt Road (2019)",
     });
+    const early = sayNote(request({ what: "asked", by: "Sam", seasons: [], stage: "cinemas" }), t, "en");
+    expect(early.detail).toBe("requests.release.cinemas · A keeper and a lantern.");
     expect(posterOf(asked, said)).toEqual([{ url: "https://pictures.invalid/x.jpg", width: null, height: null }]);
     expect(posterOf({ ...asked, poster: [{ url: "mine", width: 1, height: 1 }] }, said)[0].url).toBe("mine");
   });
