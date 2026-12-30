@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { linesThatFit } from "./hero";
+import { linesThatFit } from "./banner";
 
 /** The height of one line as the banner really computes it: fourteen and a
  *  half points of text on a line and a half of it. */
