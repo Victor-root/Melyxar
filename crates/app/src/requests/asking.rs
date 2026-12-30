@@ -88,7 +88,12 @@ pub async fn ask<P: MetadataProvider>(
         other => other?,
     };
     moved(state);
-    telling::asked(state, &request, telling::poster_of(provider.as_ref(), &request)).await;
+    let release = state
+        .request_answers()
+        .release(provider.as_ref(), asking.catalogue, &details.external_id, provider_language(language))
+        .await;
+    let stage = release.ok().and_then(|release| release.stage);
+    telling::asked(state, &request, telling::poster_of(provider.as_ref(), &request), stage).await;
     Ok(request)
 }
 
@@ -128,6 +133,7 @@ mod tests {
         let provider = Arc::new(StandIn {
             films: vec![a_film("5", "Paper Moons")],
             series: Vec::new(),
+            ..StandIn::default()
         });
 
         assert!(matches!(
@@ -145,6 +151,7 @@ mod tests {
         Arc::new(StandIn {
             films: vec![a_film("1", "Amber Field")],
             series: vec![a_series("7", "Salt Road", &[(1, 8), (2, 10)])],
+            ..StandIn::default()
         })
     }
 
@@ -185,12 +192,32 @@ mod tests {
         assert!(told.notification.data.contains("\"by\":\"viewer\""));
         assert!(told.notification.data.contains("All about Amber Field."), "the synopsis comes along");
         assert!(told.notification.data.contains("https://pictures.invalid/1.jpg"), "and the poster");
+        assert!(!told.notification.data.contains("stage"), "a title out has nothing said of it");
 
         assert!(matches!(
             ask(&state, &provider(), &viewer, asking(Catalogue::Films, "1", &[]), "fr").await,
             Err(Trouble::Refused(Refused::AlreadyAsked))
         ));
         assert_eq!(mine(&state, &viewer).await.expect("read").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_title_still_in_cinemas_is_asked_for_at_once_and_told_as_such() {
+        let (_held, state, viewer) = requests_on().await;
+        state
+            .database()
+            .create_user("admin", None, &Permissions::administrator())
+            .await
+            .expect("account");
+        let mut line = follow(&state);
+        let provider = Arc::new(
+            StandIn::knowing(vec![a_film("1", "Amber Field")], Vec::new()).out("1", melyxar_metadata::Stage::InCinemas),
+        );
+        ask(&state, &provider, &viewer, asking(Catalogue::Films, "1", &[]), "fr").await.expect("asked");
+        let Change::Arrived { told, .. } = line.try_recv().expect("told").change else {
+            panic!("a notification arrives");
+        };
+        assert!(told.notification.data.contains("\"stage\":\"cinemas\""), "{}", told.notification.data);
     }
 
     #[tokio::test]

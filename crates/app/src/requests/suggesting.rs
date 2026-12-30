@@ -1,7 +1,6 @@
-//! What to suggest to an account that is about to ask for a title: the works
-//! the provider finds most popular in the genres this account watches most,
-//! and without a taste to go by, the most popular of all. Titles the
-//! libraries hold already are left out.
+//! The genres an account watches most, and what the provider has that is
+//! popular in them, or popular altogether for an account that watched
+//! nothing yet. Titles the libraries hold already are left out.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,8 +8,9 @@ use std::sync::Arc;
 use futures_util::future::join_all;
 use melyxar_core::user::User;
 use melyxar_database::taste::WatchedGenre;
-use melyxar_metadata::{Candidate, Genre, MetadataProvider};
+use melyxar_metadata::{Candidate, Genre, Listing, MetadataProvider};
 
+use super::dismissing::Aside;
 use super::search::{found_from, standing_of, Found};
 use super::{access, provider_language, Catalogue, Result};
 use crate::AppState;
@@ -20,17 +20,6 @@ const SHELVES: usize = 3;
 
 /// The most titles one shelf holds.
 const TITLES_PER_SHELF: usize = 18;
-
-/// How old a title has to be to be suggested, in days: six months. A title
-/// that recent is often not to be had anywhere yet, and asking for it only
-/// piles up requests nobody can answer.
-const OLD_ENOUGH_DAYS: i64 = 183;
-
-/// The day a title must have come out on or before to be suggested, written
-/// year, month, day.
-fn released_by(now: melyxar_core::time::Timestamp) -> String {
-    (now - time::Duration::days(OLD_ENOUGH_DAYS)).date().to_string()
-}
 
 /// One row of suggestions.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,30 +33,32 @@ pub struct Shelf {
     pub found: Vec<Found>,
 }
 
-/// A genre worth suggesting from, and how much it is watched.
+/// A genre an account watches, as the provider knows it, and how much it is
+/// watched.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Pick {
-    catalogue: Catalogue,
-    genre_id: String,
-    name: String,
+pub(super) struct Pick {
+    pub catalogue: Catalogue,
+    pub genre_id: String,
+    pub name: String,
     titles: i64,
 }
 
-fn catalogue_of_kind(kind: &str) -> Catalogue {
+/// The catalogue a kind of work is looked up in.
+pub(super) fn catalogue_of_kind(kind: &str) -> Catalogue {
     match kind {
         "series" => Catalogue::Series,
         _ => Catalogue::Films,
     }
 }
 
-/// The genres to suggest from. What an account watched is told in the words
+/// The genres watched, the most watched first. What an account watched is told in the words
 /// of the library it was watched in, so each name is looked up in the genres
 /// of that language to find which genre of the provider it is; the same genre
 /// watched under two languages counts once, added up. The name shown is the
 /// one in the language asked for.
 fn picks(
     taste: &[WatchedGenre],
-    lists: &HashMap<(Catalogue, String), Vec<Genre>>,
+    lists: &HashMap<(Catalogue, String), Arc<Vec<Genre>>>,
     shown_in: &str,
 ) -> Vec<Pick> {
     let mut found: HashMap<(Catalogue, String), Pick> = HashMap::new();
@@ -101,8 +92,42 @@ fn picks(
             .then_with(|| one.name.cmp(&other.name))
             .then_with(|| (one.catalogue as u8).cmp(&(other.catalogue as u8)))
     });
-    picks.truncate(SHELVES);
     picks
+}
+
+/// The genres this account watches, the most watched first, named in the
+/// language asked for.
+pub(super) async fn favourite_genres<P: MetadataProvider>(
+    state: &AppState,
+    provider: &P,
+    who: &User,
+    shown_in: &str,
+) -> Result<Vec<Pick>> {
+    let taste = state.database().watched_genres(who.id).await?;
+    let mut needed: Vec<(Catalogue, String)> = Vec::new();
+    for watched in &taste {
+        let catalogue = catalogue_of_kind(&watched.kind);
+        for language in [watched.language.as_str(), shown_in] {
+            let key = (catalogue, language.to_string());
+            if !needed.contains(&key) {
+                needed.push(key);
+            }
+        }
+    }
+    let answers = join_all(
+        needed
+            .iter()
+            .map(|(catalogue, language)| state.request_answers().genres(provider, *catalogue, language)),
+    )
+    .await;
+    // A genre list the provider would not give leaves the genres written in
+    // that language unmatched, and what is left still says a taste.
+    let lists: HashMap<(Catalogue, String), Arc<Vec<Genre>>> = needed
+        .into_iter()
+        .zip(answers)
+        .filter_map(|(key, list)| Some((key, list.ok()?)))
+        .collect();
+    Ok(picks(&taste, &lists, shown_in))
 }
 
 /// Shelves of titles to ask for, for this account.
@@ -114,34 +139,18 @@ pub async fn suggestions<P: MetadataProvider>(
 ) -> Result<Vec<Shelf>> {
     access::require_a_look(state, who).await?;
     let shown_in = provider_language(language);
-    let taste = state.database().watched_genres(who.id).await?;
+    let mut picks = favourite_genres(state, provider.as_ref(), who, shown_in).await?;
+    picks.truncate(SHELVES);
 
-    let mut needed: Vec<(Catalogue, String)> = Vec::new();
-    for watched in &taste {
-        let catalogue = catalogue_of_kind(&watched.kind);
-        for language in [watched.language.as_str(), shown_in] {
-            let key = (catalogue, language.to_string());
-            if !needed.contains(&key) {
-                needed.push(key);
-            }
-        }
-    }
-    let answers = join_all(needed.iter().map(|(catalogue, language)| provider.genres(*catalogue, language))).await;
-    // A genre list the provider would not give leaves the genres written in
-    // that language unmatched, and what is left still makes a suggestion.
-    let lists: HashMap<(Catalogue, String), Vec<Genre>> = needed
-        .into_iter()
-        .zip(answers)
-        .filter_map(|(key, list)| Some((key, list.ok()?)))
-        .collect();
-    let picks = picks(&taste, &lists, shown_in);
-
-    let cutoff = released_by(melyxar_core::time::now());
+    let popular = |catalogue: Catalogue, genre: Option<String>| async move {
+        let what = Listing::Popular { catalogue, genre: genre.as_deref() };
+        state.request_answers().listed(provider.as_ref(), what, 1, shown_in).await
+    };
     let mut taken: Vec<Taken> = Vec::new();
     if picks.is_empty() {
         let (films, series) = tokio::join!(
-            provider.popular(Catalogue::Films, None, &cutoff, 1, shown_in),
-            provider.popular(Catalogue::Series, None, &cutoff, 1, shown_in),
+            popular(Catalogue::Films, None),
+            popular(Catalogue::Series, None),
         );
         for (catalogue, candidates) in [(Catalogue::Films, films?), (Catalogue::Series, series?)] {
             taken.push(Taken { genre: None, genre_id: None, catalogue, candidates });
@@ -150,7 +159,7 @@ pub async fn suggestions<P: MetadataProvider>(
         let answers = join_all(
             picks
                 .iter()
-                .map(|pick| provider.popular(pick.catalogue, Some(&pick.genre_id), &cutoff, 1, shown_in)),
+                .map(|pick| popular(pick.catalogue, Some(pick.genre_id.clone()))),
         )
         .await;
         for (pick, answer) in picks.into_iter().zip(answers) {
@@ -174,7 +183,7 @@ pub async fn suggestions<P: MetadataProvider>(
             genre: shelf.genre,
             genre_id: shelf.genre_id,
             catalogue: shelf.catalogue,
-            found: not_held(shelf.candidates, &standing, who, provider.as_ref())
+            found: not_held(&shelf.candidates, &standing, who, provider.as_ref())
                 .into_iter()
                 .take(TITLES_PER_SHELF)
                 .collect(),
@@ -189,48 +198,51 @@ struct Taken {
     genre: Option<String>,
     genre_id: Option<String>,
     catalogue: Catalogue,
-    candidates: Vec<Candidate>,
+    candidates: Arc<Vec<Candidate>>,
 }
 
 /// The titles of an answer the libraries do not hold, each with where it
 /// stands.
 fn not_held<P: MetadataProvider>(
-    candidates: Vec<Candidate>,
+    candidates: &[Candidate],
     standing: &super::search::Standing,
     who: &User,
     provider: &P,
 ) -> Vec<Found> {
     candidates
-        .into_iter()
-        .map(|candidate| found_from(candidate, standing, who, provider))
+        .iter()
+        .map(|candidate| found_from(candidate.clone(), standing, who, provider))
         .filter(|found| found.held.is_none())
         .collect()
 }
 
-/// One page of the most popular titles of a catalogue, in a genre when one is
-/// named: what "see more" under a shelf opens. Past the last page there is
-/// nothing.
+/// One page of a list of the provider, which "see all" opens. What is here or
+/// was put aside is left out, but of the list that says what everybody looks
+/// at. Past the last page there is nothing.
 pub async fn more<P: MetadataProvider>(
     state: &AppState,
     provider: &Arc<P>,
     who: &User,
-    catalogue: Catalogue,
-    genre_id: Option<&str>,
+    what: Listing<'_>,
     page: u32,
     language: &str,
 ) -> Result<Vec<Found>> {
     access::require_a_look(state, who).await?;
-    let candidates = provider
-        .popular(
-            catalogue,
-            genre_id,
-            &released_by(melyxar_core::time::now()),
-            page.max(1),
-            provider_language(language),
-        )
+    let candidates = state
+        .request_answers()
+        .listed(provider.as_ref(), what, page.max(1), provider_language(language))
         .await?;
     let standing = standing_of(state, who, &candidates).await?;
-    Ok(not_held(candidates, &standing, who, provider.as_ref()))
+    if what == Listing::ThisWeek {
+        return Ok(candidates
+            .iter()
+            .map(|candidate| found_from(candidate.clone(), &standing, who, provider.as_ref()))
+            .collect());
+    }
+    let aside = Aside::of(state, who).await?;
+    let mut found = not_held(&candidates, &standing, who, provider.as_ref());
+    found.retain(|one| !aside.holds(&one.candidate));
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -254,11 +266,13 @@ mod tests {
         }
     }
 
-    fn list(entries: &[(&str, &str)]) -> Vec<Genre> {
-        entries
-            .iter()
-            .map(|(id, name)| Genre { id: id.to_string(), name: name.to_string() })
-            .collect()
+    fn list(entries: &[(&str, &str)]) -> Arc<Vec<Genre>> {
+        Arc::new(
+            entries
+                .iter()
+                .map(|(id, name)| Genre { id: id.to_string(), name: name.to_string() })
+                .collect(),
+        )
     }
 
     #[test]
@@ -308,12 +322,6 @@ mod tests {
         assert_eq!(picked[0].catalogue, Catalogue::Series);
     }
 
-    #[test]
-    fn a_title_has_to_be_six_months_old() {
-        let now = time::macros::datetime!(2026-10-05 12:00 UTC);
-        assert_eq!(released_by(now), "2026-04-05");
-    }
-
     #[tokio::test]
     async fn an_account_is_suggested_what_it_watches_without_what_is_here() {
         let (_held, state, viewer) = requests_on().await;
@@ -346,7 +354,7 @@ mod tests {
         scary.genres = vec!["Horror".to_string()];
         let mut funny = a_film("2", "Funny");
         funny.genres = vec!["Comedy".to_string()];
-        let provider = Arc::new(StandIn { films: vec![scary, funny], series: Vec::new() });
+        let provider = Arc::new(StandIn::knowing(vec![scary, funny], Vec::new()));
 
         let shelves = suggestions(&state, &provider, &viewer, "en").await.expect("suggested");
         assert_eq!(shelves.len(), 1);
@@ -365,6 +373,7 @@ mod tests {
         let provider = Arc::new(StandIn {
             films: vec![a_film("1", "Scary"), a_film("2", "Funny")],
             series: vec![crate::requests::testing::a_series("3", "Long", &[])],
+            ..StandIn::default()
         });
         let shelves = suggestions(&state, &provider, &viewer, "en").await.expect("suggested");
         assert_eq!(shelves.len(), 2, "one shelf of films and one of series");
@@ -378,15 +387,20 @@ mod tests {
         let (_held, state, viewer) = requests_on().await;
         let mut scary = a_film("1", "Scary");
         scary.genres = vec!["Horror".to_string()];
-        let provider = Arc::new(StandIn { films: vec![scary, a_film("2", "Funny")], series: Vec::new() });
+        let provider = Arc::new(StandIn::knowing(vec![scary, a_film("2", "Funny")], Vec::new()));
 
-        let first = more(&state, &provider, &viewer, Catalogue::Films, Some("Horror"), 1, "en")
-            .await
-            .expect("read");
+        let horror = Listing::Popular { catalogue: Catalogue::Films, genre: Some("Horror") };
+        let first = more(&state, &provider, &viewer, horror, 1, "en").await.expect("read");
         assert_eq!(first.iter().map(|one| one.candidate.title.as_str()).collect::<Vec<_>>(), vec!["Scary"]);
-        let second = more(&state, &provider, &viewer, Catalogue::Films, Some("Horror"), 2, "en")
+        assert!(more(&state, &provider, &viewer, horror, 2, "en").await.expect("read").is_empty());
+
+        state
+            .database()
+            .dismiss_title(viewer.id, "films", "1", melyxar_core::time::now())
             .await
-            .expect("read");
-        assert!(second.is_empty());
+            .expect("dismissed");
+        assert!(more(&state, &provider, &viewer, horror, 1, "en").await.expect("read").is_empty());
+        let week = more(&state, &provider, &viewer, Listing::ThisWeek, 1, "en").await.expect("read");
+        assert_eq!(week.len(), 2, "what everybody looks at is told whole");
     }
 }

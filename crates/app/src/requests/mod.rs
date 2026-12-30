@@ -7,14 +7,20 @@
 //! See the decisions on title requests in `docs/architecture/README.md`.
 
 pub mod access;
+pub(crate) mod answers;
 pub mod asking;
 pub mod deciding;
+pub mod dismissing;
+mod leading;
 pub mod live;
+pub mod releases;
 pub mod rounds;
 mod rules;
 pub mod search;
+pub mod showcase;
 pub mod suggesting;
 pub mod title;
+pub mod why;
 pub mod works;
 #[cfg(test)]
 mod testing;

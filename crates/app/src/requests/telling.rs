@@ -4,7 +4,7 @@
 //! technical journal.
 
 use melyxar_core::id::UserId;
-use melyxar_metadata::MetadataProvider;
+use melyxar_metadata::{MetadataProvider, Stage};
 use melyxar_database::requests::TitleRequest;
 
 use crate::notifications::{send, Audience, Level, Outgoing, RequestNews, Said};
@@ -61,8 +61,14 @@ fn cut_short(text: &str) -> String {
 }
 
 /// Tells the administrators an account asked for a title, the one who asked
-/// included when it is one: it may be the only administrator.
-pub(super) async fn asked(state: &AppState, request: &TitleRequest, poster: Option<String>) {
+/// included when it is one: it may be the only administrator. One not out here
+/// yet is told as such.
+pub(super) async fn asked(
+    state: &AppState,
+    request: &TitleRequest,
+    poster: Option<String>,
+    stage: Option<Stage>,
+) {
     let administrators = match state.database().list_users().await {
         Ok(users) => users
             .into_iter()
@@ -77,6 +83,7 @@ pub(super) async fn asked(state: &AppState, request: &TitleRequest, poster: Opti
     let news = RequestNews::Asked {
         by: request.user_name.clone(),
         seasons: request.seasons.clone(),
+        stage: stage.filter(|stage| *stage != Stage::Out).map(|stage| stage.as_str().to_string()),
     };
     tell(state, request, poster, news, Level::News, administrators).await;
 }

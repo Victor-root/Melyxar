@@ -10,6 +10,8 @@ use std::future::Future;
 use melyxar_core::time::Millis;
 use melyxar_core::work::{SeasonLength, SeriesStatus};
 
+use crate::releases::Release;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
     /// The provider could not be reached, or did not answer in time. Worth
@@ -72,6 +74,28 @@ pub enum Whose<'a> {
     Saga(&'a str),
 }
 
+/// A list the provider keeps of its works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing<'a> {
+    /// The most popular of a catalogue, in one genre when one is named.
+    Popular {
+        catalogue: Catalogue,
+        genre: Option<&'a str>,
+    },
+    /// Well thought of by the few who rated them, in one genre when one is
+    /// named.
+    LittleKnown {
+        catalogue: Catalogue,
+        genre: Option<&'a str>,
+    },
+    /// What is looked at most this week, films and series together.
+    ThisWeek,
+    /// The films cinemas show, in the country that goes with the language.
+    InCinemas,
+    /// What goes with one work, by the people who liked both.
+    Alike { catalogue: Catalogue, id: &'a str },
+}
+
 /// One studio, and what the provider calls it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Studio {
@@ -104,6 +128,9 @@ pub struct Candidate {
     /// How sure the provider is, on its own scale. Only ever used to order
     /// candidates against each other, never as a threshold.
     pub popularity: f64,
+    /// What people thought of it, out of ten, and how many said so.
+    pub rating: f64,
+    pub votes: i64,
 }
 
 /// What a picture is for.
@@ -231,6 +258,8 @@ impl Details {
             overview: self.overview.clone(),
             poster_path: self.poster_path.clone(),
             popularity: 0.0,
+            rating: self.community_rating.unwrap_or_default(),
+            votes: 0,
         }
     }
 }
@@ -446,18 +475,22 @@ pub trait MetadataProvider: Send + Sync {
         language: &str,
     ) -> impl Future<Output = Result<Vec<Genre>>> + Send;
 
-    /// The most popular works of one catalogue, narrowed to one genre when
-    /// one is named: what is worth suggesting to somebody who watches it.
-    /// Only works out on or before the day given, written year, month, day.
-    /// Read a page at a time, the first being page one.
-    fn popular(
+    /// One of the lists the provider keeps, a page at a time, the first being
+    /// page one. Past the last there is nothing.
+    fn listed(
         &self,
-        catalogue: Catalogue,
-        genre_id: Option<&str>,
-        released_by: &str,
+        what: Listing<'_>,
         page: u32,
         language: &str,
     ) -> impl Future<Output = Result<Vec<Candidate>>> + Send;
+
+    /// Where one work is out, in the country that goes with the language.
+    fn release(
+        &self,
+        catalogue: Catalogue,
+        external_id: &str,
+        language: &str,
+    ) -> impl Future<Output = Result<Release>> + Send;
 }
 
 #[cfg(test)]

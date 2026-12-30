@@ -237,6 +237,7 @@ mod tests {
         let provider = Arc::new(StandIn {
             films: vec![a_film("5", "Paper Moons")],
             series: vec![a_series("7", "Salt Road", &[(1, 8), (2, 10)])],
+            ..StandIn::default()
         });
         let held_for = |who: &User| {
             let state = state.clone();
@@ -317,6 +318,7 @@ mod tests {
         let provider = Arc::new(StandIn {
             films: vec![a_film("1", "Amber Field"), a_film("2", "Salt Road"), a_film("3", "Ash")],
             series: vec![a_series("1", "Amber Field", &[])],
+            ..StandIn::default()
         });
         let found = look_for(&state, &provider, &viewer, "amber", "fr").await.expect("found");
         let by = |catalogue: Catalogue, id: &str| {
@@ -353,6 +355,7 @@ mod tests {
         let provider = Arc::new(StandIn {
             films: Vec::new(),
             series: vec![a_series("7", "Salt Road", &[(1, 8), (2, 10)])],
+            ..StandIn::default()
         });
         let seasons = seasons_of(&state, &provider, &viewer, "7", "fr").await.expect("read");
         assert_eq!(

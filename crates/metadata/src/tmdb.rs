@@ -13,10 +13,11 @@ use melyxar_core::work::{SeasonLength, SeriesStatus};
 use serde::Deserialize;
 
 use crate::provider::{
-    Candidate, Catalogue, Collection, Credit, Details, EpisodeDetails, Genre, MetadataProvider,
+    Candidate, Catalogue, Collection, Credit, Details, EpisodeDetails, Genre, Listing, MetadataProvider,
     OfferedPicture, PersonDetails, PictureKind, ProviderError, Result, SeasonDetails, Studio, Trailer,
     Whose,
 };
+use crate::releases::{release_from, RawWhereOut, Release};
 
 const BASE_URL: &str = "https://api.themoviedb.org/3";
 
@@ -459,41 +460,57 @@ impl MetadataProvider for TmdbProvider {
         Ok(genres_from(listed))
     }
 
-    async fn popular(
-        &self,
-        catalogue: Catalogue,
-        genre_id: Option<&str>,
-        released_by: &str,
-        page: u32,
-        language: &str,
-    ) -> Result<Vec<Candidate>> {
-        let mut query = vec![
-            // The two catalogues date a release under different words.
-            (
-                match catalogue {
-                    Catalogue::Films => "primary_release_date.lte",
-                    Catalogue::Series => "first_air_date.lte",
-                },
-                released_by.to_string(),
+    async fn listed(&self, what: Listing<'_>, page: u32, language: &str) -> Result<Vec<Candidate>> {
+        let mut query = vec![("language", language.to_string()), ("page", page.to_string())];
+        let (road, catalogue) = match what {
+            Listing::Popular { catalogue, genre } => {
+                query.extend([
+                    ("sort_by", "popularity.desc".to_string()),
+                    ("include_adult", "false".to_string()),
+                    // A work few people rated is popular only by accident.
+                    ("vote_count.gte", MOST_OBSCURE_VOTES.to_string()),
+                ]);
+                query.extend(genre.map(|genre| ("with_genres", genre.to_string())));
+                (format!("/discover/{}", road_of(catalogue)), Some(catalogue))
+            }
+            Listing::LittleKnown { catalogue, genre } => {
+                query.extend([
+                    ("sort_by", "vote_average.desc".to_string()),
+                    ("include_adult", "false".to_string()),
+                    ("vote_average.gte", LITTLE_KNOWN_RATING.to_string()),
+                    ("vote_count.gte", LITTLE_KNOWN_VOTES.start().to_string()),
+                    ("vote_count.lte", LITTLE_KNOWN_VOTES.end().to_string()),
+                    ("without_genres", NOT_A_STORY.to_string()),
+                ]);
+                query.extend(genre.map(|genre| ("with_genres", genre.to_string())));
+                (format!("/discover/{}", road_of(catalogue)), Some(catalogue))
+            }
+            Listing::ThisWeek => ("/trending/all/week".to_string(), None),
+            Listing::InCinemas => {
+                query.push(("region", country_for_language(language).to_string()));
+                ("/movie/now_playing".to_string(), Some(Catalogue::Films))
+            }
+            Listing::Alike { catalogue, id } => (
+                format!("/{}/{}/recommendations", road_of(catalogue), a_number(id)?),
+                Some(catalogue),
             ),
-            ("language", language.to_string()),
-            ("page", page.to_string()),
-            ("sort_by", "popularity.desc".to_string()),
-            ("include_adult", "false".to_string()),
-            // A work few people rated is popular only by accident.
-            ("vote_count.gte", MOST_OBSCURE_VOTES.to_string()),
-        ];
-        if let Some(genre_id) = genre_id {
-            query.push(("with_genres", genre_id.to_string()));
-        }
-        let found: SearchResponse = self
-            .get(&format!("/discover/{}", road_of(catalogue)), &query)
+        };
+        let found: MixedResponse = self.get(&road, &query).await?;
+        Ok(works_listed(found, catalogue))
+    }
+
+    async fn release(&self, catalogue: Catalogue, external_id: &str, language: &str) -> Result<Release> {
+        let extras = match catalogue {
+            Catalogue::Films => "release_dates,watch/providers",
+            Catalogue::Series => "watch/providers",
+        };
+        let raw: RawWhereOut = self
+            .get(
+                &format!("/{}/{}", road_of(catalogue), a_number(external_id)?),
+                &[("append_to_response", extras.to_string())],
+            )
             .await?;
-        Ok(found
-            .results
-            .into_iter()
-            .map(|raw| candidate_from(raw, catalogue))
-            .collect())
+        Ok(release_from(raw, catalogue, country_for_language(language), melyxar_core::time::now()))
     }
 }
 
@@ -531,6 +548,15 @@ const GUESTS_ONLY: [i64; 2] = [10767, 10763];
 /// The fewest votes a work needs to be suggested.
 const MOST_OBSCURE_VOTES: u32 = 200;
 
+/// What a little known work worth telling about is rated at least, and by how
+/// many: fewer say too little, more have already told everybody.
+const LITTLE_KNOWN_RATING: f64 = 7.4;
+const LITTLE_KNOWN_VOTES: std::ops::RangeInclusive<u32> = 150..=1500;
+
+/// Documentaries, concerts and television films, which people rate as fans of
+/// what they are about.
+const NOT_A_STORY: &str = "99,10402,10770";
+
 /// A failure reduced to something worth logging.
 ///
 /// The whole message of a request failure carries the address, and the address
@@ -551,6 +577,13 @@ fn short_reason(error: &impl std::error::Error) -> String {
 struct SearchResponse {
     #[serde(default)]
     results: Vec<RawMovie>,
+}
+
+/// An answer whose works may come from either catalogue.
+#[derive(Debug, Deserialize)]
+struct MixedResponse {
+    #[serde(default)]
+    results: Vec<RawMixedWork>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -620,6 +653,10 @@ struct RawMovie {
     poster_path: Option<String>,
     #[serde(default)]
     popularity: f64,
+    #[serde(default)]
+    vote_average: f64,
+    #[serde(default)]
+    vote_count: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -896,6 +933,8 @@ fn candidate_from(raw: RawMovie, catalogue: Catalogue) -> Candidate {
         overview: raw.overview.filter(|value| !value.trim().is_empty()),
         poster_path: raw.poster_path,
         popularity: raw.popularity,
+        rating: raw.vote_average,
+        votes: raw.vote_count,
     }
 }
 
@@ -922,13 +961,15 @@ struct RawPerson {
 #[derive(Debug, Deserialize)]
 struct RawWorksOfSomebody {
     #[serde(default)]
-    cast: Vec<RawWorkOfSomebody>,
+    cast: Vec<RawMixedWork>,
     #[serde(default)]
-    crew: Vec<RawWorkOfSomebody>,
+    crew: Vec<RawMixedWork>,
 }
 
+/// One work in an answer that says of each which catalogue it is from, and
+/// what somebody did on it when it is about them.
 #[derive(Debug, Deserialize)]
-struct RawWorkOfSomebody {
+struct RawMixedWork {
     #[serde(flatten)]
     work: RawMovie,
     #[serde(default)]
@@ -939,6 +980,17 @@ struct RawWorkOfSomebody {
     adult: bool,
     #[serde(default)]
     genre_ids: Vec<i64>,
+}
+
+impl RawMixedWork {
+    /// Nothing for what is no work, like a person.
+    fn catalogue(&self) -> Option<Catalogue> {
+        match self.media_type.as_deref()? {
+            "movie" => Some(Catalogue::Films),
+            "tv" => Some(Catalogue::Series),
+            _ => None,
+        }
+    }
 }
 
 /// The films of a saga.
@@ -1000,6 +1052,20 @@ fn part_of(job: &str) -> Option<&'static str> {
     })
 }
 
+/// The works of a list, all of one catalogue when the question was, and each
+/// saying which otherwise. Adult works are left out, as they are of a search.
+fn works_listed(found: MixedResponse, catalogue: Option<Catalogue>) -> Vec<Candidate> {
+    found
+        .results
+        .into_iter()
+        .filter(|work| !work.adult)
+        .filter_map(|work| {
+            let catalogue = catalogue.or_else(|| work.catalogue())?;
+            Some(candidate_from(work.work, catalogue))
+        })
+        .collect()
+}
+
 /// The works somebody played in or had one of the shown parts in, each once,
 /// newest first and the best known first within a year.
 ///
@@ -1018,11 +1084,7 @@ fn works_of_somebody(raw: RawWorksOfSomebody) -> Vec<Candidate> {
         .chain(made)
         .filter(|work| !work.adult && !work.genre_ids.iter().any(|genre| GUESTS_ONLY.contains(genre)))
         .filter_map(|work| {
-            let catalogue = match work.media_type.as_deref()? {
-                "movie" => Catalogue::Films,
-                "tv" => Catalogue::Series,
-                _ => return None,
-            };
+            let catalogue = work.catalogue()?;
             Some(candidate_from(work.work, catalogue))
         })
         .filter(|work| seen.insert((work.catalogue, work.external_id.clone())))
@@ -1728,6 +1790,29 @@ mod tests {
             "Harbour Trilogy"
         );
         assert_eq!(film.original_language.as_deref(), Some("eng"));
+    }
+
+    #[test]
+    fn a_list_of_both_catalogues_leaves_out_what_is_no_work() {
+        let answer = || -> MixedResponse {
+            serde_json::from_value(serde_json::json!({"results": [
+                {"id": 1, "title": "Salt Road", "media_type": "movie", "vote_average": 7.5, "vote_count": 320},
+                {"id": 2, "name": "Night Ferry", "media_type": "tv"},
+                {"id": 3, "name": "Ada Moss", "media_type": "person"},
+                {"id": 4, "title": "Not Here", "media_type": "movie", "adult": true},
+            ]}))
+            .expect("the answer parses")
+        };
+        let told: Vec<(Catalogue, String)> = works_listed(answer(), None)
+            .into_iter()
+            .map(|work| (work.catalogue, work.title))
+            .collect();
+        assert_eq!(
+            told,
+            [(Catalogue::Films, "Salt Road".to_string()), (Catalogue::Series, "Night Ferry".to_string())]
+        );
+        let first = &works_listed(answer(), None)[0];
+        assert_eq!((first.rating, first.votes), (7.5, 320));
     }
 
     #[test]

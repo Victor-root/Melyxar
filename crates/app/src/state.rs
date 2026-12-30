@@ -77,6 +77,8 @@ struct Inner {
     notifications: crate::notifications::live::Outbox,
     /// Where every page is told the title requests moved.
     requests: crate::requests::live::Moved,
+    /// What the provider answered lately about titles to ask for.
+    request_answers: crate::requests::answers::Answers,
     /// Where every page is told how it looks moved.
     looks: crate::looks::Outbox,
     /// Where every page of an account is told its marks moved.
@@ -159,6 +161,7 @@ impl AppState {
                 schedule: crate::schedule::Running::default(),
                 notifications: crate::notifications::live::Outbox::default(),
                 requests: crate::requests::live::Moved::default(),
+                request_answers: crate::requests::answers::Answers::default(),
                 looks: crate::looks::Outbox::default(),
                 mark_moves: crate::marks::Moves::default(),
                 maintenance: crate::maintenance::Held::default(),
@@ -191,6 +194,10 @@ impl AppState {
 
     pub(crate) fn requests(&self) -> &crate::requests::live::Moved {
         &self.inner.requests
+    }
+
+    pub(crate) fn request_answers(&self) -> &crate::requests::answers::Answers {
+        &self.inner.request_answers
     }
 
     pub(crate) fn looks(&self) -> &crate::looks::Outbox {

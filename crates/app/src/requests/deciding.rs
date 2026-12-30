@@ -132,6 +132,7 @@ mod tests {
         let provider = StandIn {
             films: vec![a_film("1", "Amber Field")],
             series: Vec::new(),
+            ..StandIn::default()
         };
         state
             .database()
@@ -171,6 +172,7 @@ mod tests {
         let provider = Arc::new(StandIn {
             films: vec![a_film("1", "Amber Field"), a_film("2", "Salt Road")],
             series: Vec::new(),
+            ..StandIn::default()
         });
         for (who, id) in [(&viewer, "1"), (&other, "1"), (&other, "2")] {
             let asking = Asking {

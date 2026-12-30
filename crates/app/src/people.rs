@@ -123,9 +123,10 @@ mod tests {
     use melyxar_core::work::WorkKind;
     use melyxar_database::metadata::{CreditRecord, IdentifiedWork};
     use melyxar_metadata::provider::{
-        Candidate, Catalogue, Details, Genre, OfferedPicture, PersonDetails, ProviderError,
+        Candidate, Catalogue, Details, Genre, Listing, OfferedPicture, PersonDetails, ProviderError,
         Result as Answer, SeasonDetails, Whose,
     };
+    use melyxar_metadata::Release;
     use std::path::PathBuf;
     use std::sync::Mutex;
 
@@ -209,7 +210,11 @@ mod tests {
             Err(nothing_else())
         }
 
-        async fn popular(&self, _: Catalogue, _: Option<&str>, _: &str, _: u32, _: &str) -> Answer<Vec<Candidate>> {
+        async fn listed(&self, _: Listing<'_>, _: u32, _: &str) -> Answer<Vec<Candidate>> {
+            Err(nothing_else())
+        }
+
+        async fn release(&self, _: Catalogue, _: &str, _: &str) -> Answer<Release> {
             Err(nothing_else())
         }
     }

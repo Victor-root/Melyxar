@@ -99,6 +99,10 @@ pub enum RequestNews {
         by: String,
         /// The seasons asked for; none for a film or a whole series.
         seasons: Vec<i32>,
+        /// How far from being out it was when it was asked for: abroad,
+        /// cinemas or coming. Nothing for a title out, or nobody could tell.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage: Option<String>,
     },
     Accepted,
     Refused {

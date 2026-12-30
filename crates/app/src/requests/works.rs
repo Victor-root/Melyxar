@@ -79,6 +79,7 @@ mod tests {
         let provider = Arc::new(StandIn {
             films: vec![a_film("5", "Salt Road"), a_film("6", "Night Ferry")],
             series: vec![a_series("5", "Distant Signal", &[(1, 8)])],
+            ..StandIn::default()
         });
 
         let ada = somebody(&state, &provider, &viewer, "42", "fr").await.expect("read");
@@ -100,7 +101,7 @@ mod tests {
     #[tokio::test]
     async fn an_account_that_may_not_ask_reads_nothing() {
         let (_held, state, _) = requests_on().await;
-        let provider = Arc::new(StandIn { films: vec![a_film("5", "Salt Road")], series: Vec::new() });
+        let provider = Arc::new(StandIn::knowing(vec![a_film("5", "Salt Road")], Vec::new()));
         let other = state
             .database()
             .create_user("other", None, &Permissions::viewer())

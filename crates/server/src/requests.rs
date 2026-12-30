@@ -5,19 +5,26 @@
 //! Translation only: what may be asked and what becomes of a request is the
 //! app's to decide.
 
+use std::collections::HashMap;
+
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use melyxar_app::metadata::{MetadataProvider, Whose};
+use melyxar_app::metadata::{Details, Listing, MetadataProvider, Release, Whose};
+use melyxar_app::picture::StoredImage;
 use melyxar_app::requests::access::Asker;
 use melyxar_app::requests::asking::Asking;
 use melyxar_app::requests::deciding::Waiting;
 use melyxar_app::requests::search::{Found, SeasonChoice, POSTER_WIDTH};
+use melyxar_app::requests::showcase::{Because, PutForward, Step, Unfinished};
+use melyxar_app::requests::why::{MetPerson, Reason};
 use melyxar_app::requests::{catalogue_of, word_of, Catalogue, Decision, TitleRequest};
 use melyxar_app::AppState;
+use melyxar_core::id::WorkId;
 use serde::{Deserialize, Serialize};
 
 use crate::account::{Administrator, Viewer};
+use crate::catalogue::{image_view, ImageView};
 use crate::error::{Result, ServerError};
 use crate::identifiers::{parse_account, parse_request};
 use crate::jobs::provider_of;
@@ -28,6 +35,12 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/requests/{id}", axum::routing::delete(withdraw))
         .route("/api/v1/requests/access", get(access))
         .route("/api/v1/requests/search", get(search))
+        .route("/api/v1/requests/showcase", get(showcase))
+        .route("/api/v1/requests/cinemas", get(cinemas))
+        .route("/api/v1/requests/week", get(week))
+        .route("/api/v1/requests/alike/{catalogue}/{id}", get(alike))
+        .route("/api/v1/requests/releases", get(releases))
+        .route("/api/v1/requests/aside/{catalogue}/{id}", put(put_aside).delete(take_back))
         .route("/api/v1/requests/suggestions", get(suggestions))
         .route("/api/v1/requests/popular", get(popular))
         .route("/api/v1/requests/series/{id}/seasons", get(seasons))
@@ -161,6 +174,77 @@ fn found_view(found: Found) -> FoundView {
 const BIG_POSTER_WIDTH: u32 = 780;
 const BACKDROP_WIDTH: u32 = 1280;
 
+/// How wide the title drawn as the title itself draws it is asked for.
+const LOGO_WIDTH: u32 = 500;
+
+/// Whole minutes, as a page says how long a title runs.
+fn minutes_of(details: &Details) -> Option<i64> {
+    details.runtime.map(|runtime| runtime.get() / 60_000)
+}
+
+fn trailers_of(details: &Details) -> Vec<String> {
+    details.trailers.iter().filter_map(|trailer| trailer.watch_url()).collect()
+}
+
+/// Where a title is out, in the country it was asked for.
+#[derive(Debug, Serialize)]
+struct ReleaseView {
+    /// Two letters.
+    country: &'static str,
+    /// out, abroad, cinemas or coming; nothing when nobody can tell.
+    stage: Option<&'static str>,
+    streaming: Vec<String>,
+    on_demand: Vec<String>,
+    on_disc: bool,
+}
+
+fn release_view(release: &Release) -> ReleaseView {
+    ReleaseView {
+        country: release.country,
+        stage: release.stage.map(|stage| stage.as_str()),
+        streaming: release.streaming.clone(),
+        on_demand: release.on_demand.clone(),
+        on_disc: release.on_disc,
+    }
+}
+
+fn posters_of(posters: &HashMap<WorkId, Vec<StoredImage>>, work: WorkId) -> Vec<ImageView> {
+    posters.get(&work).into_iter().flatten().map(image_view).collect()
+}
+
+/// One reason a title should please this account.
+#[derive(Debug, Serialize)]
+#[serde(tag = "for", rename_all = "snake_case")]
+enum ReasonView {
+    /// Somebody of it met in titles watched.
+    Director(MetView),
+    Actor(MetView),
+    Genres { names: Vec<String> },
+}
+
+#[derive(Debug, Serialize)]
+struct MetView {
+    name: String,
+    titles: i64,
+    /// The title of theirs watched last.
+    last_title: String,
+    poster: Vec<ImageView>,
+}
+
+fn reason_view(reason: Reason, posters: &HashMap<WorkId, Vec<StoredImage>>) -> ReasonView {
+    let met = |who: MetPerson| MetView {
+        poster: posters_of(posters, who.last_work),
+        name: who.name,
+        titles: who.titles,
+        last_title: who.last_title,
+    };
+    match reason {
+        Reason::Director(who) => ReasonView::Director(met(who)),
+        Reason::Actor(who) => ReasonView::Actor(met(who)),
+        Reason::Genres(names) => ReasonView::Genres { names },
+    }
+}
+
 /// Somebody, a studio or a saga, and what the provider calls them, which their
 /// own page is asked by.
 #[derive(Debug, Serialize)]
@@ -207,6 +291,12 @@ struct TitleView {
     crew: Vec<CrewView>,
     /// For a series, every season the provider knows.
     seasons: Vec<SeasonView>,
+    release: Option<ReleaseView>,
+    /// Why it should please this account, the most telling first.
+    reasons: Vec<ReasonView>,
+    alike: Vec<FoundView>,
+    /// Whether this account asked not to be offered it.
+    put_aside: bool,
 }
 
 async fn title(
@@ -239,7 +329,7 @@ async fn title(
         imdb_id: details.imdb_id.clone(),
         release_date: details.release_date.clone(),
         end_date: details.end_date.clone(),
-        runtime_minutes: details.runtime.map(|runtime| runtime.get() / 60_000),
+        runtime_minutes: minutes_of(&details),
         rating: details.community_rating,
         age_rating: details.age_rating_label.clone(),
         genres: details.genres.clone(),
@@ -257,7 +347,7 @@ async fn title(
         }),
         big_poster: picture(&details.poster_path, BIG_POSTER_WIDTH),
         backdrop: picture(&details.backdrop_path, BACKDROP_WIDTH),
-        trailers: details.trailers.iter().filter_map(|trailer| trailer.watch_url()).collect(),
+        trailers: trailers_of(&details),
         cast: actors
             .iter()
             .map(|credit| CastView {
@@ -284,7 +374,307 @@ async fn title(
                 held: season.held,
             })
             .collect(),
+        release: described.release.as_deref().map(release_view),
+        reasons: described
+            .reasons
+            .into_iter()
+            .map(|reason| reason_view(reason, &described.posters))
+            .collect(),
+        alike: described.alike.into_iter().map(found_view).collect(),
+        put_aside: described.put_aside,
     }))
+}
+
+/// Why a title is offered: something watched or kept among the favourites,
+/// named, or nothing but what everybody likes.
+#[derive(Debug, Serialize)]
+struct BecauseView {
+    /// watched, favourite or popular.
+    of: &'static str,
+    title: Option<String>,
+    /// The liked title at the provider, which "see all" is asked by.
+    catalogue: Option<&'static str>,
+    tmdb_id: Option<String>,
+    poster: Vec<ImageView>,
+}
+
+fn because_view(because: Because, posters: &HashMap<WorkId, Vec<StoredImage>>) -> BecauseView {
+    let (of, seed) = match because {
+        Because::Watched(seed) => ("watched", Some(seed)),
+        Because::Favourite(seed) => ("favourite", Some(seed)),
+        Because::Popular => ("popular", None),
+    };
+    BecauseView {
+        of,
+        poster: seed.as_ref().map(|seed| posters_of(posters, seed.work_id)).unwrap_or_default(),
+        catalogue: seed.as_ref().map(|seed| word_of(seed.catalogue)),
+        title: seed.as_ref().map(|seed| seed.title.clone()),
+        tmdb_id: seed.map(|seed| seed.tmdb_id),
+    }
+}
+
+/// One title put forward on its own.
+#[derive(Debug, Serialize)]
+struct ForwardView {
+    found: FoundView,
+    tagline: Option<String>,
+    backdrop: Option<String>,
+    logo: Option<String>,
+    runtime_minutes: Option<i64>,
+    rating: Option<f64>,
+    genres: Vec<String>,
+    trailers: Vec<String>,
+}
+
+fn forward_view<P: MetadataProvider>(title: PutForward, provider: &P) -> ForwardView {
+    let details = &title.details;
+    let picture = |path: &Option<String>, width: u32| {
+        path.as_deref().map(|path| provider.image_url_at(path, width))
+    };
+    ForwardView {
+        backdrop: picture(&details.backdrop_path, BACKDROP_WIDTH),
+        logo: picture(&details.logo_path, LOGO_WIDTH),
+        runtime_minutes: minutes_of(details),
+        rating: details.community_rating,
+        trailers: trailers_of(details),
+        tagline: details.tagline.clone(),
+        genres: details.genres.clone(),
+        found: found_view(title.found),
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct LeadingView {
+    because: BecauseView,
+    #[serde(flatten)]
+    title: ForwardView,
+}
+
+#[derive(Debug, Serialize)]
+struct RowView {
+    because: BecauseView,
+    catalogue: &'static str,
+    items: Vec<FoundView>,
+}
+
+#[derive(Debug, Serialize)]
+struct StepView {
+    title: Option<String>,
+    season: Option<i32>,
+    poster: Option<String>,
+    seen: bool,
+    missing: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct UnfinishedView {
+    name: String,
+    missing: FoundView,
+    missing_season: Option<i32>,
+    steps: Vec<StepView>,
+}
+
+fn unfinished_view(one: Unfinished) -> UnfinishedView {
+    UnfinishedView {
+        name: one.name,
+        missing: found_view(one.missing),
+        missing_season: one.missing_season,
+        steps: one
+            .steps
+            .into_iter()
+            .map(|step: Step| StepView {
+                title: step.title,
+                season: step.season,
+                poster: step.poster,
+                seen: step.seen,
+                missing: step.missing,
+            })
+            .collect(),
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct FaceView {
+    id: String,
+    name: String,
+    photo: Option<String>,
+    /// How many titles watched credit them, and the one watched last.
+    titles: i64,
+    last_title: String,
+    items: Vec<FoundView>,
+}
+
+#[derive(Debug, Serialize)]
+struct GemView {
+    /// The genre it was looked for in, nothing for one of any.
+    genre: Option<String>,
+    #[serde(flatten)]
+    title: ForwardView,
+}
+
+#[derive(Debug, Serialize)]
+struct ShowcaseView {
+    banner: Vec<LeadingView>,
+    rows: Vec<RowView>,
+    unfinished: Vec<UnfinishedView>,
+    week: Vec<FoundView>,
+    face: Option<FaceView>,
+    gem: Option<GemView>,
+}
+
+async fn showcase(
+    Viewer(who): Viewer,
+    State(state): State<AppState>,
+    Query(asked): Query<Language>,
+) -> Result<Json<ShowcaseView>> {
+    let provider = provider_of(&state)?;
+    let page = melyxar_app::requests::showcase::showcase(&state, &provider, &who, &asked.language).await?;
+    let posters = page.posters;
+    Ok(Json(ShowcaseView {
+        banner: page
+            .banner
+            .into_iter()
+            .map(|(title, because)| LeadingView {
+                because: because_view(because, &posters),
+                title: forward_view(title, provider.as_ref()),
+            })
+            .collect(),
+        rows: page
+            .rows
+            .into_iter()
+            .map(|row| RowView {
+                because: because_view(row.because, &posters),
+                catalogue: word_of(row.catalogue),
+                items: row.found.into_iter().map(found_view).collect(),
+            })
+            .collect(),
+        unfinished: page.unfinished.into_iter().map(unfinished_view).collect(),
+        week: page.week.into_iter().map(found_view).collect(),
+        face: page.face.map(|face| FaceView {
+            photo: face
+                .person
+                .photo_path
+                .as_deref()
+                .map(|path| provider.image_url_at(path, BIG_POSTER_WIDTH)),
+            id: face.met.tmdb_id,
+            name: face.met.name,
+            titles: face.met.titles,
+            last_title: face.met.last_title,
+            items: face.found.into_iter().map(found_view).collect(),
+        }),
+        gem: page.gem.map(|gem| GemView {
+            genre: gem.genre,
+            title: forward_view(gem.title, provider.as_ref()),
+        }),
+    }))
+}
+
+async fn cinemas(
+    Viewer(who): Viewer,
+    State(state): State<AppState>,
+    Query(asked): Query<Paged>,
+) -> Result<Json<Vec<FoundView>>> {
+    let provider = provider_of(&state)?;
+    let found =
+        melyxar_app::requests::releases::in_cinemas(&state, &provider, &who, asked.page, &asked.language).await?;
+    Ok(Json(found.into_iter().map(found_view).collect()))
+}
+
+async fn week(
+    viewer: Viewer,
+    State(state): State<AppState>,
+    Query(asked): Query<Paged>,
+) -> Result<Json<Vec<FoundView>>> {
+    a_page_of(&state, viewer, Listing::ThisWeek, asked.page, &asked.language).await
+}
+
+async fn alike(
+    viewer: Viewer,
+    State(state): State<AppState>,
+    Path((catalogue, id)): Path<(String, String)>,
+    Query(asked): Query<Paged>,
+) -> Result<Json<Vec<FoundView>>> {
+    let what = Listing::Alike {
+        catalogue: parse_catalogue(&catalogue)?,
+        id: &id,
+    };
+    a_page_of(&state, viewer, what, asked.page, &asked.language).await
+}
+
+/// One page of a list of the provider, each title with where it stands.
+async fn a_page_of(
+    state: &AppState,
+    Viewer(who): Viewer,
+    what: Listing<'_>,
+    page: u32,
+    language: &str,
+) -> Result<Json<Vec<FoundView>>> {
+    let provider = provider_of(state)?;
+    let found = melyxar_app::requests::suggesting::more(state, &provider, &who, what, page, language).await?;
+    Ok(Json(found.into_iter().map(found_view).collect()))
+}
+
+#[derive(Debug, Deserialize)]
+struct AskedAbout {
+    /// The titles asked about, each a catalogue and a number, "films:12",
+    /// with commas between.
+    titles: String,
+    language: String,
+}
+
+#[derive(Debug, Serialize)]
+struct TitleReleaseView {
+    catalogue: &'static str,
+    tmdb_id: String,
+    #[serde(flatten)]
+    release: ReleaseView,
+}
+
+async fn releases(
+    Viewer(who): Viewer,
+    State(state): State<AppState>,
+    Query(asked): Query<AskedAbout>,
+) -> Result<Json<Vec<TitleReleaseView>>> {
+    let titles = asked
+        .titles
+        .split(',')
+        .map(|title| {
+            let (catalogue, id) = title
+                .split_once(':')
+                .ok_or_else(|| ServerError::invalid_input("no such title"))?;
+            Ok((parse_catalogue(catalogue)?, id.to_string()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let provider = provider_of(&state)?;
+    let read =
+        melyxar_app::requests::releases::releases_of(&state, &provider, &who, &titles, &asked.language).await?;
+    Ok(Json(
+        read.into_iter()
+            .map(|(catalogue, tmdb_id, release)| TitleReleaseView {
+                catalogue: word_of(catalogue),
+                tmdb_id,
+                release: release_view(&release),
+            })
+            .collect(),
+    ))
+}
+
+async fn put_aside(
+    Viewer(who): Viewer,
+    State(state): State<AppState>,
+    Path((catalogue, id)): Path<(String, String)>,
+) -> Result<Json<()>> {
+    melyxar_app::requests::dismissing::put_aside(&state, &who, parse_catalogue(&catalogue)?, &id, true).await?;
+    Ok(Json(()))
+}
+
+async fn take_back(
+    Viewer(who): Viewer,
+    State(state): State<AppState>,
+    Path((catalogue, id)): Path<(String, String)>,
+) -> Result<Json<()>> {
+    melyxar_app::requests::dismissing::put_aside(&state, &who, parse_catalogue(&catalogue)?, &id, false).await?;
+    Ok(Json(()))
 }
 
 #[derive(Debug, Serialize)]
@@ -406,22 +796,15 @@ struct Popular {
 }
 
 async fn popular(
-    Viewer(who): Viewer,
+    viewer: Viewer,
     State(state): State<AppState>,
     Query(asked): Query<Popular>,
 ) -> Result<Json<Vec<FoundView>>> {
-    let provider = provider_of(&state)?;
-    let found = melyxar_app::requests::suggesting::more(
-        &state,
-        &provider,
-        &who,
-        parse_catalogue(&asked.catalogue)?,
-        asked.genre.as_deref(),
-        asked.page,
-        &asked.language,
-    )
-    .await?;
-    Ok(Json(found.into_iter().map(found_view).collect()))
+    let what = Listing::Popular {
+        catalogue: parse_catalogue(&asked.catalogue)?,
+        genre: asked.genre.as_deref(),
+    };
+    a_page_of(&state, viewer, what, asked.page, &asked.language).await
 }
 
 async fn suggestions(

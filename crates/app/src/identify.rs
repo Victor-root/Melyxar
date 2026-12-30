@@ -2147,15 +2147,22 @@ mod tests {
             Ok(Vec::new())
         }
 
-        async fn popular(
+        async fn listed(
             &self,
-            _catalogue: Catalogue,
-            _genre_id: Option<&str>,
-            _released_by: &str,
+            _what: melyxar_metadata::Listing<'_>,
             _page: u32,
             _language: &str,
         ) -> melyxar_metadata::provider::Result<Vec<Candidate>> {
             Ok(Vec::new())
+        }
+
+        async fn release(
+            &self,
+            _catalogue: Catalogue,
+            _external_id: &str,
+            _language: &str,
+        ) -> melyxar_metadata::provider::Result<melyxar_metadata::Release> {
+            Err(ProviderError::Unexpected("not asked".into()))
         }
     }
 
@@ -2169,6 +2176,8 @@ mod tests {
             overview: None,
             poster_path: None,
             popularity: 1.0,
+            rating: 0.0,
+            votes: 0,
         }
     }
 

@@ -111,6 +111,7 @@ mod tests {
         let provider = Arc::new(StandIn {
             films: vec![a_film("5", "Paper Moons")],
             series: Vec::new(),
+            ..StandIn::default()
         });
         let asking = Asking {
             catalogue: Catalogue::Films,
@@ -141,6 +142,7 @@ mod tests {
         let provider = Arc::new(StandIn {
             films: Vec::new(),
             series: vec![a_series("7", "Salt Road", &[(1, 8), (2, 10)])],
+            ..StandIn::default()
         });
         let asking = Asking {
             catalogue: Catalogue::Series,
