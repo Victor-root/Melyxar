@@ -355,6 +355,50 @@ impl Database {
         rows.iter().map(request_from_row).collect()
     }
 
+    /// Notes that an account does not want a title offered again. Said twice,
+    /// it is noted once.
+    pub async fn dismiss_title(
+        &self,
+        user: UserId,
+        catalogue: &str,
+        tmdb_id: &str,
+        at: Timestamp,
+    ) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO title_dismissals (user_id, catalogue, tmdb_id, created_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(user.to_db_string())
+        .bind(catalogue)
+        .bind(tmdb_id)
+        .bind(timestamp_to_text(at))
+        .execute(self.writer())
+        .await?;
+        Ok(())
+    }
+
+    /// Lets a title be offered to an account again.
+    pub async fn bring_title_back(&self, user: UserId, catalogue: &str, tmdb_id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM title_dismissals WHERE user_id = ? AND catalogue = ? AND tmdb_id = ?")
+            .bind(user.to_db_string())
+            .bind(catalogue)
+            .bind(tmdb_id)
+            .execute(self.writer())
+            .await?;
+        Ok(())
+    }
+
+    /// The titles an account does not want offered, each by its catalogue
+    /// and what the provider calls it.
+    pub async fn dismissed_titles(&self, user: UserId) -> Result<std::collections::HashSet<(String, String)>> {
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT catalogue, tmdb_id FROM title_dismissals WHERE user_id = ?")
+                .bind(user.to_db_string())
+                .fetch_all(self.reader())
+                .await?;
+        Ok(rows.into_iter().collect())
+    }
+
     /// The works of the libraries that somebody asked for, still waiting or
     /// already added: a film, or a series, identified by the number the
     /// request carries.
@@ -698,6 +742,28 @@ mod tests {
         assert!(
             database.requests_arrived(&[request.id], series.id, NOON).await.expect("asked").is_empty(),
             "arrives once"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_title_dismissed_is_dismissed_for_one_account_until_it_is_brought_back() {
+        let (database, one, other) = an_account().await;
+        let named = |catalogue: &str, id: &str| (catalogue.to_string(), id.to_string());
+        for _ in 0..2 {
+            database.dismiss_title(one, "films", "5", NOON).await.expect("dismissed");
+        }
+        database.dismiss_title(one, "series", "5", NOON).await.expect("dismissed");
+        assert_eq!(
+            database.dismissed_titles(one).await.expect("read"),
+            [named("films", "5"), named("series", "5")].into()
+        );
+        assert!(database.dismissed_titles(other).await.expect("read").is_empty());
+
+        database.bring_title_back(one, "films", "5").await.expect("brought back");
+        assert_eq!(
+            database.dismissed_titles(one).await.expect("read"),
+            [named("series", "5")].into(),
+            "a film and a series may carry the same number"
         );
     }
 }
