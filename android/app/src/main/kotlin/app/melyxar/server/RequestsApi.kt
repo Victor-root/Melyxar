@@ -43,6 +43,10 @@ suspend fun Api.seasonsToAsk(tmdbId: String, language: String): List<SeasonChoic
 suspend fun Api.titlePage(catalogue: String, tmdbId: String, language: String): TitlePage =
     get(asking("/api/v1/requests/title/$catalogue/$tmdbId") { addQueryParameter("language", language) }, TitlePage.serializer())
 
+/** Everybody who came into an episode of a series, apart from its regulars. */
+suspend fun Api.titleGuests(tmdbId: String, language: String): List<TitlePerson> =
+    get(asking("/api/v1/requests/series/$tmdbId/guests") { addQueryParameter("language", language) }, ListSerializer(TitlePerson.serializer()))
+
 /** This account's requests, newest first. */
 suspend fun Api.myRequests(): List<TitleRequest> = get("/api/v1/requests", ListSerializer(TitleRequest.serializer()))
 

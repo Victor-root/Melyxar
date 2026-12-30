@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { useAsked } from "../asking";
 import { CreditNames } from "../components/credit-names";
+import { LongRow } from "../components/long-row";
 import { Row, RowHead } from "../components/row";
 import { Panel } from "../components/panel";
 import { useShownPicture } from "../components/picture";
@@ -32,9 +33,6 @@ import { useRequests } from "./store";
 import { Tile } from "./tile";
 import { TrailerButton } from "./trailer-button";
 import { useTabPage } from "../tab-page";
-
-/** How many of the cast are shown. */
-const FACES_SHOWN = 18;
 
 function Face({ person }: { person: TitlePerson }) {
   const [failed, setFailed] = useState(false);
@@ -246,22 +244,44 @@ export function RequestTitlePage() {
         </section>
       )}
 
-      {page.cast.length > 0 && (
-        <section className="section">
-          <RowHead mark={<PeopleIcon size={24} />} title={t("work.cast")} />
-          <Row>
-            {page.cast.slice(0, FACES_SHOWN).map((person, index) => (
-              <Face key={`${person.name}-${index}`} person={person} />
-            ))}
-          </Row>
-        </section>
-      )}
+      <Faces title={t("work.cast")} people={page.cast} />
+      {found.catalogue === "series" && <Guests series={found.tmdb_id} />}
 
       <Alike found={found} />
 
       {asking && <AskDialog found={found} onClose={() => setAsking(false)} />}
     </main>
   );
+}
+
+/** People with their faces, all of them: somebody's own page leads to every
+ *  title that credits them. */
+function Faces({ title, people }: { title: string; people: TitlePerson[] }) {
+  if (people.length === 0) {
+    return null;
+  }
+  return (
+    <section className="section">
+      <RowHead mark={<PeopleIcon size={24} />} title={title} />
+      <LongRow>
+        {people.map((person, index) => (
+          <Face key={`${person.id}-${index}`} person={person} />
+        ))}
+      </LongRow>
+    </section>
+  );
+}
+
+/** Everybody who came into an episode of the series, asked for once its page
+ *  stands. */
+function Guests({ series }: { series: string }) {
+  const { t, language } = useSettings();
+  const { answer } = useAsked(
+    (signal) => requestsApi.guests(series, language, signal),
+    [series, language],
+    `request-guests:${language}:${series}`,
+  );
+  return <Faces title={t("work.guest_stars")} people={answer ?? []} />;
 }
 
 /** One line of a panel: what it is about, and what is known of it. */

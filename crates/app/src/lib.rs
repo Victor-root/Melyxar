@@ -110,7 +110,7 @@ pub mod settings {
 /// crate for a provider and never reaches past it for the trait it satisfies.
 pub mod metadata {
     pub use melyxar_metadata::{
-        Candidate, Details, Genre, Listing, MetadataProvider, OfferedPicture, PictureKind, Release, Whose,
+        Candidate, Credit, Details, Genre, Listing, MetadataProvider, OfferedPicture, PictureKind, Release, Whose,
     };
 }
 

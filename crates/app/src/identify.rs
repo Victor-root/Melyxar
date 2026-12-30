@@ -1965,6 +1965,14 @@ mod tests {
             "tmdb"
         }
 
+        async fn guests_of(
+            &self,
+            _series: &str,
+            _language: &str,
+        ) -> melyxar_metadata::provider::Result<Vec<melyxar_metadata::Credit>> {
+            Ok(Vec::new())
+        }
+
         async fn person(
             &self,
             _external_id: &str,

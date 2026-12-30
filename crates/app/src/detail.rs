@@ -5,6 +5,8 @@
 //! opens with one, and on a television that is the difference between a page
 //! that appears and a page that assembles itself in front of you.
 
+use std::collections::HashMap;
+
 use melyxar_core::id::{CollectionId, MediaSourceId, NameId, PersonId, WorkId};
 use melyxar_core::media::{Chapter, Track};
 use melyxar_core::time::{Millis, Timestamp};
@@ -14,6 +16,7 @@ use melyxar_database::catalogue::{PlayableExtraVideo, SourceAnalysis};
 use melyxar_database::held_back::HeldBack;
 use melyxar_database::home::Alike;
 use melyxar_database::images::StoredImage;
+use melyxar_database::metadata::WorkCredit;
 
 use crate::{AppState, Result};
 
@@ -375,26 +378,61 @@ async fn saga_and_its_kin(
 /// of eighteen credits must not cost eighteen round trips.
 async fn credits_of(state: &AppState, work_id: WorkId) -> Result<Vec<Credit>> {
     let database = state.database();
-    let faces = database.credit_photos_of_work(work_id).await?;
-    Ok(database
-        .work_credits(work_id)
-        .await?
+    Ok(with_faces(
+        database.work_credits(work_id).await?,
+        database.credit_photos_of_work(work_id).await?,
+    ))
+}
+
+/// Puts each of the [`StoredImage`]s of `faces` next to the name it is of.
+fn with_faces(credits: Vec<WorkCredit>, faces: Vec<StoredImage>) -> Vec<Credit> {
+    let mut of_each: HashMap<String, Vec<StoredImage>> = HashMap::new();
+    for face in faces {
+        of_each.entry(face.owner_id.clone()).or_default().push(face);
+    }
+    credits
         .into_iter()
-        .map(|credit| {
-            let owner = credit.person_id.to_db_string();
-            Credit {
-                photo: faces
-                    .iter()
-                    .filter(|image| image.owner_id == owner)
-                    .cloned()
-                    .collect(),
-                person_id: credit.person_id,
-                name: credit.name,
-                role: credit.role,
-                character: credit.character,
-            }
+        .map(|credit| Credit {
+            // Somebody who both plays and directs is there twice.
+            photo: of_each
+                .get(&credit.person_id.to_db_string())
+                .cloned()
+                .unwrap_or_default(),
+            person_id: credit.person_id,
+            name: credit.name,
+            role: credit.role,
+            character: credit.character,
         })
-        .collect())
+        .collect()
+}
+
+/// Everybody who came into an episode of a series, for its page: the page of
+/// a guest star leads to the series, which must show them in turn. Nobody for
+/// anything but a series, and nothing at all for a work this account may not
+/// reach.
+///
+/// Asked for apart from the page, which a long series has hundreds of guests
+/// to add to.
+pub async fn guests_of_series(
+    state: &AppState,
+    who: &melyxar_core::user::User,
+    work_id: WorkId,
+) -> Result<Option<Vec<Credit>>> {
+    let database = state.database();
+    let Some(work) = database.work(work_id).await? else {
+        return Ok(None);
+    };
+    if !who.permissions.may_access_library(work.library_id) {
+        return Ok(None);
+    }
+    let held = crate::held_back::now(state).await?;
+    if database.card_of(who.id, work_id, &held).await?.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(with_faces(
+        database.guests_of_series(work_id).await?,
+        database.player_photos_of_episodes(work_id).await?,
+    )))
 }
 
 /// Reads everything one page shows about one work.
@@ -1331,5 +1369,20 @@ mod tests {
             "the series' regulars and the episode's own crew, not the series' crew"
         );
         assert_eq!(names(&detail.guest_stars), [("Ben Oak".to_string(), "actor".to_string())]);
+
+        let who = crate::an_ordinary_account(viewer);
+        let met = guests_of_series(&state, &who, series.id)
+            .await
+            .expect("read")
+            .expect("reachable");
+        assert_eq!(
+            names(&met),
+            [("Ben Oak".to_string(), "actor".to_string())],
+            "a guest's own page leads to the series, which shows them in turn"
+        );
+
+        let mut kept_out = who.clone();
+        kept_out.permissions.sees_every_library = false;
+        assert!(guests_of_series(&state, &kept_out, series.id).await.expect("read").is_none());
     }
 }

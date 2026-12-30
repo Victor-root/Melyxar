@@ -65,6 +65,14 @@
   cursor: grab;
 }
 
+/* The end of a row with more cards to make, seen well before it is reached. */
+.row-to-come {
+  flex: none;
+  width: 1600px;
+  margin-left: -1600px;
+  visibility: hidden;
+}
+
 /* While the hand is pulling, a closed hand for a pointer. There is no
    snapping to turn off: a row that pulls itself a little further the moment
    it is let go is a row that does not do what the hand did. */

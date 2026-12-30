@@ -9,7 +9,7 @@ use std::sync::Arc;
 use melyxar_core::id::WorkId;
 use melyxar_core::user::User;
 use melyxar_database::images::StoredImage;
-use melyxar_metadata::{Details, MetadataProvider, Release};
+use melyxar_metadata::{Credit, Details, MetadataProvider, Release};
 
 use super::dismissing::Aside;
 use super::search::{found_from, standing_of, Found, SeasonChoice};
@@ -32,7 +32,6 @@ pub struct Described {
     /// Whether this account asked not to be offered it.
     pub put_aside: bool,
 }
-
 
 pub async fn describe<P: MetadataProvider>(
     state: &AppState,
@@ -84,6 +83,19 @@ pub async fn describe<P: MetadataProvider>(
         reasons,
         put_aside,
     })
+}
+
+/// Everybody who came into an episode of a series the server may not hold,
+/// asked for apart from its page, which need not wait for them.
+pub async fn guests<P: MetadataProvider>(
+    state: &AppState,
+    provider: &Arc<P>,
+    who: &User,
+    series: &str,
+    language: &str,
+) -> Result<Vec<Credit>> {
+    access::require_a_look(state, who).await?;
+    Ok(provider.guests_of(series, provider_language(language)).await?)
 }
 
 #[cfg(test)]
@@ -143,5 +155,17 @@ mod tests {
         assert!(series.seasons.iter().all(|season| !season.held));
 
         assert!(describe(&state, &provider, &viewer, Catalogue::Films, "404", "fr").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_guests_of_a_series_are_told_to_whoever_may_ask() {
+        let (_held, state, viewer) = requests_on().await;
+        let provider = Arc::new(StandIn::default());
+
+        let met = guests(&state, &provider, &viewer, "7", "fr").await.expect("told");
+        assert_eq!(met[0].name, "Guest of 7");
+
+        access::switch(&state, false).await.expect("switched off");
+        assert!(guests(&state, &provider, &viewer, "7", "fr").await.is_err());
     }
 }

@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import app.melyxar.R
 import app.melyxar.server.Picture
 import app.melyxar.server.TitlePage
+import app.melyxar.server.TitlePerson
+import app.melyxar.server.titleGuests
 import app.melyxar.server.titlePage
 import app.melyxar.tv.inside.CardRow
 import app.melyxar.tv.inside.Face
@@ -58,6 +60,7 @@ import app.melyxar.tv.inside.ready
 import app.melyxar.tv.inside.rememberLoaded
 import app.melyxar.tv.inside.rememberPageList
 import app.melyxar.tv.inside.remembered
+import app.melyxar.tv.inside.section
 import app.melyxar.tv.look.AccentButton
 import app.melyxar.tv.look.Badge
 import app.melyxar.tv.look.CardShape
@@ -71,9 +74,6 @@ import app.melyxar.tv.readableDay
 import app.melyxar.tv.trailer.TrailerButton
 import app.melyxar.tv.trailer.trailerOfLinks
 import java.util.Locale
-
-/** How many of the cast are shown, as on the web. */
-private const val FACES_SHOWN = 18
 
 /**
  * The whole page of a title the server may not have, read as the page of
@@ -103,6 +103,10 @@ fun RequestedTitleScreen(catalogue: String, tmdbId: String) {
 private fun TitleView(page: TitlePage, memory: FocusMemory, first: FocusRequester) {
     val palette = LocalPalette.current
     val list = rememberPageList()
+    val language = requestLanguage()
+    // Asked apart from the page, which need not wait for them.
+    val series = page.found.tmdbId.takeIf { page.found.catalogue == "series" }
+    val guests = series?.let { rememberLoaded("request-guests:$language:$it", followsRows = false) { titleGuests(it, language) }.value.ready }.orEmpty()
     var asking by remember { mutableStateOf(false) }
     WorkBackdrop(listOfNotNull(page.backdrop).map(::Picture))
     ScrollingPage(list) { head ->
@@ -137,17 +141,20 @@ private fun TitleView(page: TitlePage, memory: FocusMemory, first: FocusRequeste
                     }
                 }
             }
-            if (page.cast.isNotEmpty()) {
-                item("cast") {
-                    CardRow(stringResource(R.string.tv_requests_cast), Icons.People, page.cast.take(FACES_SHOWN).withIndex().toList(), key = { "${it.index}" }) { (at, person) ->
-                        Face(person.name, person.character, listOfNotNull(person.photo).map(::Picture), Modifier.remembered(memory, "cast/$at"), onOpen = {})
-                    }
-                }
-            }
+            section("cast", page.cast) { Faces("cast", stringResource(R.string.tv_requests_cast), page.cast, memory) }
+            section("guests", guests) { Faces("guests", stringResource(R.string.tv_guest_stars), guests, memory) }
         }
     }
     if (asking) {
         AskSheet(page.found, onClose = { asking = false })
+    }
+}
+
+/** A row of people under its [title], remembered under [key]. */
+@Composable
+private fun Faces(key: String, title: String, people: List<TitlePerson>, memory: FocusMemory) {
+    CardRow(title, Icons.People, people.withIndex().toList(), key = { "${it.index}" }) { (at, person) ->
+        Face(person.name, person.character, listOfNotNull(person.photo).map(::Picture), Modifier.remembered(memory, "$key/$at"), onOpen = {})
     }
 }
 

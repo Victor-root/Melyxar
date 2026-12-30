@@ -117,6 +117,9 @@ fun WorkScreen(id: String, comebacks: Int) {
 private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
     val chrome = LocalChrome.current
     val list = rememberPageList()
+    // The page of a guest star leads to the series, which shows them too.
+    // Asked apart from the page, a long series having hundreds of them.
+    val guests = if (work.kind == "series") rememberLoaded("guests:${work.id}", followsRows = false) { guests(work.id) }.value.ready.orEmpty() else emptyList()
     // Learnt as the page is laid out at its top, before the remote moves.
     var tabsOnFirstScreen by remember(work.id) { mutableStateOf(false) }
     // A series and a season are nothing but what they hold: neither
@@ -166,6 +169,7 @@ private fun Page(work: Work, memory: FocusMemory, first: FocusRequester) {
             if (work.cast.isNotEmpty() || work.guestStars.isNotEmpty()) {
                 item("cast") { CastAndGuests(work, memory) }
             }
+            section("guests", guests) { People("guests", stringResource(R.string.tv_guest_stars), guests, memory) }
             if (made < 3) return@PageColumn
             if (chaptered != null && plan != null) {
                 item("chapters") { WorkChapters(plan, memory) { at -> chrome.play(Play(work.id, chaptered, at)) } }
@@ -613,9 +617,7 @@ private fun CastAndGuests(work: Work, memory: FocusMemory) {
     val guests = stringResource(R.string.tv_guest_stars)
     if (work.cast.isEmpty() || work.guestStars.isEmpty()) {
         val (key, title, credits) = if (work.cast.isEmpty()) Triple("guests", guests, work.guestStars) else Triple("cast", cast, work.cast)
-        CardRow(title, Icons.People, credits, key = { it.personId + it.role }) { credit ->
-            CastMember(credit, Modifier.remembered(memory, "$key/${credit.personId}")) { chrome.go(Place.Person(credit.personId)) }
-        }
+        People(key, title, credits, memory)
         return
     }
     val faces = remember(work.cast, work.guestStars) {
@@ -645,6 +647,15 @@ private fun CastAndGuests(work: Work, memory: FocusMemory) {
                 chrome.go(Place.Person(face.credit.personId))
             }
         }
+    }
+}
+
+/** A row of people under its [title], remembered under [key]. */
+@Composable
+private fun People(key: String, title: String, credits: List<Credit>, memory: FocusMemory) {
+    val chrome = LocalChrome.current
+    CardRow(title, Icons.People, credits, key = { it.personId + it.role }) { credit ->
+        CastMember(credit, Modifier.remembered(memory, "$key/${credit.personId}")) { chrome.go(Place.Person(credit.personId)) }
     }
 }
 

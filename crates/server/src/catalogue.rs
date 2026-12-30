@@ -36,6 +36,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/works", axum::routing::get(works))
         .route("/api/v1/works/{id}", axum::routing::get(work))
+        .route("/api/v1/works/{id}/guests", axum::routing::get(guests))
         .route("/api/v1/episodes", axum::routing::get(episodes))
         .route(
             "/api/v1/works/{id}/favourite",
@@ -1176,6 +1177,18 @@ async fn work(
         .ok_or_else(|| ServerError::not_found("no work with that identifier"))?;
 
     Ok(Json(work_view(&detail)))
+}
+
+/// Everybody who came into an episode of a series, for its page.
+async fn guests(
+    State(state): State<AppState>,
+    Viewer(who): Viewer,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<CreditView>>> {
+    let guests = melyxar_app::detail::guests_of_series(&state, &who, parse_work(&id)?)
+        .await?
+        .ok_or_else(|| ServerError::not_found("no work with that identifier"))?;
+    Ok(Json(guests.iter().map(credit_view).collect()))
 }
 
 /// What a viewer thinks of a film, and what they are saying about it now.

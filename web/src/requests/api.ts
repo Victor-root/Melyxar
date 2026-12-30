@@ -295,6 +295,12 @@ export const requestsApi = {
       `/api/v1/requests/title/${catalogue}/${encodeURIComponent(tmdbId)}?language=${language}`,
       signal,
     ),
+  /** Everybody who came into an episode of a series, apart from its regulars. */
+  guests: (tmdbId: string, language: string, signal?: AbortSignal) =>
+    get<TitlePerson[]>(
+      `/api/v1/requests/series/${encodeURIComponent(tmdbId)}/guests?language=${language}`,
+      signal,
+    ),
   person: (tmdbId: string, language: string, signal?: AbortSignal) =>
     get<Somebody>(`/api/v1/requests/person/${encodeURIComponent(tmdbId)}?language=${language}`, signal),
   /** What a studio or a saga gathers, a page at a time. */

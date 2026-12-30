@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use melyxar_app::metadata::{Details, Listing, MetadataProvider, Release, Whose};
+use melyxar_app::metadata::{Credit, Details, Listing, MetadataProvider, Release, Whose};
 use melyxar_app::picture::StoredImage;
 use melyxar_app::requests::access::Asker;
 use melyxar_app::requests::asking::Asking;
@@ -45,6 +45,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/requests/suggestions", get(suggestions))
         .route("/api/v1/requests/popular", get(popular))
         .route("/api/v1/requests/series/{id}/seasons", get(seasons))
+        .route("/api/v1/requests/series/{id}/guests", get(guests))
         .route("/api/v1/requests/title/{catalogue}/{id}", get(title))
         .route("/api/v1/requests/person/{id}", get(person))
         .route("/api/v1/requests/studio/{id}", get(studio))
@@ -313,6 +314,35 @@ struct TitleView {
     put_aside: bool,
 }
 
+fn cast_view(credit: &Credit, provider: &impl MetadataProvider) -> CastView {
+    CastView {
+        id: credit.external_id.clone(),
+        name: credit.name.clone(),
+        character: credit.character.clone(),
+        photo: credit
+            .photo_path
+            .as_deref()
+            .map(|path| provider.image_url_at(path, POSTER_WIDTH)),
+    }
+}
+
+async fn guests(
+    Viewer(who): Viewer,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(asked): Query<Language>,
+) -> Result<Json<Vec<CastView>>> {
+    let provider = provider_of(&state)?;
+    let guests =
+        melyxar_app::requests::title::guests(&state, &provider, &who, &id, &asked.language).await?;
+    Ok(Json(
+        guests
+            .iter()
+            .map(|credit| cast_view(credit, provider.as_ref()))
+            .collect(),
+    ))
+}
+
 async fn title(
     Viewer(who): Viewer,
     State(state): State<AppState>,
@@ -363,13 +393,8 @@ async fn title(
         backdrop: picture(&details.backdrop_path, BACKDROP_WIDTH),
         trailers: trailers_of(&details),
         cast: actors
-            .iter()
-            .map(|credit| CastView {
-                id: credit.external_id.clone(),
-                name: credit.name.clone(),
-                character: credit.character.clone(),
-                photo: picture(&credit.photo_path, POSTER_WIDTH),
-            })
+            .into_iter()
+            .map(|credit| cast_view(credit, provider.as_ref()))
             .collect(),
         crew: crew
             .iter()

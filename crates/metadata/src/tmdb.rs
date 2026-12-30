@@ -295,6 +295,19 @@ impl MetadataProvider for TmdbProvider {
         }
     }
 
+    async fn guests_of(&self, series_id: &str, language: &str) -> Result<Vec<Credit>> {
+        let raw: RawEverybodyOfSeries = self
+            .get(
+                &format!("/tv/{}", a_number(series_id)?),
+                &[
+                    ("language", language.to_string()),
+                    ("append_to_response", "credits,aggregate_credits".to_string()),
+                ],
+            )
+            .await?;
+        Ok(guests_from(raw))
+    }
+
     async fn season(
         &self,
         series_id: &str,
@@ -877,6 +890,41 @@ struct RawCrew {
     profile_path: Option<String>,
 }
 
+/// The regulars of a series, and everybody who ever played in it.
+#[derive(Debug, Default, Deserialize)]
+struct RawEverybodyOfSeries {
+    #[serde(default)]
+    credits: RawCredits,
+    #[serde(default)]
+    aggregate_credits: RawEverybody,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawEverybody {
+    #[serde(default)]
+    cast: Vec<RawAcrossEpisodes>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAcrossEpisodes {
+    id: i64,
+    name: String,
+    #[serde(default)]
+    profile_path: Option<String>,
+    #[serde(default)]
+    roles: Vec<RawPart>,
+    #[serde(default)]
+    total_episode_count: i32,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPart {
+    #[serde(default)]
+    character: Option<String>,
+    #[serde(default)]
+    episode_count: i32,
+}
+
 /// What a series answers where a film answers its release dates.
 #[derive(Debug, Default, Deserialize)]
 struct RawContentRatings {
@@ -1264,6 +1312,36 @@ fn credits_from(cast: Vec<RawCast>, crew: Vec<RawCrew>) -> Vec<Credit> {
         })
     }));
     people
+}
+
+/// Who is among everybody of a series and not among its regulars, playing the
+/// part they had for longest.
+fn guests_from(raw: RawEverybodyOfSeries) -> Vec<Credit> {
+    let regulars: HashSet<i64> = raw.credits.cast.iter().map(|person| person.id).collect();
+    let mut guests: Vec<RawAcrossEpisodes> = raw
+        .aggregate_credits
+        .cast
+        .into_iter()
+        .filter(|person| !regulars.contains(&person.id))
+        .collect();
+    guests.sort_by_key(|person| std::cmp::Reverse(person.total_episode_count));
+    guests
+        .into_iter()
+        .zip(0..)
+        .map(|(person, ordinal)| Credit {
+            external_id: person.id.to_string(),
+            name: person.name,
+            role: "actor".to_string(),
+            character: person
+                .roles
+                .into_iter()
+                .filter(|part| part.character.as_deref().is_some_and(|name| !name.trim().is_empty()))
+                .max_by_key(|part| part.episode_count)
+                .and_then(|part| part.character),
+            ordinal,
+            photo_path: person.profile_path,
+        })
+        .collect()
 }
 
 fn details_from(raw: DetailsResponse, language: &str) -> Details {
@@ -1928,6 +2006,33 @@ mod tests {
             "Harbour Trilogy"
         );
         assert_eq!(film.original_language.as_deref(), Some("eng"));
+    }
+
+    #[test]
+    fn the_guests_of_a_series_are_everybody_but_its_regulars() {
+        let raw: RawEverybodyOfSeries = serde_json::from_value(serde_json::json!({
+            "credits": {"cast": [{"id": 1, "name": "Ada Moss", "character": "Nell", "order": 0}]},
+            "aggregate_credits": {"cast": [
+                {"id": 1, "name": "Ada Moss", "roles": [{"character": "Nell", "episode_count": 30}], "total_episode_count": 30},
+                {"id": 2, "name": "Ben Oak", "roles": [{"character": "Visitor", "episode_count": 1}], "total_episode_count": 1},
+                {"id": 3, "name": "Cy Reed", "profile_path": "/cy.jpg", "total_episode_count": 5,
+                 "roles": [{"character": "Clerk", "episode_count": 1}, {"character": "Judge", "episode_count": 4}]},
+                {"id": 4, "name": "Dee Lark", "roles": [{"character": "", "episode_count": 1}], "total_episode_count": 1}
+            ]}
+        }))
+        .expect("the answer parses");
+        let told: Vec<_> = guests_from(raw)
+            .into_iter()
+            .map(|guest| (guest.name, guest.character, guest.ordinal))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("Cy Reed".to_string(), Some("Judge".to_string()), 0),
+                ("Ben Oak".to_string(), Some("Visitor".to_string()), 1),
+                ("Dee Lark".to_string(), None, 2),
+            ]
+        );
     }
 
     #[test]

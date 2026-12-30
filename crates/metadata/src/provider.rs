@@ -471,6 +471,14 @@ pub trait MetadataProvider: Send + Sync {
         language: &str,
     ) -> impl Future<Output = Result<SeasonDetails>> + Send;
 
+    /// Everybody who came into an episode of a series without being one of
+    /// its regulars, those of the most episodes first.
+    fn guests_of(
+        &self,
+        series_id: &str,
+        language: &str,
+    ) -> impl Future<Output = Result<Vec<Credit>>> + Send;
+
     /// The address a picture the provider named can be fetched from.
     ///
     /// The provider owns the shape of its addresses, so the caller passes the

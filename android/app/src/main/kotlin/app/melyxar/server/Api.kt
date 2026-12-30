@@ -300,6 +300,10 @@ class Api(val origin: ServerOrigin, private val base: OkHttpClient, val token: S
         send("POST", "/api/v1/remote/devices/$device", order)
     }
 
+    /** Everybody who came into an episode of a series, apart from its
+     *  regulars. */
+    suspend fun guests(series: String): List<Credit> = get("/api/v1/works/$series/guests", ListSerializer(Credit.serializer()))
+
     suspend fun person(id: String): Person = get("/api/v1/people/$id", Person.serializer())
 
     suspend fun filters(library: String): Filters = get("/api/v1/libraries/$library/filters", Filters.serializer())

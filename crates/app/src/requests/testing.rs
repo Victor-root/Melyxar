@@ -9,7 +9,7 @@ use melyxar_core::work::{PlaybackState, SeasonLength, WorkKind};
 use melyxar_database::metadata::{CollectionRecord, CreditRecord, IdentifiedWork};
 use melyxar_metadata::provider::Result;
 use melyxar_metadata::{
-    Candidate, Catalogue, Credited, Details, Genre, Keyword, Listing, Marked, MetadataProvider, OfferedPicture,
+    Candidate, Catalogue, Credit, Credited, Details, Genre, Keyword, Listing, Marked, MetadataProvider, OfferedPicture,
     PersonDetails, ProviderError, Release, SeasonDetails, Stage, Traits, Whose,
 };
 
@@ -326,6 +326,17 @@ impl MetadataProvider for StandIn {
             release_year: None,
             episodes: Vec::new(),
         })
+    }
+
+    async fn guests_of(&self, series_id: &str, _language: &str) -> Result<Vec<Credit>> {
+        Ok(vec![Credit {
+            external_id: "9".to_string(),
+            name: format!("Guest of {series_id}"),
+            role: "actor".to_string(),
+            character: Some("Visitor".to_string()),
+            ordinal: 0,
+            photo_path: None,
+        }])
     }
 
     fn image_url(&self, path: &str) -> String {

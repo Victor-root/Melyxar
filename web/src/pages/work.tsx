@@ -15,7 +15,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import type { Card as CardData, Child, PlaybackPlan, RemoteOrder, Version, Work } from "../api";
 import { useAccount } from "../account";
-import { useTold } from "../asking";
+import { useAsked, useTold } from "../asking";
 import { WayBackUp } from "../components/ancestry";
 import { CreditNames } from "../components/credit-names";
 import { Card } from "../components/card";
@@ -26,6 +26,7 @@ import { Panel, Picker } from "../components/panel";
 import { PersonCard } from "../components/person";
 import { ElsewhereRatings } from "../components/ratings";
 import { TrailerDialog } from "../components/trailer";
+import { LongRow } from "../components/long-row";
 import { Row, RowHead } from "../components/row";
 import { useDecodedAhead } from "../decoded-ahead";
 import { useFittedText } from "../fitting";
@@ -206,6 +207,7 @@ export function WorkPage() {
       {work.kind === "episode" && <TheRestOfTheSeason work={work} />}
 
       <CastRow cast={work.cast} guests={work.guest_stars} />
+      {work.kind === "series" && <SeriesGuests series={work.id} />}
 
       {!holdsOthers && version && screen.plan && (
         <Chapters
@@ -659,10 +661,19 @@ function Marks({
   );
 }
 
-/** A row of people with their faces, under its title: the cast, or the
- *  guest stars of an episode. Nothing when there is nobody. */
+/** Everybody who came into an episode of the series: the page of a guest
+ *  star leads here. Asked for once the page stands, since a long series has
+ *  hundreds of them. */
+function SeriesGuests({ series }: { series: string }) {
+  const { answer } = useAsked((signal) => api.guests(series, signal), [series], `guests:${series}`);
+  return <CastRow cast={NOBODY} guests={answer ?? NOBODY} />;
+}
+
+const NOBODY: Work["cast"] = [];
+
 /** The cast, and the guest stars of an episode after them in the same row,
- *  each run under its own title with a hairline between the two. */
+ *  each run under its own title with a hairline between the two. Nothing
+ *  when there is nobody. */
 const CastRow = memo(function CastRow({ cast, guests }: { cast: Work["cast"]; guests: Work["guest_stars"] }) {
   const { t } = useSettings();
   const faces = (credits: Work["cast"]) =>
@@ -675,7 +686,7 @@ const CastRow = memo(function CastRow({ cast, guests }: { cast: Work["cast"]; gu
     return (
       <section className="section">
         <RowHead mark={<PeopleIcon size={24} />} title={t(cast.length === 0 ? "work.guest_stars" : "work.cast")} />
-        <Row>{faces(credits)}</Row>
+        <LongRow>{faces(credits)}</LongRow>
       </section>
     );
   }

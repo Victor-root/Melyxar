@@ -13,6 +13,8 @@ export function useReachEnd(
   end: RefObject<Element | null>,
   onReach: (() => void) | null,
   margin: number,
+  /** What tells one end from the next where the same thing is run at each. */
+  turn?: number,
 ): void {
   useEffect(() => {
     const target = end.current;
@@ -29,5 +31,5 @@ export function useReachEnd(
     );
     watcher.observe(target);
     return () => watcher.disconnect();
-  }, [end, onReach, margin]);
+  }, [end, onReach, margin, turn]);
 }

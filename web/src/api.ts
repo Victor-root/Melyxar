@@ -2493,6 +2493,8 @@ export const api = {
   works: (options: BrowseOptions, signal?: AbortSignal) =>
     get<Page>(`/api/v1/works?${browseQuery(options)}`, signal),
   work: (id: string, signal?: AbortSignal) => get<Work>(`/api/v1/works/${id}`, signal),
+  /** Everybody who came into an episode of a series, apart from its regulars. */
+  guests: (series: string, signal?: AbortSignal) => get<Credit[]>(`/api/v1/works/${series}/guests`, signal),
   /* The episodes whose own title holds the words, which the grid of a search
      leaves inside their seasons, in the grid's own scope. */
   episodes: (

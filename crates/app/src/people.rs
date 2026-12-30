@@ -126,7 +126,7 @@ mod tests {
         Candidate, Catalogue, Details, Genre, Listing, OfferedPicture, PersonDetails, ProviderError,
         Result as Answer, SeasonDetails, Whose,
     };
-    use melyxar_metadata::{Credited, Marked, Release, Traits};
+    use melyxar_metadata::{Credit, Credited, Marked, Release, Traits};
     use std::path::PathBuf;
     use std::sync::Mutex;
 
@@ -144,6 +144,10 @@ mod tests {
     impl MetadataProvider for Biographer {
         fn name(&self) -> &'static str {
             "tmdb"
+        }
+
+        async fn guests_of(&self, _series: &str, _language: &str) -> Answer<Vec<Credit>> {
+            Err(nothing_else())
         }
 
         async fn person(&self, external_id: &str, language: &str) -> Answer<PersonDetails> {

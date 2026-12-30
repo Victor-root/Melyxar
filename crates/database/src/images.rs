@@ -138,6 +138,27 @@ impl Database {
         rows.iter().map(image_from_row).collect()
     }
 
+    /// The photos of everyone who plays in an episode of a series, largest
+    /// first.
+    pub async fn player_photos_of_episodes(&self, series: WorkId) -> Result<Vec<StoredImage>> {
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {WHAT_A_PICTURE_IS} FROM images
+             WHERE owner_kind = 'person'
+               AND owner_id IN (SELECT c.person_id
+                                  FROM works season
+                                  JOIN works episode
+                                    ON episode.parent_id = season.id AND episode.kind = 'episode'
+                                  JOIN credits c ON c.work_id = episode.id AND c.role = 'actor'
+                                 WHERE season.parent_id = ?)
+             ORDER BY width DESC"
+        )))
+        .bind(series.to_db_string())
+        .fetch_all(self.reader())
+        .await?;
+
+        rows.iter().map(image_from_row).collect()
+    }
+
     /// The name the content of one picture earned, when it is already here.
     ///
     /// This is what stops a refresh from fetching a poster that has not

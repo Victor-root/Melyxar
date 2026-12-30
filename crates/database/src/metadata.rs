@@ -1129,19 +1129,33 @@ impl Database {
         .fetch_all(self.reader())
         .await?;
 
-        rows.iter()
-            .map(|row| {
-                let person_id: String = row.try_get("person_id")?;
-                Ok(WorkCredit {
-                    person_id: person_id.parse().map_err(|_| {
-                        crate::DatabaseError::Corrupt("person identifier".to_string())
-                    })?,
-                    name: row.try_get("name")?,
-                    role: row.try_get("role")?,
-                    character: row.try_get("character_name")?,
-                })
-            })
-            .collect()
+        rows.iter().map(credit_from_row).collect()
+    }
+
+    /// Everybody who came into an episode of a series without being one of
+    /// its regulars, each once: those of the most episodes first, playing who
+    /// they played when they were billed highest.
+    pub async fn guests_of_series(&self, series: WorkId) -> Result<Vec<WorkCredit>> {
+        let series = series.to_db_string();
+        let rows = sqlx::query(
+            "SELECT c.person_id, people.name, c.role, c.character_name,
+                    MIN(c.ordinal) AS billed, COUNT(DISTINCT c.work_id) AS episodes
+             FROM works season
+             JOIN works episode ON episode.parent_id = season.id AND episode.kind = 'episode'
+             JOIN credits c ON c.work_id = episode.id AND c.role = 'actor'
+             JOIN people ON people.id = c.person_id
+             WHERE season.parent_id = ?
+               AND c.person_id NOT IN
+                   (SELECT person_id FROM credits WHERE work_id = ? AND role = 'actor')
+             GROUP BY c.person_id
+             ORDER BY episodes DESC, billed, people.sort_name",
+        )
+        .bind(&series)
+        .bind(&series)
+        .fetch_all(self.reader())
+        .await?;
+
+        rows.iter().map(credit_from_row).collect()
     }
 
     /// Trailers hosted elsewhere, which playing means leaving this server.
@@ -1445,6 +1459,18 @@ async fn replace_remote_trailers(
         .await?;
     }
     Ok(())
+}
+
+fn credit_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<WorkCredit> {
+    let person_id: String = row.try_get("person_id")?;
+    Ok(WorkCredit {
+        person_id: person_id
+            .parse()
+            .map_err(|_| crate::DatabaseError::Corrupt("person identifier".to_string()))?,
+        name: row.try_get("name")?,
+        role: row.try_get("role")?,
+        character: row.try_get("character_name")?,
+    })
 }
 
 #[cfg(test)]
@@ -1831,6 +1857,77 @@ mod tests {
             database.work_credits(work.id).await.expect("read")[0].person_id,
             "the people answered for are the people the page credits"
         );
+    }
+
+    #[tokio::test]
+    async fn the_guests_of_a_series_come_once_each_and_never_among_its_regulars() {
+        let (database, film) = work_in_library().await;
+        let playing = |name: &str, character: &str, ordinal: i32| CreditRecord {
+            external_id: format!("person-{name}"),
+            name: name.to_string(),
+            sort_name: name.to_lowercase(),
+            role: "actor".to_string(),
+            character: Some(character.to_string()),
+            ordinal,
+            photo_path: None,
+        };
+        let credited = |credits: Vec<CreditRecord>, id: &str| IdentifiedWork {
+            external_id: id.to_string(),
+            credits,
+            ..found()
+        };
+        let series = database
+            .create_work(film.library_id, WorkKind::Series, "Salt Road", "salt road", None)
+            .await
+            .expect("series created");
+        let season = database
+            .create_child_work(film.library_id, series.id, 1, WorkKind::Season, "Season 1", "1")
+            .await
+            .expect("season created");
+        let mut casts = vec![
+            vec![playing("Ada Moss", "Nell", 0), playing("Ben Oak", "Visitor", 1)],
+            vec![playing("Cy Reed", "Clerk", 5)],
+            vec![playing("Cy Reed", "Judge", 2)],
+        ];
+        for (number, cast) in (1..).zip(casts.drain(..)) {
+            let episode = database
+                .create_child_work(film.library_id, season.id, number, WorkKind::Episode, "One", "one")
+                .await
+                .expect("episode created");
+            database
+                .apply_identification(episode.id, &credited(cast, &format!("episode-{number}")), false)
+                .await
+                .expect("identified");
+        }
+        database
+            .apply_identification(series.id, &credited(vec![playing("Ada Moss", "Nell", 0)], "series"), false)
+            .await
+            .expect("identified");
+
+        let guests = database.guests_of_series(series.id).await.expect("read");
+        let told: Vec<_> = guests
+            .iter()
+            .map(|guest| (guest.name.as_str(), guest.character.as_deref()))
+            .collect();
+        assert_eq!(told, [("Cy Reed", Some("Judge")), ("Ben Oak", Some("Visitor"))]);
+        assert!(database.guests_of_series(film.id).await.expect("read").is_empty());
+
+        let cy = guests[0].person_id.to_db_string();
+        database
+            .replace_images("person", &cy, "photo", &[crate::images::StoredImage {
+                owner_kind: "person".to_string(),
+                owner_id: cy.clone(),
+                image_kind: "photo".to_string(),
+                relative_path: format!("people/{cy}/photo-abc-160.webp"),
+                width: Some(160),
+                height: Some(240),
+                fingerprint: "abc".to_string(),
+                dominant_color: None,
+            }])
+            .await
+            .expect("stored");
+        let faces = database.player_photos_of_episodes(series.id).await.expect("read");
+        assert_eq!(faces.iter().map(|face| &face.owner_id).collect::<Vec<_>>(), [&cy]);
     }
 
     #[tokio::test]
