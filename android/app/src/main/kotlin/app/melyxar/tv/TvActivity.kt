@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
  * for the remote, from the server's choice to the film.
  */
 class TvActivity : ComponentActivity() {
-    /** The work to open, asked from the system's Continue watching row. */
+    /** What to open, asked from the television's home screen. */
     private var opening by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,11 +101,16 @@ class TvActivity : ComponentActivity() {
         /** The same for an album of music. */
         const val ALBUM_OPENING = "album:"
 
-        /** What a title of the home screen's rows hands the launcher, to open
-         *  [opening]. Told to clear the way above it: the system takes a
-         *  request like the one that opened the application, what it carries
-         *  aside, for a mere return to it, which a title of these rows is when
-         *  another of them opened it. */
+        /** The pages a shortcut of the icon asks to open. */
+        const val SEARCH_OPENING = "page:search"
+        const val REQUESTS_OPENING = "page:requests"
+        const val SETTINGS_OPENING = "page:settings"
+
+        /** What a title of the home screen's rows, or a shortcut of the icon,
+         *  hands the launcher, to open [opening]. Told to clear the way above
+         *  it: the system takes a request like the one that opened the
+         *  application, what it carries aside, for a mere return to it, which
+         *  a title of these rows is when another of them opened it. */
         fun fromTheHomeScreen(context: Context, opening: String): Intent =
             Intent(context, ConnectActivity::class.java)
                 .putExtra(OPENING, opening)

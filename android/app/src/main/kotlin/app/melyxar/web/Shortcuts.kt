@@ -3,11 +3,10 @@ package app.melyxar.web
 import android.content.Context
 import android.content.Intent
 import android.webkit.JavascriptInterface
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import app.melyxar.R
 import app.melyxar.connect.ConnectActivity
+import app.melyxar.connect.DoorShortcut
+import app.melyxar.connect.offerShortcuts
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -43,19 +42,17 @@ class Shortcuts(private val context: Context) {
         }
         val shortcuts = offered
             .filter { it.id in PICTURES && it.path.startsWith("/") && !it.path.startsWith("//") }
-            .mapIndexed { rank, shortcut ->
-                ShortcutInfoCompat.Builder(context, shortcut.id)
-                    .setShortLabel(shortcut.label)
-                    .setIcon(IconCompat.createWithResource(context, PICTURES.getValue(shortcut.id)))
-                    .setIntent(
-                        Intent(context, ConnectActivity::class.java)
-                            .setAction(OPEN_A_PAGE)
-                            .putExtra(WebActivity.PATH, shortcut.path),
-                    )
-                    .setRank(rank)
-                    .build()
+            .map { shortcut ->
+                DoorShortcut(
+                    shortcut.id,
+                    shortcut.label,
+                    PICTURES.getValue(shortcut.id),
+                    Intent(context, ConnectActivity::class.java)
+                        .setAction(OPEN_A_PAGE)
+                        .putExtra(WebActivity.PATH, shortcut.path),
+                )
             }
-        ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+        offerShortcuts(context, shortcuts)
     }
 
     companion object {

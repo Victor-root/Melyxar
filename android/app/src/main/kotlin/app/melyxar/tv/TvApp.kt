@@ -60,7 +60,11 @@ fun TvApp(servers: KnownServers, sessions: Sessions, opening: String?, onOpened:
             opening = opening,
             onOpened = onOpened,
             sessions = sessions,
-            onChangeProfile = { stage = Stage.AtTheDoor(now.server, startsAlone = false) },
+            onChangeProfile = {
+                // What this account could not open is not for the next one.
+                onOpened()
+                stage = Stage.AtTheDoor(now.server, startsAlone = false)
+            },
             onSignedOut = {
                 sessions.forget(now.api.origin, now.account.name)
                 stage = Stage.AtTheDoor(now.server, startsAlone = false)

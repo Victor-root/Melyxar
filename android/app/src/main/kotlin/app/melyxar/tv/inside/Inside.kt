@@ -51,6 +51,7 @@ import app.melyxar.theme.paletteOf
 import app.melyxar.theme.parseHex
 import app.melyxar.theme.wantsLight
 import app.melyxar.tv.TvActivity
+import app.melyxar.tv.homeShortcuts
 import app.melyxar.tv.look.LocalPictures
 import app.melyxar.tv.look.LocalServer
 import app.melyxar.tv.look.Lighter
@@ -74,6 +75,7 @@ import app.melyxar.tv.notes.LocalNotes
 import app.melyxar.tv.notes.Notes
 import app.melyxar.tv.notes.NotesCorner
 import app.melyxar.tv.notes.NotesScreen
+import app.melyxar.tv.offerHomeShortcuts
 import app.melyxar.tv.play.KeepingSheets
 import app.melyxar.tv.play.PlayerScreen
 import app.melyxar.tv.probe.Bench
@@ -90,9 +92,11 @@ import app.melyxar.tv.live.CamerasScreen
 import app.melyxar.tv.live.LiveScreen
 import app.melyxar.tv.trailer.TrailerScreen
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A screen of the inside, as the trail of screens holds it. */
 sealed interface Place {
@@ -284,7 +288,7 @@ fun Inside(
     account: Account,
     /** What the server wore when the account came in, until it is read again. */
     signedInWith: Branding,
-    /** A work to open, asked from the system's Continue watching row. */
+    /** What to open, asked from the television's home screen. */
     opening: String?,
     onOpened: () -> Unit,
     /** What this television keeps of its own, which its settings change. */
@@ -489,15 +493,24 @@ fun Inside(
             )
         }
         val chrome = chromeOf(here)
+        val shortcuts = libraries?.let { read -> requests.access?.let { homeShortcuts(read, it.mayAsk) } }
+        LaunchedEffect(shortcuts) {
+            shortcuts?.let { withContext(Dispatchers.IO) { offerHomeShortcuts(context, it) } }
+        }
         // Its page over home, as if opened from Melyxar's own row.
-        LaunchedEffect(opening, libraries) {
+        LaunchedEffect(opening, libraries, requests.access) {
             opening ?: return@LaunchedEffect
             // A work, a library or an album asked from the home screen's own
-            // rows; a library is opened once the libraries are read.
+            // rows, or a page from a shortcut of the icon; a library is opened
+            // once the libraries are read, and asking for titles once it is
+            // known whether this account may, home standing in when it may not.
             val place = when {
                 opening.startsWith(TvActivity.LIBRARY_OPENING) ->
                     libraries?.firstOrNull { it.id == opening.removePrefix(TvActivity.LIBRARY_OPENING) }?.let { Place.Shelf(it) }
                         ?: return@LaunchedEffect
+                opening == TvActivity.SEARCH_OPENING -> Place.Search()
+                opening == TvActivity.REQUESTS_OPENING -> if ((requests.access ?: return@LaunchedEffect).mayAsk) Place.TitleRequests else Place.Home
+                opening == TvActivity.SETTINGS_OPENING -> Place.Settings
                 opening.startsWith(TvActivity.ALBUM_OPENING) -> Place.Album(opening.removePrefix(TvActivity.ALBUM_OPENING))
                 opening.startsWith(TvActivity.PLAY_OPENING) -> Place.Opened(opening.removePrefix(TvActivity.PLAY_OPENING).substringBefore('|'))
                 else -> Place.Opened(opening)
