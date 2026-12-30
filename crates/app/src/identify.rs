@@ -2156,6 +2156,32 @@ mod tests {
             Ok(Vec::new())
         }
 
+        async fn traits(
+            &self,
+            _catalogue: Catalogue,
+            _external_id: &str,
+            _language: &str,
+        ) -> melyxar_metadata::provider::Result<melyxar_metadata::Traits> {
+            Err(ProviderError::Unexpected("not asked".into()))
+        }
+
+        async fn marked(
+            &self,
+            _catalogue: Catalogue,
+            _keyword: &str,
+            _language: &str,
+        ) -> melyxar_metadata::provider::Result<melyxar_metadata::Marked> {
+            Err(ProviderError::Unexpected("not asked".into()))
+        }
+
+        async fn career(
+            &self,
+            _person: &str,
+            _language: &str,
+        ) -> melyxar_metadata::provider::Result<Vec<melyxar_metadata::Credited>> {
+            Err(ProviderError::Unexpected("not asked".into()))
+        }
+
         async fn release(
             &self,
             _catalogue: Catalogue,
@@ -2178,6 +2204,8 @@ mod tests {
             popularity: 1.0,
             rating: 0.0,
             votes: 0,
+            genres: Vec::new(),
+            original_language: None,
         }
     }
 

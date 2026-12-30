@@ -9,8 +9,8 @@ use melyxar_core::work::{PlaybackState, SeasonLength, WorkKind};
 use melyxar_database::metadata::{CollectionRecord, CreditRecord, IdentifiedWork};
 use melyxar_metadata::provider::Result;
 use melyxar_metadata::{
-    Candidate, Catalogue, Details, Genre, Listing, MetadataProvider, OfferedPicture, PersonDetails, ProviderError,
-    Release, SeasonDetails, Stage, Whose,
+    Candidate, Catalogue, Credited, Details, Genre, Keyword, Listing, Marked, MetadataProvider, OfferedPicture,
+    PersonDetails, ProviderError, Release, SeasonDetails, Stage, Traits, Whose,
 };
 
 use crate::AppState;
@@ -212,6 +212,12 @@ pub(super) fn a_series(id: &str, title: &str, seasons: &[(i32, i32)]) -> Details
     described(id, title, seasons)
 }
 
+/// The one genre every title it knows is of.
+const A_GENRE: i64 = 27;
+
+/// What tells the second keyword of a title from its first.
+const AGAIN: &str = "-again";
+
 /// A provider that knows these films and series, and answers every one of
 /// them to any search.
 #[derive(Default)]
@@ -222,8 +228,8 @@ pub(super) struct StandIn {
     pub stages: std::collections::HashMap<String, Stage>,
     /// What each title leads to, by its number: nothing, for one not said.
     pub alike: std::collections::HashMap<String, Vec<String>>,
-    /// Whether people rated the works a career lists.
-    pub careers_rated: bool,
+    /// Whether people are only ever there as themselves.
+    pub only_guests: bool,
 }
 
 impl StandIn {
@@ -243,7 +249,12 @@ impl StandIn {
 
     /// A title as a list answers it: liked by many.
     fn listed_as(details: &Details, catalogue: Catalogue) -> Candidate {
-        Candidate { votes: 5000, ..details.as_candidate(catalogue) }
+        Candidate {
+            votes: 5000,
+            genres: vec![A_GENRE],
+            original_language: Some("en".to_string()),
+            ..details.as_candidate(catalogue)
+        }
     }
 
     fn of(&self, catalogue: Catalogue) -> &[Details] {
@@ -293,12 +304,7 @@ impl MetadataProvider for StandIn {
     async fn works_of(&self, _whose: Whose<'_>, page: u32, _language: &str) -> Result<Vec<Candidate>> {
         let every = [Catalogue::Films, Catalogue::Series]
             .into_iter()
-            .flat_map(|catalogue| {
-                self.of(catalogue).iter().map(move |details| match self.careers_rated {
-                    true => Self::listed_as(details, catalogue),
-                    false => details.as_candidate(catalogue),
-                })
-            });
+            .flat_map(|catalogue| self.of(catalogue).iter().map(move |details| details.as_candidate(catalogue)));
         Ok(match page {
             1 => every.collect(),
             _ => Vec::new(),
@@ -374,11 +380,53 @@ impl MetadataProvider for StandIn {
                 .collect(),
             Listing::ThisWeek => every(Catalogue::Films).chain(every(Catalogue::Series)).collect(),
             Listing::InCinemas => every(Catalogue::Films).collect(),
-            Listing::Alike { catalogue, id } => {
-                let to = self.alike.get(id).map(Vec::as_slice).unwrap_or_default();
-                every(catalogue).filter(|title| to.contains(&title.external_id)).collect()
-            }
         })
+    }
+
+    /// Each title is marked with two keywords of its own number, both put on
+    /// what it leads to.
+    async fn traits(&self, catalogue: Catalogue, external_id: &str, _language: &str) -> Result<Traits> {
+        let known = self.of(catalogue).iter().any(|title| title.external_id == external_id);
+        match known || self.alike.contains_key(external_id) {
+            true => Ok(Traits {
+                keywords: ["", AGAIN]
+                    .map(|again| Keyword { id: format!("{external_id}{again}"), name: format!("like {external_id}{again}") })
+                    .to_vec(),
+                genres: vec![A_GENRE],
+                original_language: Some("en".to_string()),
+                release_year: Some(2020),
+                beside: Vec::new(),
+            }),
+            false => Err(ProviderError::Unexpected("not known".into())),
+        }
+    }
+
+    async fn marked(&self, catalogue: Catalogue, keyword: &str, _language: &str) -> Result<Marked> {
+        let to = self.alike.get(keyword.trim_end_matches(AGAIN)).map(Vec::as_slice).unwrap_or_default();
+        let titles = self.of(catalogue).iter().filter(|title| to.contains(&title.external_id));
+        Ok(Marked {
+            total: 50,
+            best_known: titles.map(|title| Self::listed_as(title, catalogue)).collect(),
+        })
+    }
+
+    /// Everybody plays the lead of the films and directed the series.
+    async fn career(&self, _person: &str, _language: &str) -> Result<Vec<Credited>> {
+        let films = self.films.iter().map(|title| Credited {
+            candidate: Self::listed_as(title, Catalogue::Films),
+            billed: Some(0),
+            episodes: 0,
+            as_themselves: self.only_guests,
+            directed: false,
+        });
+        let series = self.series.iter().map(|title| Credited {
+            candidate: Self::listed_as(title, Catalogue::Series),
+            billed: None,
+            episodes: 0,
+            as_themselves: false,
+            directed: true,
+        });
+        Ok(films.chain(series).collect())
     }
 
     async fn release(&self, catalogue: Catalogue, external_id: &str, language: &str) -> Result<Release> {

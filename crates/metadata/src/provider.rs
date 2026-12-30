@@ -92,8 +92,52 @@ pub enum Listing<'a> {
     ThisWeek,
     /// The films cinemas show, in the country that goes with the language.
     InCinemas,
-    /// What goes with one work, by the people who liked both.
-    Alike { catalogue: Catalogue, id: &'a str },
+}
+
+/// A mark the provider puts on works: what they are about, where they happen,
+/// the mood they are in.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Keyword {
+    pub id: String,
+    /// In English, whatever the language read.
+    pub name: String,
+}
+
+/// What tells one work from the others, to look for some that go with it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Traits {
+    pub keywords: Vec<Keyword>,
+    /// What the provider calls each genre, in its own numbers.
+    pub genres: Vec<i64>,
+    /// As the provider writes it.
+    pub original_language: Option<String>,
+    pub release_year: Option<i32>,
+    /// What the provider puts beside it, the closest first by its own reckoning.
+    pub beside: Vec<Candidate>,
+}
+
+/// The works a keyword is put on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Marked {
+    /// How many there are, of those enough people rated: a keyword few works
+    /// carry says more of them than one put everywhere.
+    pub total: u32,
+    /// The best known of them.
+    pub best_known: Vec<Candidate>,
+}
+
+/// What somebody did on one work.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Credited {
+    pub candidate: Candidate,
+    /// Their place in the billing of a film they play in, nought first.
+    pub billed: Option<i32>,
+    /// How many episodes of a series they play in.
+    pub episodes: i32,
+    /// There as themselves and playing nobody: the guest of a show, the
+    /// subject of a documentary, pictures taken from elsewhere.
+    pub as_themselves: bool,
+    pub directed: bool,
 }
 
 /// One studio, and what the provider calls it.
@@ -131,6 +175,10 @@ pub struct Candidate {
     /// What people thought of it, out of ten, and how many said so.
     pub rating: f64,
     pub votes: i64,
+    /// Its genres, in the provider's own numbers, and the language it was made
+    /// in, as the provider writes it. Known of what a list answers only.
+    pub genres: Vec<i64>,
+    pub original_language: Option<String>,
 }
 
 /// What a picture is for.
@@ -260,6 +308,8 @@ impl Details {
             popularity: 0.0,
             rating: self.community_rating.unwrap_or_default(),
             votes: 0,
+            genres: Vec::new(),
+            original_language: None,
         }
     }
 }
@@ -483,6 +533,29 @@ pub trait MetadataProvider: Send + Sync {
         page: u32,
         language: &str,
     ) -> impl Future<Output = Result<Vec<Candidate>>> + Send;
+
+    /// What tells one work from the others.
+    fn traits(
+        &self,
+        catalogue: Catalogue,
+        external_id: &str,
+        language: &str,
+    ) -> impl Future<Output = Result<Traits>> + Send;
+
+    /// The works of a catalogue a keyword is put on.
+    fn marked(
+        &self,
+        catalogue: Catalogue,
+        keyword: &str,
+        language: &str,
+    ) -> impl Future<Output = Result<Marked>> + Send;
+
+    /// Every work somebody is credited on, each once, with what they did.
+    fn career(
+        &self,
+        person: &str,
+        language: &str,
+    ) -> impl Future<Output = Result<Vec<Credited>>> + Send;
 
     /// Where one work is out, in the country that goes with the language.
     fn release(

@@ -6,20 +6,21 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
 use melyxar_core::id::{LibraryId, WorkId};
 use melyxar_core::user::User;
 use melyxar_database::images::StoredImage;
 use melyxar_database::taste::{BegunSaga, BegunSeries, LikedTitle, MetPerson, Part};
-use melyxar_metadata::provider::Result as Answered;
 use melyxar_metadata::{Candidate, Details, Listing, MetadataProvider, PersonDetails, Stage, Whose};
 
 use super::answers::Answers;
 use super::dismissing::Aside;
-use super::leading::{around, leads, name_of, turned, worth_of, worth_offering, Lead};
+use super::leading::{around, has_a_real_part, name_of, turned, worth_of, worth_offering, Lead, Name};
 use super::search::{found_from, standing_of, Found, Standing, POSTER_WIDTH};
 use super::suggesting::{catalogue_of_kind, favourite_genres};
+use super::tastes::{self, or_nothing, Taste};
 use super::{access, provider_language, Catalogue, Result};
 use crate::AppState;
 
@@ -32,9 +33,9 @@ const BANNER_POOL: usize = 12;
 const ROW: usize = 18;
 const SHORTEST_ROW: usize = 5;
 
-/// How many liked titles are followed to others: enough for one several of
-/// them lead to, few enough to ask about.
-const FOLLOWED: usize = 14;
+/// How many favourites are tried for a row of their own: some go with hardly
+/// anything, and a short row of true ones is not worth a long one of others.
+const FAVOURITES_TRIED: usize = 3;
 
 const THIS_WEEK: usize = 10;
 
@@ -67,6 +68,8 @@ pub struct Seed {
 pub enum Because {
     Watched(Seed),
     Favourite(Seed),
+    /// Everything it likes, and no title of it more than the others.
+    Taste,
     /// Nothing this account did says more.
     Popular,
 }
@@ -137,14 +140,6 @@ pub struct Showcase {
     pub posters: HashMap<WorkId, Vec<StoredImage>>,
 }
 
-/// What an answer brought, or nothing when the provider would not give it: a
-/// row less is a page still, and the reason is said in the journal.
-fn or_nothing<T>(answer: Answered<T>, what: &str) -> Option<T> {
-    answer
-        .map_err(|error| tracing::warn!(%error, what, "a part of the showcase could not be read"))
-        .ok()
-}
-
 /// The one asking, and what decides what may be offered to them.
 struct Visit<'a, P> {
     state: &'a AppState,
@@ -197,19 +192,19 @@ impl<P: MetadataProvider> Visit<'_, P> {
     }
 
     /// The first of these titles that have a wide picture to be shown on,
-    /// described whole.
-    async fn put_forward(&self, titles: Vec<Found>, at_most: usize) -> Vec<PutForward> {
+    /// described whole, each with what came along with it.
+    async fn put_forward<T>(&self, titles: Vec<(Found, T)>, at_most: usize) -> Vec<(PutForward, T)> {
         // A few more than wanted, for those without a picture.
         let looked_at = titles.into_iter().take(at_most + 3);
-        let described = join_all(looked_at.map(|found| async move {
+        let described = join_all(looked_at.map(|(found, along)| async move {
             let details = self.described(&found.candidate).await?;
-            Some(PutForward { found, details })
+            Some((PutForward { found, details }, along))
         }))
         .await;
         described
             .into_iter()
             .flatten()
-            .filter(|title| title.details.backdrop_path.is_some())
+            .filter(|(title, _)| title.details.backdrop_path.is_some())
             .take(at_most)
             .collect()
     }
@@ -384,7 +379,8 @@ impl<P: MetadataProvider> Visit<'_, P> {
         Ok(shown)
     }
 
-    /// Somebody else each day, among those met most.
+    /// Somebody else each day, among those met most, with the works they had a
+    /// real part in or directed, as they were met.
     async fn familiar_face(&self) -> Result<Option<FamiliarFace>> {
         let database = self.state.database();
         let within = self.within.as_deref();
@@ -392,26 +388,33 @@ impl<P: MetadataProvider> Visit<'_, P> {
             database.people_met(self.who.id, Part::Actor, None, within, 8),
             database.people_met(self.who.id, Part::Director, None, within, 4),
         )?;
-        let mut met: Vec<MetPerson> = actors;
+        let mut met: Vec<(MetPerson, Part)> = actors.into_iter().map(|one| (one, Part::Actor)).collect();
         for director in directors {
-            match met.iter().any(|one| one.tmdb_id == director.tmdb_id) {
-                true => {}
-                false => met.push(director),
+            if !met.iter().any(|(one, _)| one.tmdb_id == director.tmdb_id) {
+                met.push((director, Part::Director));
             }
         }
-        met.retain(|one| one.titles >= MET_OFTEN);
-        for one in turned(met, self.day, 1).into_iter().take(FACES_LOOKED_AT) {
-            let (person, works) = tokio::join!(
+        met.retain(|(one, _)| one.titles >= MET_OFTEN);
+        for (one, part) in turned(met, self.day, 1).into_iter().take(FACES_LOOKED_AT) {
+            let (person, career) = tokio::join!(
                 self.answers().person(self.provider, &one.tmdb_id, self.language),
-                self.answers().works_of(self.provider, Whose::Person(&one.tmdb_id), self.language),
+                self.answers().career(self.provider, &one.tmdb_id, self.language),
             );
-            let (Some(person), Some(works)) = (or_nothing(person, "a person"), or_nothing(works, "a career")) else {
+            let (Some(person), Some(career)) = (or_nothing(person, "a person"), or_nothing(career, "a career")) else {
                 continue;
             };
-            let mut best: Vec<&Candidate> = works.iter().filter(|work| worth_offering(work)).collect();
+            let mut best: Vec<Candidate> = career
+                .iter()
+                .filter(|work| match part {
+                    Part::Actor => has_a_real_part(work),
+                    Part::Director => work.directed,
+                })
+                .map(|work| work.candidate.clone())
+                .filter(worth_offering)
+                .collect();
             best.sort_by(|one, other| worth_of(other).total_cmp(&worth_of(one)));
-            let standing = standing_of(self.state, self.who, &works).await?;
-            let mut found = self.offered(best.into_iter(), &standing);
+            let standing = standing_of(self.state, self.who, &best).await?;
+            let mut found = self.offered(best.iter(), &standing);
             found.truncate(MOST_OF_A_FACE);
             if found.len() >= FEWEST_OF_A_FACE {
                 return Ok(Some(FamiliarFace { met: one, person, found }));
@@ -442,11 +445,32 @@ impl<P: MetadataProvider> Visit<'_, P> {
                 && title.overview.is_some()
                 && title.release_year.is_some_and(|year| year <= settled)
         });
-        let titles = turned(self.offered(told, &standing), self.day, 1);
-        Ok(self.put_forward(titles, 1).await.pop().map(|title| Gem {
+        let titles = self.offered(told, &standing).into_iter().map(|found| (found, ())).collect();
+        Ok(self.put_forward(turned(titles, self.day, 1), 1).await.pop().map(|(title, ())| Gem {
             title,
             genre: genre.map(|genre| genre.name),
         }))
+    }
+
+    /// What goes with one favourite, another each day, without what the page
+    /// offers already.
+    async fn beside_a_favourite(&self, liked: &[LikedTitle], shown: &HashSet<Name>) -> Result<Option<Row>> {
+        let favourites = liked.iter().filter(|title| title.favourite).collect();
+        for favourite in turned(favourites, self.day, 1).into_iter().take(FAVOURITES_TRIED) {
+            let catalogue = catalogue_of_kind(&favourite.kind);
+            let titles = tastes::beside(self.state, self.provider, catalogue, &favourite.tmdb_id, self.language);
+            let Some(titles) = or_nothing(titles.await, "what goes with a favourite") else {
+                continue;
+            };
+            let standing = standing_of(self.state, self.who, &titles).await?;
+            let others = titles.iter().filter(|title| !shown.contains(&name_of(title)));
+            let mut found = self.offered(others, &standing);
+            found.truncate(ROW);
+            if found.len() >= SHORTEST_ROW {
+                return Ok(Some(Row { because: because(favourite, true), catalogue, found }));
+            }
+        }
+        Ok(None)
     }
 
     /// What is popular, for an account whose own taste leads nowhere yet.
@@ -481,53 +505,25 @@ fn because(liked: &LikedTitle, as_a_favourite: bool) -> Because {
     }
 }
 
-/// The row of one liked title, when it leads to enough that is not in a row
-/// already.
-fn row_of(place: usize, leads: &[(Lead, Found)], taken: &HashSet<super::leading::Name>) -> Option<Vec<Found>> {
-    let found: Vec<Found> = leads
-        .iter()
-        .filter(|(lead, _)| lead.from.contains(&place) && !taken.contains(&name_of(&lead.candidate)))
-        .map(|(_, found)| found.clone())
-        .take(ROW)
-        .collect();
-    (found.len() >= SHORTEST_ROW).then_some(found)
-}
+/// How long the pages an account opens first are left alone before what it may
+/// be offered is read ahead.
+const AFTER_ARRIVING: Duration = Duration::from_secs(4);
 
-/// Two rows at the most: what the title watched last leads to, then what a
-/// favourite does, or the title watched before that without a favourite. A
-/// favourite is kept for its own row as long as something else was watched.
-fn rows_of(liked: &[LikedTitle], leads: &[(Lead, Found)], day: i32) -> Vec<Row> {
-    let watched = || {
-        let of = |favourite: bool| {
-            (0..liked.len()).filter(move |&place| liked[place].watched && liked[place].favourite == favourite)
-        };
-        of(false).chain(of(true))
-    };
-    let favourites = turned((0..liked.len()).filter(|&place| liked[place].favourite).collect(), day, 1);
-
-    let mut taken = HashSet::new();
-    let mut rows: Vec<Row> = Vec::new();
-    let mut used = None;
-    let mut add = |places: &mut dyn Iterator<Item = usize>, as_a_favourite: bool, used: &mut Option<usize>| {
-        for place in places.filter(|place| *used != Some(*place)) {
-            if let Some(found) = row_of(place, leads, &taken) {
-                taken.extend(found.iter().map(|one| name_of(&one.candidate)));
-                rows.push(Row {
-                    because: because(&liked[place], as_a_favourite),
-                    catalogue: catalogue_of_kind(&liked[place].kind),
-                    found,
-                });
-                *used = Some(place);
-                return true;
-            }
-        }
-        false
-    };
-    add(&mut watched(), false, &mut used);
-    if !add(&mut favourites.into_iter(), true, &mut used) {
-        add(&mut watched(), false, &mut used);
+/// Reads ahead what the page of this account is composed from, while it is
+/// elsewhere: the first time, that is a hundred questions to the provider,
+/// seconds it would otherwise wait on the page itself. What fails is asked
+/// again by the page.
+pub fn prepare<P: MetadataProvider + 'static>(state: &AppState, provider: &Arc<P>, who: &User, language: &str) {
+    if !state.request_answers().to_prepare(who.id, Instant::now()) {
+        return;
     }
-    rows
+    let (state, provider, who, language) = (state.clone(), provider.clone(), who.clone(), language.to_string());
+    tokio::spawn(async move {
+        tokio::time::sleep(AFTER_ARRIVING).await;
+        if let Err(error) = composed(&state, &provider, &who, &language).await {
+            tracing::warn!(%error, "what an account may be offered could not be read ahead");
+        }
+    });
 }
 
 /// The page, composed for this account.
@@ -538,6 +534,15 @@ pub async fn showcase<P: MetadataProvider>(
     language: &str,
 ) -> Result<Showcase> {
     access::require_a_look(state, who).await?;
+    composed(state, provider, who, language).await
+}
+
+async fn composed<P: MetadataProvider>(
+    state: &AppState,
+    provider: &Arc<P>,
+    who: &User,
+    language: &str,
+) -> Result<Showcase> {
     let database = state.database();
     let visit = Visit {
         state,
@@ -556,63 +561,59 @@ pub async fn showcase<P: MetadataProvider>(
         .listed(visit.provider, Listing::ThisWeek, 1, visit.language)
         .await?;
 
-    let mut liked = database.liked_titles(who.id, visit.within.as_deref(), 3 * FOLLOWED as i64).await?;
-    liked.truncate(FOLLOWED);
-    let (led_to, unfinished, face, gem) = tokio::join!(
-        join_all(liked.iter().map(|title| visit.listed(Listing::Alike {
-            catalogue: catalogue_of_kind(&title.kind),
-            id: &title.tmdb_id,
-        }))),
+    let (taste, unfinished, face, gem) = tokio::join!(
+        tastes::taste_of(state, visit.provider, who, visit.within.as_deref(), visit.language),
         visit.unfinished(),
         visit.familiar_face(),
         visit.gem(),
     );
-    let (unfinished, face, gem) = (unfinished?, face?, gem?);
+    let (Taste { liked, leads }, unfinished, face, gem) = (taste?, unfinished?, face?, gem?);
 
-    let lists: Vec<&[Candidate]> =
-        led_to.iter().map(|list| list.as_ref().map_or(&[][..], |list| list.as_slice())).collect();
-    let every: Vec<Lead> = leads(&lists);
-    let mut asked_about: Vec<Candidate> = every.iter().map(|lead| lead.candidate.clone()).collect();
+    let mut asked_about: Vec<Candidate> = leads.iter().map(|lead| lead.candidate.clone()).collect();
     asked_about.extend(week.iter().cloned());
     let standing = standing_of(state, who, &asked_about).await?;
     // Named already among what is unfinished.
-    let named: HashSet<_> = unfinished.iter().map(|one| name_of(&one.missing.candidate)).collect();
-    let offered: Vec<(Lead, Found)> = every
+    let mut shown: HashSet<Name> = unfinished.iter().map(|one| name_of(&one.missing.candidate)).collect();
+    let offered: Vec<(Lead, Found)> = leads
         .into_iter()
-        .filter(|lead| !named.contains(&name_of(&lead.candidate)))
+        .filter(|lead| !shown.contains(&name_of(&lead.candidate)))
         .filter_map(|lead| {
             let found = visit.offered(std::iter::once(&lead.candidate), &standing).pop()?;
             Some((lead, found))
         })
         .collect();
 
-    let mut rows = rows_of(&liked, &offered, visit.day);
-    if rows.is_empty() {
-        rows = visit.popular_rows().await?;
-    }
-
-    let mut pool: Vec<Found> = offered.iter().take(BANNER_POOL).map(|(_, found)| found.clone()).collect();
-    if pool.len() < BANNER {
-        let popular = rows.iter().filter(|row| row.because == Because::Popular).flat_map(|row| &row.found);
-        pool.extend(popular.filter(|found| worth_offering(&found.candidate)).take(BANNER_POOL).cloned());
-    }
-    let why = |found: &Found| {
-        let name = name_of(&found.candidate);
-        offered
-            .iter()
-            .find(|(lead, _)| name_of(&lead.candidate) == name)
-            .and_then(|(lead, _)| lead.from.iter().min())
-            .map_or(Because::Popular, |&place| because(&liked[place], !liked[place].watched))
+    let popular = match offered.len() < BANNER + SHORTEST_ROW {
+        true => visit.popular_rows().await?,
+        false => Vec::new(),
     };
-    let banner: Vec<(PutForward, Because)> = visit
-        .put_forward(turned(pool, visit.day, BANNER), BANNER)
-        .await
-        .into_iter()
-        .map(|title| {
-            let because = why(&title.found);
-            (title, because)
+    let mut pool: Vec<(Found, Because)> = offered
+        .iter()
+        .take(BANNER_POOL)
+        .map(|(lead, found)| {
+            let why = lead.from.map_or(Because::Taste, |place| because(&liked[place], !liked[place].watched));
+            (found.clone(), why)
         })
         .collect();
+    if !popular.is_empty() {
+        let others = popular.iter().flat_map(|row| &row.found).filter(|found| worth_offering(&found.candidate));
+        pool = others.take(BANNER_POOL).map(|found| (found.clone(), Because::Popular)).collect();
+    }
+    let banner = visit.put_forward(turned(pool, visit.day, BANNER), BANNER).await;
+    shown.extend(banner.iter().map(|(title, _)| name_of(&title.found.candidate)));
+
+    let mut rows = popular;
+    if rows.is_empty() {
+        let found: Vec<Found> = offered
+            .into_iter()
+            .map(|(_, found)| found)
+            .filter(|found| !shown.contains(&name_of(&found.candidate)))
+            .take(ROW)
+            .collect();
+        shown.extend(found.iter().map(|one| name_of(&one.candidate)));
+        rows.push(Row { because: Because::Taste, catalogue: Catalogue::Films, found });
+        rows.extend(visit.beside_a_favourite(&liked, &shown).await?);
+    }
 
     let seeds: Vec<WorkId> = banner
         .iter()
@@ -620,7 +621,7 @@ pub async fn showcase<P: MetadataProvider>(
         .chain(rows.iter().map(|row| &row.because))
         .filter_map(|because| match because {
             Because::Watched(seed) | Because::Favourite(seed) => Some(seed.work_id),
-            Because::Popular => None,
+            Because::Taste | Because::Popular => None,
         })
         .collect();
     let posters = database.posters_of(&seeds).await?;
@@ -659,11 +660,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_account_is_offered_what_its_own_titles_lead_to_and_told_which() {
+    async fn an_account_is_offered_what_goes_with_all_it_likes_then_with_a_favourite() {
         let (_held, state, viewer) = requests_on().await;
         let library = a_library(&state).await;
         let kept = watched_film(&state, library, &viewer, "90", None, &[]).await;
-        let last = watched_film(&state, library, &viewer, "91", None, &[]).await;
+        watched_film(&state, library, &viewer, "91", None, &[]).await;
         held(&state, library, WorkKind::Movie, "16").await;
         let database = state.database();
         database.set_favourite(viewer.id, kept, true).await.expect("kept");
@@ -671,25 +672,40 @@ mod tests {
             .dismiss_title(viewer.id, "films", "17", melyxar_core::time::now())
             .await
             .expect("dismissed");
+        let told = |numbers: std::ops::RangeInclusive<u32>| numbers.map(|one| one.to_string()).collect::<Vec<_>>();
+        let (watched, favourite) = (told(10..=29), told(30..=49));
         let provider = Arc::new(
-            StandIn::knowing(films(10..=40), Vec::new())
-                .leading("91", &["10", "11", "12", "13", "14", "16", "17"])
-                .leading("90", &["14", "20", "21", "22", "23", "24"]),
+            StandIn::knowing(films(10..=70), Vec::new())
+                .leading("91", &watched.iter().map(String::as_str).collect::<Vec<_>>())
+                .leading("90", &favourite.iter().map(String::as_str).collect::<Vec<_>>()),
         );
 
         let page = showcase(&state, &provider, &viewer, "en").await.expect("composed");
-        let told: Vec<(&Because, Vec<&str>)> =
-            page.rows.iter().map(|row| (&row.because, numbers(&row.found))).collect();
-        assert!(matches!(told[0].0, Because::Watched(seed) if seed.work_id == last), "{:?}", told[0]);
-        assert!(matches!(told[1].0, Because::Favourite(seed) if seed.work_id == kept), "{:?}", told[1]);
-        let every: Vec<&str> = told.iter().flat_map(|(_, found)| found.clone()).collect();
-        assert!(!every.contains(&"16"), "what is here is not offered");
-        assert!(!every.contains(&"17"), "nor what was put aside");
-        assert_eq!(every.iter().filter(|one| **one == "14").count(), 1, "a title is in one row only");
+        assert_eq!(page.rows.len(), 2);
+        assert_eq!(page.rows[0].because, Because::Taste, "no title of the taste more than the others");
+        assert!(matches!(&page.rows[1].because, Because::Favourite(seed) if seed.work_id == kept));
+        assert!(
+            page.rows[1].found.iter().all(|one| favourite.contains(&one.candidate.external_id)),
+            "the row of a favourite holds what goes with it and nothing else"
+        );
 
-        assert_eq!(page.banner.len(), BANNER);
-        assert!(page.banner.iter().all(|(_, because)| *because != Because::Popular));
+        let banner: Vec<&str> =
+            page.banner.iter().map(|(title, _)| title.found.candidate.external_id.as_str()).collect();
+        assert_eq!(banner.len(), BANNER);
+        let rows: Vec<&str> = page.rows.iter().flat_map(|row| numbers(&row.found)).collect();
+        assert!(!rows.contains(&"16"), "what is here is not offered");
+        assert!(!rows.contains(&"17"), "nor what was put aside");
+        let every: Vec<&str> = banner.into_iter().chain(rows).collect();
+        assert_eq!(every.iter().collect::<HashSet<_>>().len(), every.len(), "a title is offered once");
         assert_eq!(page.week.len(), THIS_WEEK);
+        for (title, because) in &page.banner {
+            let from = match because {
+                Because::Watched(seed) | Because::Favourite(seed) => seed.tmdb_id.as_str(),
+                other => panic!("each of them goes with one title: {other:?}"),
+            };
+            let id = &title.found.candidate.external_id;
+            assert_eq!(from == "91", watched.contains(id), "the reason is the title it really goes with");
+        }
     }
 
     #[tokio::test]
@@ -779,22 +795,25 @@ mod tests {
         for id in ["1", "2", "3"] {
             watched_film(&state, library, &viewer, id, None, &[("42", "actor"), (id, "director")]).await;
         }
-        let provider = Arc::new(StandIn::knowing(films(1..=9), Vec::new()));
-        // Careers are listed without votes, so none of theirs is well
-        // enough known to be put forward.
+        let provider = Arc::new(StandIn { only_guests: true, ..StandIn::knowing(films(1..=9), Vec::new()) });
         let page = showcase(&state, &provider, &viewer, "en").await.expect("composed");
-        assert!(page.face.is_none());
+        assert!(page.face.is_none(), "works they are only a guest in are none of theirs");
 
+        // Asked again of another server, the answers of the first being kept.
         let (_held, state, viewer) = requests_on().await;
         let library = a_library(&state).await;
         for id in ["1", "2", "3"] {
             watched_film(&state, library, &viewer, id, None, &[("42", "actor"), (id, "director")]).await;
         }
-        let provider = Arc::new(StandIn { careers_rated: true, ..StandIn::knowing(films(1..=9), Vec::new()) });
+        let provider = Arc::new(StandIn::knowing(films(1..=9), vec![a_series("20", "Theirs", &[])]));
         let page = showcase(&state, &provider, &viewer, "en").await.expect("composed");
         let face = page.face.expect("somebody met three times");
         assert_eq!((face.met.tmdb_id.as_str(), face.met.titles), ("42", 3));
-        assert_eq!(numbers(&face.found), ["4", "5", "6", "7", "8", "9"]);
+        assert_eq!(
+            numbers(&face.found),
+            ["4", "5", "6", "7", "8", "9"],
+            "somebody met playing is shown by what they play in, not what they directed"
+        );
     }
 
     #[tokio::test]

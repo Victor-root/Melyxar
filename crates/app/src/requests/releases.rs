@@ -29,7 +29,7 @@ pub async fn releases_of<P: MetadataProvider>(
     titles: &[(Catalogue, String)],
     language: &str,
 ) -> Result<Vec<(Catalogue, String, Arc<Release>)>> {
-    access::require_a_look(state, who).await?;
+    access::require_lines(state, who).await?;
     let language = provider_language(language);
     let read = join_all(titles.iter().take(TITLES_AT_MOST).map(|(catalogue, id)| async move {
         match state.request_answers().release(provider.as_ref(), *catalogue, id, language).await {

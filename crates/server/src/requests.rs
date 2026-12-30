@@ -36,6 +36,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/requests/access", get(access))
         .route("/api/v1/requests/search", get(search))
         .route("/api/v1/requests/showcase", get(showcase))
+        .route("/api/v1/requests/recommended", get(recommended))
         .route("/api/v1/requests/cinemas", get(cinemas))
         .route("/api/v1/requests/week", get(week))
         .route("/api/v1/requests/alike/{catalogue}/{id}", get(alike))
@@ -71,8 +72,22 @@ struct AccessView {
     may_ask: bool,
 }
 
-async fn access(Viewer(who): Viewer, State(state): State<AppState>) -> Result<Json<AccessView>> {
+#[derive(Debug, Deserialize)]
+struct AccessAsked {
+    /// The language the interface reads in, by one that has the page of
+    /// requests composed for the account.
+    language: Option<String>,
+}
+
+async fn access(
+    Viewer(who): Viewer,
+    State(state): State<AppState>,
+    Query(asked): Query<AccessAsked>,
+) -> Result<Json<AccessView>> {
     let access = melyxar_app::requests::access::of(&state, &who).await?;
+    if let (true, Some(language), Some(provider)) = (access.may_ask, asked.language, state.metadata_provider()) {
+        melyxar_app::requests::showcase::prepare(&state, &provider, &who, &language);
+    }
     Ok(Json(AccessView {
         enabled: access.enabled,
         may_ask: access.may_ask,
@@ -294,7 +309,6 @@ struct TitleView {
     release: Option<ReleaseView>,
     /// Why it should please this account, the most telling first.
     reasons: Vec<ReasonView>,
-    alike: Vec<FoundView>,
     /// Whether this account asked not to be offered it.
     put_aside: bool,
 }
@@ -380,16 +394,15 @@ async fn title(
             .into_iter()
             .map(|reason| reason_view(reason, &described.posters))
             .collect(),
-        alike: described.alike.into_iter().map(found_view).collect(),
         put_aside: described.put_aside,
     }))
 }
 
 /// Why a title is offered: something watched or kept among the favourites,
-/// named, or nothing but what everybody likes.
+/// named, everything liked at once, or nothing but what everybody likes.
 #[derive(Debug, Serialize)]
 struct BecauseView {
-    /// watched, favourite or popular.
+    /// watched, favourite, taste or popular.
     of: &'static str,
     title: Option<String>,
     /// The liked title at the provider, which "see all" is asked by.
@@ -402,6 +415,7 @@ fn because_view(because: Because, posters: &HashMap<WorkId, Vec<StoredImage>>) -
     let (of, seed) = match because {
         Because::Watched(seed) => ("watched", Some(seed)),
         Because::Favourite(seed) => ("favourite", Some(seed)),
+        Because::Taste => ("taste", None),
         Because::Popular => ("popular", None),
     };
     BecauseView {
@@ -588,17 +602,45 @@ async fn week(
     a_page_of(&state, viewer, Listing::ThisWeek, asked.page, &asked.language).await
 }
 
-async fn alike(
-    viewer: Viewer,
+async fn recommended(
+    Viewer(who): Viewer,
     State(state): State<AppState>,
-    Path((catalogue, id)): Path<(String, String)>,
     Query(asked): Query<Paged>,
 ) -> Result<Json<Vec<FoundView>>> {
-    let what = Listing::Alike {
-        catalogue: parse_catalogue(&catalogue)?,
-        id: &id,
-    };
-    a_page_of(&state, viewer, what, asked.page, &asked.language).await
+    let provider = provider_of(&state)?;
+    let found =
+        melyxar_app::requests::tastes::recommended(&state, &provider, &who, asked.page, &asked.language).await?;
+    Ok(Json(found.into_iter().map(found_view).collect()))
+}
+
+#[derive(Debug, Deserialize)]
+struct AlikeAsked {
+    page: u32,
+    language: String,
+    /// Whether what is on the server is told too.
+    #[serde(default)]
+    here: bool,
+}
+
+async fn alike(
+    Viewer(who): Viewer,
+    State(state): State<AppState>,
+    Path((catalogue, id)): Path<(String, String)>,
+    Query(asked): Query<AlikeAsked>,
+) -> Result<Json<Vec<FoundView>>> {
+    let provider = provider_of(&state)?;
+    let about = melyxar_app::requests::tastes::About { catalogue: parse_catalogue(&catalogue)?, tmdb_id: &id };
+    let found = melyxar_app::requests::tastes::alike(
+        &state,
+        &provider,
+        &who,
+        about,
+        asked.page,
+        asked.here,
+        &asked.language,
+    )
+    .await?;
+    Ok(Json(found.into_iter().map(found_view).collect()))
 }
 
 /// One page of a list of the provider, each title with where it stands.

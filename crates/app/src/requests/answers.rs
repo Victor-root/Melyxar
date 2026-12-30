@@ -4,23 +4,32 @@
 //! few accounts opening it would have the provider hold the whole server
 //! back, the identification of films included.
 
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use melyxar_core::id::UserId;
 use melyxar_metadata::provider::Result;
 use melyxar_metadata::{
-    Candidate, Catalogue, Details, Genre, Listing, MetadataProvider, PersonDetails, Release, SeasonDetails, Whose,
+    Candidate, Catalogue, Credited, Details, Genre, Listing, Marked, MetadataProvider, PersonDetails, Release,
+    SeasonDetails, Traits, Whose,
 };
 use tokio::sync::Semaphore;
 
 const HALF_A_DAY: Duration = Duration::from_secs(12 * 3600);
 const A_DAY: Duration = Duration::from_secs(24 * 3600);
+/// What a title is and what a keyword is put on hardly ever change.
+const A_WEEK: Duration = Duration::from_secs(7 * 24 * 3600);
 
 /// How many questions about where a title is out are put at once, for the
 /// whole server: they come by the page, one for each title on it.
 const RELEASES_AT_ONCE: usize = 4;
+
+/// The same for what a taste is read from: a hundred questions the first time
+/// an account opens the page, which it waits for.
+const TRAITS_AT_ONCE: usize = 12;
 
 /// Answers of one kind, each under its question.
 struct Kept<T> {
@@ -81,7 +90,13 @@ pub struct Answers {
     seasons: Kept<SeasonDetails>,
     people: Kept<PersonDetails>,
     releases: Kept<Release>,
-    turns: Semaphore,
+    traits: Kept<Traits>,
+    marked: Kept<Marked>,
+    careers: Kept<Vec<Credited>>,
+    release_turns: Semaphore,
+    traits_turns: Semaphore,
+    /// The accounts whose taste was read ahead, and when.
+    prepared: Mutex<HashMap<UserId, Instant>>,
 }
 
 impl Default for Answers {
@@ -93,12 +108,31 @@ impl Default for Answers {
             seasons: Kept::new(A_DAY, 200),
             people: Kept::new(A_DAY, 100),
             releases: Kept::new(A_DAY, 5000),
-            turns: Semaphore::new(RELEASES_AT_ONCE),
+            traits: Kept::new(A_WEEK, 600),
+            marked: Kept::new(A_WEEK, 1500),
+            careers: Kept::new(A_DAY, 100),
+            release_turns: Semaphore::new(RELEASES_AT_ONCE),
+            traits_turns: Semaphore::new(TRAITS_AT_ONCE),
+            prepared: Mutex::default(),
         }
     }
 }
 
 impl Answers {
+    /// Whether what this account is offered is to be read ahead now: once in a
+    /// while, however many pages it opens.
+    pub fn to_prepare(&self, who: UserId, at: Instant) -> bool {
+        let mut prepared = self.prepared.lock().unwrap_or_else(PoisonError::into_inner);
+        prepared.retain(|_, since| at.duration_since(*since) < HALF_A_DAY);
+        match prepared.entry(who) {
+            Entry::Occupied(_) => false,
+            Entry::Vacant(place) => {
+                place.insert(at);
+                true
+            }
+        }
+    }
+
     pub async fn genres<P: MetadataProvider>(
         &self,
         provider: &P,
@@ -173,6 +207,50 @@ impl Answers {
             .await
     }
 
+    pub async fn traits<P: MetadataProvider>(
+        &self,
+        provider: &P,
+        catalogue: Catalogue,
+        id: &str,
+        language: &str,
+    ) -> Result<Arc<Traits>> {
+        self.traits
+            .or_ask(format!("{catalogue:?} {id} {language}"), async {
+                let _turn = self.traits_turns.acquire().await;
+                provider.traits(catalogue, id, language).await
+            })
+            .await
+    }
+
+    pub async fn marked<P: MetadataProvider>(
+        &self,
+        provider: &P,
+        catalogue: Catalogue,
+        keyword: &str,
+        language: &str,
+    ) -> Result<Arc<Marked>> {
+        self.marked
+            .or_ask(format!("{catalogue:?} {keyword} {language}"), async {
+                let _turn = self.traits_turns.acquire().await;
+                provider.marked(catalogue, keyword, language).await
+            })
+            .await
+    }
+
+    pub async fn career<P: MetadataProvider>(
+        &self,
+        provider: &P,
+        person: &str,
+        language: &str,
+    ) -> Result<Arc<Vec<Credited>>> {
+        self.careers
+            .or_ask(format!("{person} {language}"), async {
+                let _turn = self.traits_turns.acquire().await;
+                provider.career(person, language).await
+            })
+            .await
+    }
+
     pub async fn release<P: MetadataProvider>(
         &self,
         provider: &P,
@@ -183,7 +261,7 @@ impl Answers {
         self.releases
             .or_ask(format!("{catalogue:?} {id} {language}"), async {
                 // Never closed, so there is always a turn to wait for.
-                let _turn = self.turns.acquire().await;
+                let _turn = self.release_turns.acquire().await;
                 provider.release(catalogue, id, language).await
             })
             .await
@@ -213,6 +291,16 @@ mod tests {
         assert_eq!(*kept.or_ask("one".into(), ask(Ok(1))).await.expect("answered"), 1);
         assert_eq!(*kept.or_ask("one".into(), ask(Ok(2))).await.expect("kept"), 1);
         assert_eq!(asked.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn an_account_is_read_ahead_for_once_in_a_while() {
+        let answers = Answers::default();
+        let (one, other, start) = (UserId::new(), UserId::new(), Instant::now());
+        assert!(answers.to_prepare(one, start));
+        assert!(!answers.to_prepare(one, start + Duration::from_secs(60)));
+        assert!(answers.to_prepare(other, start));
+        assert!(answers.to_prepare(one, start + HALF_A_DAY));
     }
 
     #[test]

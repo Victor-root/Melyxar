@@ -126,7 +126,7 @@ mod tests {
         Candidate, Catalogue, Details, Genre, Listing, OfferedPicture, PersonDetails, ProviderError,
         Result as Answer, SeasonDetails, Whose,
     };
-    use melyxar_metadata::Release;
+    use melyxar_metadata::{Credited, Marked, Release, Traits};
     use std::path::PathBuf;
     use std::sync::Mutex;
 
@@ -211,6 +211,18 @@ mod tests {
         }
 
         async fn listed(&self, _: Listing<'_>, _: u32, _: &str) -> Answer<Vec<Candidate>> {
+            Err(nothing_else())
+        }
+
+        async fn traits(&self, _: Catalogue, _: &str, _: &str) -> Answer<Traits> {
+            Err(nothing_else())
+        }
+
+        async fn marked(&self, _: Catalogue, _: &str, _: &str) -> Answer<Marked> {
+            Err(nothing_else())
+        }
+
+        async fn career(&self, _: &str, _: &str) -> Answer<Vec<Credited>> {
             Err(nothing_else())
         }
 

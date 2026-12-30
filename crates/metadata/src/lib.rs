@@ -27,8 +27,9 @@ pub mod tmdb;
 pub mod translation_models;
 
 pub use provider::{
-    best_first, Candidate, Catalogue, Collection, Credit, Details, EpisodeDetails, Genre, Listing,
-    MetadataProvider, OfferedPicture, PersonDetails, PictureKind, ProviderError, SeasonDetails, Studio, Trailer, Whose,
+    best_first, Candidate, Catalogue, Collection, Credit, Credited, Details, EpisodeDetails, Genre, Keyword,
+    Listing, Marked, MetadataProvider, OfferedPicture, PersonDetails, PictureKind, ProviderError, SeasonDetails, Studio, Trailer, Traits,
+    Whose,
 };
 pub use omdb::OmdbClient;
 pub use releases::{Release, Stage};

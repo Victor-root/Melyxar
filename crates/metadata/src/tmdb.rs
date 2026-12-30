@@ -5,7 +5,7 @@
 //! deadline: a provider that stops answering must slow a scan down, never stop
 //! it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use melyxar_core::time::Millis;
@@ -13,9 +13,9 @@ use melyxar_core::work::{SeasonLength, SeriesStatus};
 use serde::Deserialize;
 
 use crate::provider::{
-    Candidate, Catalogue, Collection, Credit, Details, EpisodeDetails, Genre, Listing, MetadataProvider,
-    OfferedPicture, PersonDetails, PictureKind, ProviderError, Result, SeasonDetails, Studio, Trailer,
-    Whose,
+    Candidate, Catalogue, Collection, Credit, Credited, Details, EpisodeDetails, Genre, Keyword, Listing, Marked,
+    MetadataProvider, OfferedPicture, PersonDetails, PictureKind, ProviderError, Result, SeasonDetails, Studio,
+    Trailer, Traits, Whose,
 };
 use crate::releases::{release_from, RawWhereOut, Release};
 
@@ -490,13 +490,51 @@ impl MetadataProvider for TmdbProvider {
                 query.push(("region", country_for_language(language).to_string()));
                 ("/movie/now_playing".to_string(), Some(Catalogue::Films))
             }
-            Listing::Alike { catalogue, id } => (
-                format!("/{}/{}/recommendations", road_of(catalogue), a_number(id)?),
-                Some(catalogue),
-            ),
         };
         let found: MixedResponse = self.get(&road, &query).await?;
         Ok(works_listed(found, catalogue))
+    }
+
+    async fn traits(&self, catalogue: Catalogue, external_id: &str, language: &str) -> Result<Traits> {
+        let raw: RawTraits = self
+            .get(
+                &format!("/{}/{}", road_of(catalogue), a_number(external_id)?),
+                &[
+                    ("language", language.to_string()),
+                    ("append_to_response", "keywords,recommendations".to_string()),
+                ],
+            )
+            .await?;
+        Ok(traits_from(raw, catalogue))
+    }
+
+    async fn marked(&self, catalogue: Catalogue, keyword: &str, language: &str) -> Result<Marked> {
+        let found: MixedResponse = self
+            .get(
+                &format!("/discover/{}", road_of(catalogue)),
+                &[
+                    ("language", language.to_string()),
+                    ("with_keywords", a_number(keyword)?.to_string()),
+                    ("sort_by", "vote_count.desc".to_string()),
+                    ("vote_count.gte", RATED_BY_ENOUGH.to_string()),
+                    ("include_adult", "false".to_string()),
+                ],
+            )
+            .await?;
+        Ok(Marked {
+            total: found.total_results,
+            best_known: works_listed(found, Some(catalogue)),
+        })
+    }
+
+    async fn career(&self, person: &str, language: &str) -> Result<Vec<Credited>> {
+        let raw: RawWorksOfSomebody = self
+            .get(
+                &format!("/person/{}/combined_credits", a_number(person)?),
+                &[("language", language.to_string())],
+            )
+            .await?;
+        Ok(career_from(raw))
     }
 
     async fn release(&self, catalogue: Catalogue, external_id: &str, language: &str) -> Result<Release> {
@@ -548,6 +586,9 @@ const GUESTS_ONLY: [i64; 2] = [10767, 10763];
 /// The fewest votes a work needs to be suggested.
 const MOST_OBSCURE_VOTES: u32 = 200;
 
+/// The fewest a work marked with a keyword needs to be counted among them.
+const RATED_BY_ENOUGH: u32 = 40;
+
 /// What a little known work worth telling about is rated at least, and by how
 /// many: fewer say too little, more have already told everybody.
 const LITTLE_KNOWN_RATING: f64 = 7.4;
@@ -580,10 +621,34 @@ struct SearchResponse {
 }
 
 /// An answer whose works may come from either catalogue.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct MixedResponse {
     #[serde(default)]
     results: Vec<RawMixedWork>,
+    #[serde(default)]
+    total_results: u32,
+}
+
+/// One work with what tells it from the others. The two catalogues put their
+/// keywords under different words.
+#[derive(Debug, Deserialize)]
+struct RawTraits {
+    #[serde(default)]
+    keywords: RawKeywords,
+    #[serde(default)]
+    genres: Vec<RawGenre>,
+    #[serde(default)]
+    original_language: Option<String>,
+    #[serde(default, alias = "first_air_date")]
+    release_date: Option<String>,
+    #[serde(default)]
+    recommendations: MixedResponse,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawKeywords {
+    #[serde(default, alias = "results")]
+    keywords: Vec<RawGenre>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -657,6 +722,10 @@ struct RawMovie {
     vote_average: f64,
     #[serde(default)]
     vote_count: i64,
+    #[serde(default)]
+    genre_ids: Vec<i64>,
+    #[serde(default)]
+    original_language: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -935,6 +1004,8 @@ fn candidate_from(raw: RawMovie, catalogue: Catalogue) -> Candidate {
         popularity: raw.popularity,
         rating: raw.vote_average,
         votes: raw.vote_count,
+        genres: raw.genre_ids,
+        original_language: raw.original_language,
     }
 }
 
@@ -979,10 +1050,21 @@ struct RawMixedWork {
     #[serde(default)]
     adult: bool,
     #[serde(default)]
-    genre_ids: Vec<i64>,
+    character: Option<String>,
+    /// Their place in the billing of a film.
+    #[serde(default)]
+    order: Option<i32>,
+    #[serde(default)]
+    episode_count: i32,
 }
 
 impl RawMixedWork {
+    /// Whether it is a talk show or the news, where an actor of any fame was a
+    /// guest a hundred times and made nothing.
+    fn has_only_guests(&self) -> bool {
+        self.work.genre_ids.iter().any(|genre| GUESTS_ONLY.contains(genre))
+    }
+
     /// Nothing for what is no work, like a person.
     fn catalogue(&self) -> Option<Catalogue> {
         match self.media_type.as_deref()? {
@@ -1069,8 +1151,7 @@ fn works_listed(found: MixedResponse, catalogue: Option<Catalogue>) -> Vec<Candi
 /// The works somebody played in or had one of the shown parts in, each once,
 /// newest first and the best known first within a year.
 ///
-/// Left out: talk shows and the news, where an actor of any fame was a guest
-/// a hundred times and made nothing, and adult works, which no search here
+/// Left out: talk shows and the news, and adult works, which no search here
 /// answers either.
 fn works_of_somebody(raw: RawWorksOfSomebody) -> Vec<Candidate> {
     let made = raw
@@ -1082,7 +1163,7 @@ fn works_of_somebody(raw: RawWorksOfSomebody) -> Vec<Candidate> {
         .cast
         .into_iter()
         .chain(made)
-        .filter(|work| !work.adult && !work.genre_ids.iter().any(|genre| GUESTS_ONLY.contains(genre)))
+        .filter(|work| !work.adult && !work.has_only_guests())
         .filter_map(|work| {
             let catalogue = work.catalogue()?;
             Some(candidate_from(work.work, catalogue))
@@ -1096,6 +1177,63 @@ fn works_of_somebody(raw: RawWorksOfSomebody) -> Vec<Candidate> {
             .then_with(|| other.popularity.total_cmp(&one.popularity))
     });
     works
+}
+
+/// Everything somebody is credited on, what they did on each work gathered:
+/// three parts in one series are one credit, of all their episodes.
+fn career_from(raw: RawWorksOfSomebody) -> Vec<Credited> {
+    let played = raw.cast.into_iter().map(|work| (work, true));
+    let made = raw.crew.into_iter().map(|work| (work, false));
+    let mut career: Vec<Credited> = Vec::new();
+    let mut places: HashMap<(Catalogue, i64), usize> = HashMap::new();
+    for (work, plays) in played.chain(made).filter(|(work, _)| !work.adult && !work.has_only_guests()) {
+        let Some(catalogue) = work.catalogue() else { continue };
+        let place = *places.entry((catalogue, work.work.id)).or_insert(career.len());
+        let as_themselves = plays && work.character.as_deref().is_some_and(plays_nobody);
+        let directed = work.job.as_deref().and_then(part_of) == Some("director");
+        if place == career.len() {
+            career.push(Credited {
+                candidate: candidate_from(work.work, catalogue),
+                billed: work.order,
+                episodes: work.episode_count * i32::from(plays),
+                as_themselves,
+                directed,
+            });
+            continue;
+        }
+        let known = &mut career[place];
+        known.billed = [known.billed, work.order].into_iter().flatten().min();
+        known.episodes += work.episode_count * i32::from(plays);
+        known.as_themselves &= as_themselves || !plays;
+        known.directed |= directed;
+    }
+    career
+}
+
+/// Whether what a cast says somebody plays is themselves, or pictures of them
+/// taken from elsewhere.
+fn plays_nobody(character: &str) -> bool {
+    let said = character.to_lowercase();
+    let first = said.split(|letter: char| !letter.is_alphabetic()).next().unwrap_or_default();
+    ["self", "himself", "herself", "themselves"].contains(&first) || said.contains("archive footage")
+}
+
+fn traits_from(raw: RawTraits, catalogue: Catalogue) -> Traits {
+    Traits {
+        keywords: raw
+            .keywords
+            .keywords
+            .into_iter()
+            .map(|keyword| Keyword {
+                id: keyword.id.to_string(),
+                name: keyword.name,
+            })
+            .collect(),
+        genres: raw.genres.into_iter().map(|genre| genre.id).collect(),
+        original_language: raw.original_language,
+        release_year: year_of(raw.release_date.as_deref()),
+        beside: works_listed(raw.recommendations, Some(catalogue)),
+    }
 }
 
 /// The cast as they are billed, then the parts of the crew a page shows.
@@ -1790,6 +1928,70 @@ mod tests {
             "Harbour Trilogy"
         );
         assert_eq!(film.original_language.as_deref(), Some("eng"));
+    }
+
+    #[test]
+    fn what_somebody_did_on_a_work_is_gathered_and_told_from_being_a_guest() {
+        let raw: RawWorksOfSomebody = serde_json::from_value(serde_json::json!({
+            "cast": [
+                {"id": 1, "title": "Salt Road", "media_type": "movie", "character": "Camille", "order": 0},
+                {"id": 2, "name": "Night Ferry", "media_type": "tv", "character": "The captain", "episode_count": 10},
+                {"id": 2, "name": "Night Ferry", "media_type": "tv", "character": "The other captain", "episode_count": 7},
+                {"id": 3, "name": "Drawn Town", "media_type": "tv", "character": "Himself (voice)", "episode_count": 1},
+                {"id": 4, "title": "Twenty Years On", "media_type": "movie", "character": "Self", "order": 0},
+                {"id": 5, "title": "Lookback", "media_type": "movie", "character": "Camille (archive footage)", "order": 3},
+                {"id": 6, "name": "The Late Hour", "media_type": "tv", "character": "Self", "episode_count": 9, "genre_ids": [10767]},
+                {"id": 7, "title": "Selfridge Lane", "media_type": "movie", "character": "Selfridge", "order": 2}
+            ],
+            "crew": [
+                {"id": 1, "title": "Salt Road", "media_type": "movie", "job": "Director"},
+                {"id": 8, "title": "Amber Field", "media_type": "movie", "job": "Producer"}
+            ]
+        }))
+        .expect("the answer parses");
+        let told: Vec<(String, Option<i32>, i32, bool, bool)> = career_from(raw)
+            .into_iter()
+            .map(|one| (one.candidate.external_id, one.billed, one.episodes, one.as_themselves, one.directed))
+            .collect();
+        let work = |id: &str, billed, episodes, themselves, directed| (id.to_string(), billed, episodes, themselves, directed);
+        assert_eq!(
+            told,
+            [
+                work("1", Some(0), 0, false, true),
+                work("2", None, 17, false, false),
+                work("3", None, 1, true, false),
+                work("4", Some(0), 0, true, false),
+                work("5", Some(3), 0, true, false),
+                work("7", Some(2), 0, false, false),
+                work("8", None, 0, false, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_traits_of_a_work_read_the_same_from_either_catalogue() {
+        let read = |catalogue, answer: serde_json::Value| {
+            traits_from(serde_json::from_value(answer).expect("the answer parses"), catalogue)
+        };
+        let lantern = Keyword { id: "12".to_string(), name: "lantern".to_string() };
+        let film = read(
+            Catalogue::Films,
+            serde_json::json!({
+                "release_date": "2017-08-24", "original_language": "en",
+                "genres": [{"id": 27, "name": "Horreur"}],
+                "keywords": {"keywords": [{"id": 12, "name": "lantern"}]},
+                "recommendations": {"results": [{"id": 5, "title": "Night Ferry", "media_type": "movie", "genre_ids": [27]}]}
+            }),
+        );
+        assert_eq!((film.release_year, film.original_language.as_deref()), (Some(2017), Some("en")));
+        assert_eq!((film.genres, film.keywords), (vec![27], vec![lantern.clone()]));
+        assert_eq!(film.beside[0].genres, [27]);
+        let series = read(
+            Catalogue::Series,
+            serde_json::json!({"first_air_date": "2006-10-04", "keywords": {"results": [{"id": 12, "name": "lantern"}]}}),
+        );
+        assert_eq!((series.release_year, series.keywords), (Some(2006), vec![lantern]));
+        assert!(series.beside.is_empty());
     }
 
     #[test]

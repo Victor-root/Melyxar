@@ -19,6 +19,7 @@ mod rules;
 pub mod search;
 pub mod showcase;
 pub mod suggesting;
+pub mod tastes;
 pub mod title;
 pub mod why;
 pub mod works;

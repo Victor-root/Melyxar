@@ -59,28 +59,58 @@ pub(super) async fn require(state: &AppState, who: &User) -> Result<()> {
 /// program can would leave every film added meanwhile unidentified. Sixty a
 /// minute is one a second, more than anybody types.
 pub(super) async fn require_a_look(state: &AppState, who: &User) -> Result<()> {
+    require_one_of(state, who, Look::Title).await
+}
+
+/// The same, for what comes along with a page rather than at somebody's
+/// asking: the lines saying where its titles are out. Counted as looks, they
+/// used up in ten pages read one after another what searching is allowed in a
+/// minute. The provider is asked for them a few at a time, whoever asks.
+pub(super) async fn require_lines(state: &AppState, who: &User) -> Result<()> {
+    require_one_of(state, who, Look::Lines).await
+}
+
+async fn require_one_of(state: &AppState, who: &User, look: Look) -> Result<()> {
     require(state, who).await?;
-    match a_look_allowed(who.id, Instant::now()) {
+    match a_look_allowed(who.id, look, Instant::now()) {
         true => Ok(()),
         false => Err(Trouble::Refused(Refused::TooFast)),
     }
 }
 
-/// How many times an account may ask the provider in a minute.
-const LOOKS_A_MINUTE: u32 = 60;
+/// What the provider is asked for, each counted apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Look {
+    Title,
+    Lines,
+}
+
+impl Look {
+    /// How many times an account may ask in a minute.
+    const fn a_minute(self) -> u32 {
+        match self {
+            Self::Title => 60,
+            Self::Lines => 240,
+        }
+    }
+}
+
 const A_MINUTE: Duration = Duration::from_secs(60);
 
+/// Since when each account is counted, and how many times it asked.
+type Looked = HashMap<(UserId, Look), (Instant, u32)>;
+
 /// Counts one look for this account, and answers whether it is allowed.
-fn a_look_allowed(who: UserId, at: Instant) -> bool {
-    static LOOKED: OnceLock<Mutex<HashMap<UserId, (Instant, u32)>>> = OnceLock::new();
+fn a_look_allowed(who: UserId, look: Look, at: Instant) -> bool {
+    static LOOKED: OnceLock<Mutex<Looked>> = OnceLock::new();
     let mut looked = LOOKED
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     looked.retain(|_, (since, _)| at.duration_since(*since) < A_MINUTE);
-    let (_, looks) = looked.entry(who).or_insert((at, 0));
+    let (_, looks) = looked.entry((who, look)).or_insert((at, 0));
     *looks += 1;
-    *looks <= LOOKS_A_MINUTE
+    *looks <= look.a_minute()
 }
 
 pub async fn switch(state: &AppState, enabled: bool) -> Result<()> {
@@ -130,12 +160,13 @@ mod tests {
     fn an_account_asks_the_provider_sixty_times_a_minute_at_most() {
         let who = UserId::new();
         let at = Instant::now();
-        for _ in 0..LOOKS_A_MINUTE {
-            assert!(a_look_allowed(who, at));
+        for _ in 0..Look::Title.a_minute() {
+            assert!(a_look_allowed(who, Look::Title, at));
         }
-        assert!(!a_look_allowed(who, at + Duration::from_secs(59)));
-        assert!(a_look_allowed(UserId::new(), at), "another account is not held back");
-        assert!(a_look_allowed(who, at + A_MINUTE), "and a minute later, nor is this one");
+        assert!(!a_look_allowed(who, Look::Title, at + Duration::from_secs(59)));
+        assert!(a_look_allowed(who, Look::Lines, at), "what comes along with a page is counted apart");
+        assert!(a_look_allowed(UserId::new(), Look::Title, at), "another account is not held back");
+        assert!(a_look_allowed(who, Look::Title, at + A_MINUTE), "and a minute later, nor is this one");
     }
 
     #[tokio::test]
