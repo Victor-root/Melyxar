@@ -7,6 +7,10 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
@@ -22,7 +26,9 @@ import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -35,7 +41,7 @@ private const val PAST_THE_SCREEN = 0.3f
 /** How much of a page is kept composed beyond that, as shares of all that is
  *  laid out: made while nothing moves, rather than as it is laid out. */
 @OptIn(ExperimentalFoundationApi::class)
-internal val KeptReady = LazyLayoutCacheWindow(aheadFraction = 1.2f, behindFraction = 1.2f)
+internal val KeptReady = LazyLayoutCacheWindow(aheadFraction = 0.65f, behindFraction = 1.2f)
 
 /** How long a page rests before what waits off its screen is drawn: what the
  *  remote lit is done lighting, and a page just opened has its pictures. */
@@ -67,9 +73,15 @@ class PageRoom {
     private val waiting = ArrayList<InTurnNode>()
     private var rested = false
 
+    /** Whether the page has rested since it was shown. Until then it is laid
+     *  out no further than its screen, which has enough to do. */
+    private var opened by mutableStateOf(false)
+
     /** The screen's height, in pixels. */
     internal var screen = 0
-    internal val past: Int get() = (screen * PAST_THE_SCREEN).toInt()
+
+    /** How far past each edge of the screen the page is laid out. */
+    internal val past: Int get() = if (opened) (screen * PAST_THE_SCREEN).toInt() else 0
 
     internal fun lets(piece: InTurnNode): Boolean {
         if (rested || isComing(piece)) return true
@@ -86,9 +98,17 @@ class PageRoom {
     suspend fun drawsInTurn(page: ScrollableState, shown: State<Boolean>) =
         snapshotFlow { shown.value to page.isScrollInProgress }.collectLatest { (shows, moving) ->
             rested = false
-            if (!shows) return@collectLatest
+            if (!shows) {
+                opened = false
+                return@collectLatest
+            }
             if (moving) drawsWithEachFrame(AT_ONCE)
             withTimeoutOrNull(RESTS_FOR_MS) { drawsWithEachFrame(0) }
+            if (!opened) {
+                opened = true
+                // Laid out in this frame, and what is new of it then waits.
+                withFrameNanos {}
+            }
             while (waiting.isNotEmpty()) {
                 draw(waiting.firstOrNull(::isComing) ?: waiting.first())
                 repeat(FRAMES_APART) { withFrameNanos {} }
@@ -130,8 +150,18 @@ val LocalPageRoom = staticCompositionLocalOf<PageRoom?> { null }
 @Composable
 internal fun margins(room: PageRoom, sides: Dp = 0.dp, bottom: Dp = 0.dp): PaddingValues {
     room.screen = LocalWindowInfo.current.containerSize.height
-    val past = with(LocalDensity.current) { room.past.toDp() }
-    return PaddingValues(start = sides, end = sides, top = past, bottom = past + bottom)
+    val density = LocalDensity.current
+    return remember(room, density, sides, bottom) { Margins(room, density, sides, bottom) }
+}
+
+/** Read as the page is laid out, so that its room does not compose it again. */
+private class Margins(private val room: PageRoom, private val density: Density, private val sides: Dp, private val bottom: Dp) : PaddingValues {
+    private val past: Dp get() = with(density) { room.past.toDp() }
+
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection) = sides
+    override fun calculateRightPadding(layoutDirection: LayoutDirection) = sides
+    override fun calculateTopPadding() = past
+    override fun calculateBottomPadding() = past + bottom
 }
 
 /** Lays the page out past the top and the foot of the screen by its [room]. */
