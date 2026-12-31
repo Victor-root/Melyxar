@@ -38,6 +38,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.melyxar.R
 import app.melyxar.music.Listening
+import app.melyxar.notes.Announcer
 import app.melyxar.server.Account
 import app.melyxar.server.Api
 import app.melyxar.server.Branding
@@ -374,6 +375,8 @@ fun Inside(
         val turnedAway = maintenance.standing.state == "on" && !account.isAdministrator
         FollowMaintenance(maintenance, turnedAway)
         LaunchedEffect(api, comebacks) { requests.read() }
+        // What this screen was told, the system need not say again.
+        LaunchedEffect(notes.held) { Announcer.seen(context, api.origin.value, notes.held.notes) }
         val hearts = LocalHearts.current
         LaunchedEffect(api, comebacks, marks.rowsMoved, looksMoved) {
             hearts.read()
@@ -520,6 +523,7 @@ fun Inside(
                 opening == TvActivity.SEARCH_OPENING -> Place.Search()
                 opening == TvActivity.REQUESTS_OPENING -> if ((requests.access ?: return@LaunchedEffect).mayAsk) Place.TitleRequests else Place.Home
                 opening == TvActivity.SETTINGS_OPENING -> Place.Settings
+                opening == TvActivity.NOTIFICATIONS_OPENING -> Place.Notifications
                 opening.startsWith(TvActivity.ALBUM_OPENING) -> Place.Album(opening.removePrefix(TvActivity.ALBUM_OPENING))
                 opening.startsWith(TvActivity.PLAY_OPENING) -> Place.Opened(opening.removePrefix(TvActivity.PLAY_OPENING).substringBefore('|'))
                 else -> Place.Opened(opening)

@@ -1214,6 +1214,9 @@ const en: Dictionary = {
   "notes.system": "Notifications on this device",
   "notes.system_why":
     "Lets the browser show notifications outside the page while a Melyxar tab is open in the background. Nothing arrives once every tab is closed: it waits in the bell.",
+  "notes.system_app_why":
+    "Lets Melyxar notify you on this phone while it is closed, as chosen above. A notification can take up to about fifteen minutes to arrive, longer when the phone saves battery.",
+  "notes.system_app_on": "Notify on this phone",
   "notes.system_on": "Show outside the page",
   "notes.system_none": "This browser cannot show notifications outside the page.",
   "notes.system_refused": "The browser blocks notifications for this site. Allow them in its site settings.",
@@ -3852,6 +3855,9 @@ const fr: Dictionary = {
   "notes.system": "Notifications sur cet appareil",
   "notes.system_why":
     "Permet au navigateur d’afficher les notifications hors de la page tant qu’un onglet de Melyxar est ouvert en arrière-plan. Rien n’arrive une fois tous les onglets fermés : tout attend dans la cloche.",
+  "notes.system_app_why":
+    "Permet à Melyxar de vous prévenir sur ce téléphone même quand l’application est fermée, selon les choix ci-dessus. Une notification peut mettre environ quinze minutes à arriver, davantage quand le téléphone économise sa batterie.",
+  "notes.system_app_on": "Prévenir sur ce téléphone",
   "notes.system_on": "Afficher hors de la page",
   "notes.system_none": "Ce navigateur ne sait pas afficher de notifications hors de la page.",
   "notes.system_refused":

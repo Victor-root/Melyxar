@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import app.melyxar.player.warmDecoders
 import app.melyxar.server.KnownServers
 import app.melyxar.server.Sessions
 import app.melyxar.server.network
+import app.melyxar.notes.Announcer
 import app.melyxar.tv.look.FrameRate
 import app.melyxar.tv.look.FrameRateMeter
 import app.melyxar.tv.look.Lighter
@@ -40,6 +42,8 @@ import kotlinx.coroutines.launch
 class TvActivity : ComponentActivity() {
     /** What to open, asked from the television's home screen. */
     private var opening by mutableStateOf<String?>(null)
+
+    private val askingToNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The whole window to draw in, so the screens hear of the keyboard
@@ -62,6 +66,9 @@ class TvActivity : ComponentActivity() {
         val servers = KnownServers(this)
         val sessions = Sessions(this)
         opening = intent.getStringExtra(OPENING)
+        if (sessions.hasAny(servers.current()) && Announcer.shouldAsk(this)) {
+            askingToNotify.launch(Announcer.PERMISSION)
+        }
         setContent {
             TvScale {
                 Box(Modifier.fillMaxSize().followedByTheJournal()) {
@@ -70,6 +77,17 @@ class TvActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** In front, the corner of the screen says the notifications. */
+    override fun onStart() {
+        super.onStart()
+        Announcer.inFront = true
+    }
+
+    override fun onStop() {
+        Announcer.inFront = false
+        super.onStop()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -105,6 +123,9 @@ class TvActivity : ComponentActivity() {
         const val SEARCH_OPENING = "page:search"
         const val REQUESTS_OPENING = "page:requests"
         const val SETTINGS_OPENING = "page:settings"
+
+        /** What a notification that leads nowhere else opens. */
+        const val NOTIFICATIONS_OPENING = "page:notifications"
 
         /** What a title of the home screen's rows, or a shortcut of the icon,
          *  hands the launcher, to open [opening]. Told to clear the way above

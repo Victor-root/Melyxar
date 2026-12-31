@@ -14,7 +14,7 @@ import { useSettings } from "../settings";
 import { notesApi } from "./api";
 import type { Channels, ChoosableKind, NoteChoices, NoteSettings } from "./api";
 import { useNotes } from "./store";
-import { systemCanSay, systemRefused } from "./system";
+import { systemCanSay, systemRefused, theAppSays } from "./system";
 import { clockOf, minuteOfClock } from "./wording";
 
 /** Where quiet hours start when they are first switched on. */
@@ -160,13 +160,13 @@ export function MyNotifications() {
         </Setting>
       </Panel>
 
-      <Panel icon={DeviceIcon} title={t("notes.system")} lead={t("notes.system_why")}>
+      <Panel icon={DeviceIcon} title={t("notes.system")} lead={t(theAppSays() ? "notes.system_app_why" : "notes.system_why")}>
         <Setting
-          label={t("notes.system_on")}
+          label={t(theAppSays() ? "notes.system_app_on" : "notes.system_on")}
           why={!systemCanSay() ? t("notes.system_none") : refused ? t("notes.system_refused") : undefined}
         >
           <Toggle
-            label={t("notes.system_on")}
+            label={t(theAppSays() ? "notes.system_app_on" : "notes.system_on")}
             checked={system}
             disabled={!systemCanSay()}
             onChange={(wanted) => {

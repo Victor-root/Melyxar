@@ -1,15 +1,14 @@
 package app.melyxar.tv.notes
 
 import app.melyxar.server.Note
-import app.melyxar.server.NoteSettings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class HistoryTest {
-    private fun note(id: String, read: Boolean = false, urgent: Boolean = false) =
-        Note(id = id, kind = "message", read = read, priority = urgent)
+    private fun note(id: String, read: Boolean = false) =
+        Note(id = id, kind = "message", read = read)
 
     @Test
     fun anArrivalGoesFirstAndCountsOnceUnread() {
@@ -40,23 +39,5 @@ class HistoryTest {
         val held = Held(listOf(note("03"), note("02")), more = true).olderPage(listOf(note("02"), note("01")), more = false)
         assertEquals(listOf("03", "02", "01"), held.notes.map { it.id })
         assertFalse(held.more)
-    }
-
-    @Test
-    fun quietHoursMayRunAcrossMidnight() {
-        val night = NoteSettings(quietFrom = 22 * 60, quietUntil = 7 * 60)
-        assertTrue(isQuiet(23 * 60, night))
-        assertTrue(isQuiet(6 * 60, night))
-        assertFalse(isQuiet(12 * 60, night))
-        assertFalse(isQuiet(12 * 60, NoteSettings()))
-    }
-
-    @Test
-    fun onlyWhatIsUrgentShowsOverAFilm() {
-        val settings = NoteSettings()
-        assertFalse(showsNow(note("01"), settings, filmOnScreen = true, minute = 0))
-        assertTrue(showsNow(note("01", urgent = true), settings, filmOnScreen = true, minute = 0))
-        assertFalse(showsNow(note("01", urgent = true), settings.copy(priorityWhilePlaying = false), filmOnScreen = true, minute = 0))
-        assertTrue(showsNow(note("01"), settings, filmOnScreen = false, minute = 0))
     }
 }

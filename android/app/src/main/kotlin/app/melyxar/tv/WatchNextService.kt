@@ -14,6 +14,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.melyxar.R
+import app.melyxar.notes.Announcer
 import app.melyxar.server.Api
 import app.melyxar.server.KnownServers
 import app.melyxar.server.Refusal
@@ -46,6 +47,10 @@ private const val AT_LEAST_BETWEEN_MS = 5_000L
  *  opening again after a break, with everything it missed. */
 private val WORDS = setOf("open", "marks", "position", "libraries")
 
+/** What it says that the system's notifications follow: one arriving or read,
+ *  and the line opening again. */
+private val NOTED = setOf("open", "notification", "notification_recalled", "notifications_read", "notifications_missed")
+
 private const val CHANNEL = "watch_next"
 private const val NOTICE = 7
 
@@ -57,7 +62,8 @@ private const val NOTICE = 7
  * again as soon as something that shows in the row moves, wherever it moved:
  * a film left on the television, paused on a phone, finished on a computer.
  * It does so with the application left, which is what a launcher is looked at
- * with. Held in the foreground, for the system keeps no other kind of service
+ * with. The account's notifications are said by the system the same way, as
+ * they arrive. Held in the foreground, for the system keeps no other kind of service
  * alive for long; its notice is the quietest there is.
  */
 class WatchNextService : Service() {
@@ -115,7 +121,7 @@ class WatchNextService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val account = signedIn()
+        val account = televisionAccount(this)
         if (account == null) {
             scope.launch { signedOut() }
             return START_NOT_STICKY
@@ -161,6 +167,9 @@ class WatchNextService : Service() {
         while (true) {
             try {
                 api.live(listeningOnly = true).collect { word ->
+                    if (word.name in NOTED) {
+                        launch { Announcer.check(applicationContext, api) }
+                    }
                     if (word.name in WORDS) {
                         if (word.name != "position") {
                             moreMoved.set(true)
@@ -203,16 +212,6 @@ class WatchNextService : Service() {
         stopSelf()
     }
 
-    /** The account the television last opened on, with the client for it. */
-    private fun signedIn(): Pair<String, Api>? {
-        val server = KnownServers(this).current() ?: return null
-        val origin = ServerOrigin(server.origin)
-        val sessions = Sessions(this)
-        val name = sessions.last(origin) ?: return null
-        val kept = sessions.of(origin).firstOrNull { it.name == name } ?: return null
-        return "${server.origin}/${kept.token}" to Api(origin, network, kept.token)
-    }
-
     override fun onDestroy() {
         unregisterReceiver(awake)
         scope.cancel()
@@ -228,6 +227,17 @@ class WatchNextService : Service() {
             }
         }
     }
+}
+
+/** The account the television last opened on, by its server and session, with
+ *  the client for it. */
+fun televisionAccount(context: Context): Pair<String, Api>? {
+    val server = KnownServers(context).current() ?: return null
+    val origin = ServerOrigin(server.origin)
+    val sessions = Sessions(context)
+    val name = sessions.last(origin) ?: return null
+    val kept = sessions.of(origin).firstOrNull { it.name == name } ?: return null
+    return "${server.origin}/${kept.token}" to Api(origin, network, kept.token)
 }
 
 /** Sets the service going when the television starts, and after the

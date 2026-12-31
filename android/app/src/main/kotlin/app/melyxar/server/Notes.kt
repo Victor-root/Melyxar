@@ -76,8 +76,12 @@ data class NoteSettings(
     val priorityWhileQuiet: Boolean = true,
 )
 
+/** Whether a kind of notification is said on the screen. */
 @Serializable
-data class NoteChoices(val settings: NoteSettings = NoteSettings())
+data class KindChoice(val kind: String, val screen: Boolean = true)
+
+@Serializable
+data class NoteChoices(val kinds: List<KindChoice> = emptyList(), val settings: NoteSettings = NoteSettings())
 
 /** A word of the live line about one notification. */
 @Serializable

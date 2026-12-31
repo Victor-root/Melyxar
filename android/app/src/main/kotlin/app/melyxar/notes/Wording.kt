@@ -1,8 +1,9 @@
-package app.melyxar.tv.notes
+package app.melyxar.notes
 
 import android.content.res.Resources
 import app.melyxar.R
 import app.melyxar.server.Note
+import app.melyxar.server.NoteSettings
 import app.melyxar.server.Picture
 import app.melyxar.server.Said
 
@@ -12,11 +13,26 @@ private const val NAMED_AT_MOST = 3
 /** The season holding what was made outside the seasons. */
 private const val SPECIALS = 0
 
-/** Where pressing a notification leads on a television. */
+/*
+ * What a notification says and whether it may show now, as the web's
+ * (notifications/wording.ts): for the television's own screens, and for the
+ * system's notifications on a phone and a television alike.
+ */
+
+/** Where pressing a notification leads. */
 sealed interface Leads {
     data class Work(val id: String) : Leads
 
     data class Library(val id: String) : Leads
+
+    /** The requests this account made. */
+    data object MyRequests : Leads
+
+    /** The requests waiting for an administrator, and the accounts: pages of
+     *  the administration, which a television has not. */
+    data object EveryRequest : Leads
+
+    data object Accounts : Leads
 }
 
 /** A notification put into words, where pressing it leads, and the poster
@@ -53,8 +69,7 @@ private fun Wording.someOf(titles: List<String>, total: Int): String {
 private fun Wording.seasons(numbers: List<Int>): String =
     numbers.joinToString(", ") { if (it == SPECIALS) said(R.string.tv_specials) else said(R.string.tv_season, it) }
 
-/** What became of a title asked for; a television only leads to the title
- *  once it is here. */
+/** What became of a title asked for. */
 private fun Wording.request(told: Said, work: Leads?, poster: List<Picture>): NoteSaid {
     val named = told.year?.let { "${told.title} ($it)" } ?: told.title
     fun about(first: String? = null) = listOfNotNull(first?.takeIf { it.isNotEmpty() }, told.overview?.takeIf { it.isNotEmpty() })
@@ -65,12 +80,12 @@ private fun Wording.request(told: Said, work: Leads?, poster: List<Picture>): No
         "asked" -> NoteSaid(
             said(R.string.tv_notes_request_asked, news.by, named),
             about(news.seasons.takeIf { it.isNotEmpty() }?.let { seasons(it) }),
-            null,
+            Leads.EveryRequest,
             poster,
         )
-        "accepted" -> NoteSaid(said(R.string.tv_notes_request_accepted, named), about(), null, poster)
-        "refused" -> NoteSaid(said(R.string.tv_notes_request_refused, named), about(news.answer), null, poster)
-        else -> NoteSaid(said(R.string.tv_notes_request_added, named), about(), work, poster)
+        "accepted" -> NoteSaid(said(R.string.tv_notes_request_accepted, named), about(), Leads.MyRequests, poster)
+        "refused" -> NoteSaid(said(R.string.tv_notes_request_refused, named), about(news.answer), Leads.MyRequests, poster)
+        else -> NoteSaid(said(R.string.tv_notes_request_added, named), about(), work ?: Leads.MyRequests, poster)
     }
 }
 
@@ -96,7 +111,7 @@ fun Wording.say(note: Note): NoteSaid {
         "sign_up" -> NoteSaid(
             said(if (told.awaiting) R.string.tv_notes_sign_up_waiting else R.string.tv_notes_sign_up_made, told.name),
             said(R.string.tv_notes_sign_up_detail),
-            null,
+            Leads.Accounts,
             poster,
         )
         else -> NoteSaid(said(R.string.tv_notes_unreadable), null, null, poster)
@@ -126,5 +141,28 @@ private fun Wording.newContent(told: Said, work: Leads?, poster: List<Picture>):
             library,
             poster,
         )
+    }
+}
+
+private const val MINUTES_IN_A_DAY = 24 * 60
+
+/** Whether a minute of the day falls in quiet hours, which may run across
+ *  midnight. */
+fun isQuiet(minute: Int, settings: NoteSettings): Boolean {
+    val from = settings.quietFrom ?: return false
+    val until = settings.quietUntil ?: return false
+    val now = Math.floorMod(minute, MINUTES_IN_A_DAY)
+    return if (from < until) now in from until until else now >= from || now < until
+}
+
+/** Whether a notification that wants the screen may have it now: during a
+ *  film, and during quiet hours, only what is urgent shows, and only for an
+ *  account that said it should. */
+fun showsNow(note: Note, settings: NoteSettings, filmOnScreen: Boolean, minute: Int): Boolean {
+    val urgent = note.priority || note.mandatory
+    return when {
+        filmOnScreen && !(urgent && settings.priorityWhilePlaying) -> false
+        isQuiet(minute, settings) && !(urgent && settings.priorityWhileQuiet) -> false
+        else -> true
     }
 }

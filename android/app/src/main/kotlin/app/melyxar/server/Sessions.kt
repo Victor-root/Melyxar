@@ -69,6 +69,9 @@ class Sessions(context: Context) {
         }
     }
 
+    /** Whether somebody signed in on this device at [server]. */
+    fun hasAny(server: KnownServer?): Boolean = server != null && of(ServerOrigin(server.origin)).isNotEmpty()
+
     /** Keeps [session], the profile last opened here from now on. */
     fun keep(origin: ServerOrigin, session: KeptSession) {
         save(origin, of(origin).filter { it.name != session.name } + session)

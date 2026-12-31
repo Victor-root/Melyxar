@@ -24,7 +24,15 @@ import { notesApi } from "./api";
 import type { Note, NoteChoices, NoteSettings } from "./api";
 import { arrived, marked, NOTHING_HELD, olderPage, removed, unreadAmong } from "./history";
 import type { Held } from "./history";
-import { chooseSystem, sayToTheSystem, systemSays } from "./system";
+import {
+  chooseSystem,
+  readForTheSystem,
+  sayToTheSystem,
+  shownOnThePage,
+  systemSays,
+  systemStarts,
+  theAppSaysIt,
+} from "./system";
 import { useToast } from "./toasts";
 import { minuteOfTheDay, posterOf, sayNote, showsNow } from "./wording";
 
@@ -95,6 +103,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       .then((page) => {
         setHeld({ notes: page.notifications, unread: page.unread, more: page.more });
         setLoaded(true);
+        shownOnThePage(page.notifications[0]?.id);
       })
       .catch(() => {
         // What is held stays: the next opening of the line asks again.
@@ -109,6 +118,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    systemStarts(setSystemState);
     readAfresh();
     readChoices();
   }, [readAfresh, readChoices]);
@@ -121,6 +131,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     (ids?: string[]) => {
       const changing = unreadAmong(latest.current.held, ids);
       setHeld((now) => marked(now, changing, true));
+      readForTheSystem(ids);
       notesApi.markRead(ids).catch(() => {
         setHeld((now) => marked(now, changing, false));
         failed();
@@ -201,7 +212,8 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         shownForMs: note.shown_for_ms,
         onOpen: open,
       });
-      if (document.visibilityState === "hidden" && systemSays()) {
+      shownOnThePage(note.id);
+      if (document.visibilityState === "hidden" && systemSays() && !theAppSaysIt()) {
         sayToTheSystem(said.title, said.detail, pictureSet(posterOf(note, said))?.src ?? null, () => {
           open();
           if (said.to) navigate(said.to);
@@ -237,10 +249,12 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       case "notifications_unread": {
         const { ids } = word.data as { ids: string[] };
         setHeld((now) => marked(now, ids, word.name === "notifications_read"));
+        if (word.name === "notifications_read") readForTheSystem(ids);
         return;
       }
       case "notifications_removed": {
         const { ids } = word.data as { ids: string[] };
+        readForTheSystem(ids);
         const news = ids.filter((id) => !removedHere.current.delete(id));
         if (news.length === 0) return;
         const after = removed(latest.current.held, news);

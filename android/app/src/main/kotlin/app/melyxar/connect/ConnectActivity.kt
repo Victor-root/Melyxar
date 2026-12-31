@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.melyxar.R
+import app.melyxar.notes.Announcer
 import app.melyxar.server.FoundServer
 import app.melyxar.server.KnownServer
 import app.melyxar.server.KnownServers
@@ -79,6 +80,7 @@ import kotlinx.coroutines.launch
 class ConnectActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Announcer.pressed(this, intent)
         if (isTelevision()) {
             // What the system's row asked to open goes along, to the
             // television already open when it is.
@@ -93,7 +95,7 @@ class ConnectActivity : ComponentActivity() {
         val servers = KnownServers(this)
         val current = servers.current()
         if (current != null && !intent.getBooleanExtra(CHOOSING, false)) {
-            open(current, intent.getStringExtra(WebActivity.PATH).takeIf { intent.action == Shortcuts.OPEN_A_PAGE })
+            open(current, intent.getStringExtra(WebActivity.PATH)?.takeIf { intent.action == Shortcuts.OPEN_A_PAGE && Shortcuts.isAPage(it) })
             return
         }
         drawUnderTheBars()

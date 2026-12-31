@@ -41,7 +41,7 @@ class Shortcuts(private val context: Context) {
             return
         }
         val shortcuts = offered
-            .filter { it.id in PICTURES && it.path.startsWith("/") && !it.path.startsWith("//") }
+            .filter { it.id in PICTURES && isAPage(it.path) }
             .map { shortcut ->
                 DoorShortcut(
                     shortcut.id,
@@ -58,5 +58,9 @@ class Shortcuts(private val context: Context) {
     companion object {
         /** What a shortcut asks of the application: a page of its server. */
         const val OPEN_A_PAGE = "app.melyxar.OPEN_A_PAGE"
+
+        /** Whether [path], put after a server's address, stays on it: any
+         *  application may ask the door for a page. */
+        fun isAPage(path: String): Boolean = path.startsWith("/") && !path.startsWith("//")
     }
 }

@@ -33,6 +33,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.melyxar.R
+import app.melyxar.notes.Leads
+import app.melyxar.notes.NoteSaid
+import app.melyxar.notes.ResourceWording
+import app.melyxar.notes.Wording
+import app.melyxar.notes.say
 import app.melyxar.server.Note
 import app.melyxar.theme.Palette
 import app.melyxar.tv.inside.BarTitle
@@ -82,7 +87,8 @@ fun Chrome.follow(leads: Leads?) {
     when (leads) {
         is Leads.Work -> go(Place.Opened(leads.id))
         is Leads.Library -> libraries.firstOrNull { it.id == leads.id }?.let { go(Place.Shelf(it)) }
-        null -> Unit
+        Leads.MyRequests -> go(Place.TitleRequests)
+        Leads.EveryRequest, Leads.Accounts, null -> Unit
     }
 }
 

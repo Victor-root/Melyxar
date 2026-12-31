@@ -1,12 +1,10 @@
 package app.melyxar.tv.notes
 
 import app.melyxar.server.Note
-import app.melyxar.server.NoteSettings
 
 /*
  * The part of an account's history the television holds, and how each change
- * moves it, as the web's (notifications/history.ts); and whether one may
- * show on the screen now (notifications/wording.ts).
+ * moves it, as the web's (notifications/history.ts).
  */
 
 /** The notifications held, newest first; how many are unread over the
@@ -51,27 +49,4 @@ fun Held.unreadAmong(ids: List<String>?): List<String> =
 fun Held.olderPage(page: List<Note>, more: Boolean): Held {
     val known = notes.map { it.id }.toSet()
     return copy(notes = notes + page.filter { it.id !in known }, more = more)
-}
-
-private const val MINUTES_IN_A_DAY = 24 * 60
-
-/** Whether a minute of the day falls in quiet hours, which may run across
- *  midnight. */
-fun isQuiet(minute: Int, settings: NoteSettings): Boolean {
-    val from = settings.quietFrom ?: return false
-    val until = settings.quietUntil ?: return false
-    val now = Math.floorMod(minute, MINUTES_IN_A_DAY)
-    return if (from < until) now in from until until else now >= from || now < until
-}
-
-/** Whether a notification that wants the screen may have it now: during a
- *  film, and during quiet hours, only what is urgent shows, and only for an
- *  account that said it should. */
-fun showsNow(note: Note, settings: NoteSettings, filmOnScreen: Boolean, minute: Int): Boolean {
-    val urgent = note.priority || note.mandatory
-    return when {
-        filmOnScreen && !(urgent && settings.priorityWhilePlaying) -> false
-        isQuiet(minute, settings) && !(urgent && settings.priorityWhileQuiet) -> false
-        else -> true
-    }
 }

@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.melyxar.notes.say
+import app.melyxar.notes.showsNow
 import app.melyxar.server.Api
 import app.melyxar.server.LiveWord
 import app.melyxar.server.Note

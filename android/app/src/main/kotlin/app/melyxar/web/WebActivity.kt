@@ -55,6 +55,7 @@ import app.melyxar.R
 import app.melyxar.connect.ConnectActivity
 import app.melyxar.music.Listening
 import app.melyxar.music.PhoneMusic
+import app.melyxar.notes.Announcer
 import app.melyxar.player.FilmPlayer
 import app.melyxar.server.KnownServer
 import app.melyxar.server.appUserAgent
@@ -83,6 +84,7 @@ class WebActivity : ComponentActivity() {
     private var passkeys: PasskeyBridge? = null
     private lateinit var barShades: BarShades
     private lateinit var music: Listening
+    private lateinit var notes: NotesBridge
     private val chrome = InterfaceChrome()
 
     /** The page waiting for files somebody picks, while the picker is open. */
@@ -120,7 +122,7 @@ class WebActivity : ComponentActivity() {
     /** Asked once a sitting, and only of a phone that asks for it: a phone
      *  answers by itself after the second refusal, and never asks again. */
     private var notificationsAsked = false
-    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { notes.answered() }
 
     /** The card of the music shows on the lock screen of some phones only for
      *  an application allowed to notify: asked at the first song played. */
@@ -163,6 +165,8 @@ class WebActivity : ComponentActivity() {
         page.addJavascriptInterface(Servers(), "MelyxarServers")
         page.addJavascriptInterface(Shortcuts(applicationContext), "MelyxarShortcuts")
         page.addJavascriptInterface(LiveActivity.Bridge(this, { server.origin }, page.settings.userAgentString), "MelyxarCamera")
+        notes = NotesBridge(this, page, { server.origin }, ask = { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) })
+        page.addJavascriptInterface(notes, "MelyxarNotes")
         music = PhoneMusic.of(this)
         page.addJavascriptInterface(MusicBridge(this, page, music, ::askToShowTheMusic), "MelyxarMusic")
         passkeys = PasskeyBridge.of(this, page)?.also { it.listenTo(server.origin) }
@@ -256,9 +260,11 @@ class WebActivity : ComponentActivity() {
         val origin = intent.getStringExtra(ORIGIN) ?: return
         if (origin == server.origin) {
             // The page open is led where the shortcut goes, without being
-            // loaded again.
+            // loaded again; one still on its way, as when the system had put
+            // the application down, is loaded there instead.
             intent.getStringExtra(PATH)?.let { path ->
-                page.evaluateJavascript("window.melyxarOpen?.(${JSONObject.quote(path)})", null)
+                val lead = "window.melyxarOpen ? (window.melyxarOpen(${JSONObject.quote(path)}), true) : false"
+                page.evaluateJavascript(lead) { led -> if (led != "true") page.loadUrl(origin + path) }
             }
             return
         }
@@ -309,8 +315,20 @@ class WebActivity : ComponentActivity() {
         film.windowed(isInPictureInPictureMode)
     }
 
+    override fun onStart() {
+        super.onStart()
+        Announcer.inFront = true
+    }
+
+    /** Come back to, from the settings of the phone among others. */
+    override fun onResume() {
+        super.onResume()
+        notes.answered()
+    }
+
     override fun onStop() {
         super.onStop()
+        Announcer.inFront = false
         film.stopped()
     }
 

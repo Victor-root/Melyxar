@@ -14,8 +14,8 @@
          it going as the television starts. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Asked at the first song: some phones show the card of the music on
-         the lock screen only for an application allowed to notify. -->
+    <!-- What the account is told while the application is closed. Also what
+         some phones show the card of the music on the lock screen for. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Searching by voice listens to the remote's microphone itself,
@@ -370,6 +370,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the television's home screen rows up to date with the account" />
         </service>
+
+        <!-- A phone asks its server now and then what the account was told,
+             for the system to say it while the application is closed. -->
+        <service
+            android:name=".notes.NotesJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver
             android:name=".tv.WatchNextStarts"

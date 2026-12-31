@@ -1,13 +1,15 @@
-package app.melyxar.tv.notes
+package app.melyxar.notes
 
 import app.melyxar.R
 import app.melyxar.server.Note
+import app.melyxar.server.NoteSettings
 import app.melyxar.server.Picture
 import app.melyxar.server.RequestNews
 import app.melyxar.server.Said
 import app.melyxar.server.SeriesArrived
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class WordingTest {
@@ -75,18 +77,20 @@ class WordingTest {
         val said = words.say(note(Said(kind = "sign_up", name = "Newcomer", awaiting = true)))
         assertEquals("sign_up_waiting|Newcomer", said.title)
         assertEquals("sign_up_detail", said.detail)
-        assertNull(said.leads)
+        assertEquals(Leads.Accounts, said.leads)
     }
 
     @Test
-    fun aRequestWearsItsPosterAndLeadsOnlyOnceHere() {
+    fun aRequestWearsItsPosterAndLeadsToTheRequestsUntilItIsHere() {
         val asked = words.say(
             note(Said(kind = "request", title = "Comet", year = 2001, poster = "/p.jpg", news = RequestNews("asked", by = "Mira", seasons = listOf(2)))),
         )
         assertEquals("request_asked|Mira|Comet (2001)", asked.title)
         assertEquals("season|2", asked.detail)
-        assertNull(asked.leads)
+        assertEquals(Leads.EveryRequest, asked.leads)
         assertEquals(listOf(Picture("/p.jpg")), asked.poster)
+        val refused = words.say(note(Said(kind = "request", title = "Comet", news = RequestNews("refused", answer = "Soon"))))
+        assertEquals(Leads.MyRequests, refused.leads)
         val added = words.say(note(Said(kind = "request", title = "Comet", news = RequestNews("added")), work = "w"))
         assertEquals(Leads.Work("w"), added.leads)
     }
@@ -95,5 +99,25 @@ class WordingTest {
     fun aMaintenanceSaysWhen() {
         val said = words.say(note(Said(kind = "maintenance", title = "Pause", text = "Disks"), dueAt = "2026-01-01T10:00:00Z"))
         assertEquals("maintenance_at|at 2026-01-01T10:00:00Z · Disks", said.detail)
+    }
+
+    private val plain = Note(id = "01", kind = "message")
+
+    @Test
+    fun quietHoursMayRunAcrossMidnight() {
+        val night = NoteSettings(quietFrom = 22 * 60, quietUntil = 7 * 60)
+        assertTrue(isQuiet(23 * 60, night))
+        assertTrue(isQuiet(6 * 60, night))
+        assertFalse(isQuiet(12 * 60, night))
+        assertFalse(isQuiet(12 * 60, NoteSettings()))
+    }
+
+    @Test
+    fun onlyWhatIsUrgentShowsOverAFilm() {
+        val settings = NoteSettings()
+        assertFalse(showsNow(plain, settings, filmOnScreen = true, minute = 0))
+        assertTrue(showsNow(plain.copy(priority = true), settings, filmOnScreen = true, minute = 0))
+        assertFalse(showsNow(plain.copy(priority = true), settings.copy(priorityWhilePlaying = false), filmOnScreen = true, minute = 0))
+        assertTrue(showsNow(plain, settings, filmOnScreen = false, minute = 0))
     }
 }

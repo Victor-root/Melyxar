@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.melyxar.notes.Wording
+import app.melyxar.notes.say
 import app.melyxar.server.Note
 import app.melyxar.tv.look.LocalPalette
 import app.melyxar.tv.look.window
