@@ -477,7 +477,7 @@ impl<P: MetadataProvider> Visit<'_, P> {
     async fn popular_rows(&self) -> Result<Vec<Row>> {
         let mut rows = Vec::new();
         for catalogue in [Catalogue::Films, Catalogue::Series] {
-            let Some(popular) = self.listed(Listing::Popular { catalogue, genre: None }).await else {
+            let Some(popular) = self.listed(Listing::Popular(catalogue)).await else {
                 continue;
             };
             let standing = standing_of(self.state, self.who, &popular).await?;

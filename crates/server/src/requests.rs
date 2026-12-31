@@ -42,7 +42,6 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/requests/alike/{catalogue}/{id}", get(alike))
         .route("/api/v1/requests/releases", get(releases))
         .route("/api/v1/requests/aside/{catalogue}/{id}", put(put_aside).delete(take_back))
-        .route("/api/v1/requests/suggestions", get(suggestions))
         .route("/api/v1/requests/popular", get(popular))
         .route("/api/v1/requests/series/{id}/seasons", get(seasons))
         .route("/api/v1/requests/series/{id}/guests", get(guests))
@@ -844,20 +843,9 @@ struct Language {
     language: String,
 }
 
-#[derive(Debug, Serialize)]
-struct ShelfView {
-    /// The genre it is taken from, nothing for what is popular whatever it is.
-    genre: Option<String>,
-    /// That genre at the provider, which "see more" asks the rest of.
-    genre_id: Option<String>,
-    catalogue: &'static str,
-    items: Vec<FoundView>,
-}
-
 #[derive(Debug, Deserialize)]
 struct Popular {
     catalogue: String,
-    genre: Option<String>,
     page: u32,
     language: String,
 }
@@ -867,32 +855,8 @@ async fn popular(
     State(state): State<AppState>,
     Query(asked): Query<Popular>,
 ) -> Result<Json<Vec<FoundView>>> {
-    let what = Listing::Popular {
-        catalogue: parse_catalogue(&asked.catalogue)?,
-        genre: asked.genre.as_deref(),
-    };
+    let what = Listing::Popular(parse_catalogue(&asked.catalogue)?);
     a_page_of(&state, viewer, what, asked.page, &asked.language).await
-}
-
-async fn suggestions(
-    Viewer(who): Viewer,
-    State(state): State<AppState>,
-    Query(asked): Query<Language>,
-) -> Result<Json<Vec<ShelfView>>> {
-    let provider = provider_of(&state)?;
-    let shelves =
-        melyxar_app::requests::suggesting::suggestions(&state, &provider, &who, &asked.language).await?;
-    Ok(Json(
-        shelves
-            .into_iter()
-            .map(|shelf| ShelfView {
-                genre: shelf.genre,
-                genre_id: shelf.genre_id,
-                catalogue: word_of(shelf.catalogue),
-                items: shelf.found.into_iter().map(found_view).collect(),
-            })
-            .collect(),
-    ))
 }
 
 #[derive(Debug, Serialize)]

@@ -476,14 +476,13 @@ impl MetadataProvider for TmdbProvider {
     async fn listed(&self, what: Listing<'_>, page: u32, language: &str) -> Result<Vec<Candidate>> {
         let mut query = vec![("language", language.to_string()), ("page", page.to_string())];
         let (road, catalogue) = match what {
-            Listing::Popular { catalogue, genre } => {
+            Listing::Popular(catalogue) => {
                 query.extend([
                     ("sort_by", "popularity.desc".to_string()),
                     ("include_adult", "false".to_string()),
                     // A work few people rated is popular only by accident.
                     ("vote_count.gte", MOST_OBSCURE_VOTES.to_string()),
                 ]);
-                query.extend(genre.map(|genre| ("with_genres", genre.to_string())));
                 (format!("/discover/{}", road_of(catalogue)), Some(catalogue))
             }
             Listing::LittleKnown { catalogue, genre } => {

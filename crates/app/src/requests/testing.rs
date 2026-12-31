@@ -383,7 +383,8 @@ impl MetadataProvider for StandIn {
         }
         let every = |catalogue| self.of(catalogue).iter().map(move |details| Self::listed_as(details, catalogue));
         Ok(match what {
-            Listing::Popular { catalogue, genre } | Listing::LittleKnown { catalogue, genre } => self
+            Listing::Popular(catalogue) => every(catalogue).collect(),
+            Listing::LittleKnown { catalogue, genre } => self
                 .of(catalogue)
                 .iter()
                 .filter(|details| genre.is_none_or(|genre| details.genres.iter().any(|one| one == genre)))

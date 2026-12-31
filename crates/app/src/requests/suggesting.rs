@@ -1,6 +1,5 @@
-//! The genres an account watches most, and what the provider has that is
-//! popular in them, or popular altogether for an account that watched
-//! nothing yet. Titles the libraries hold already are left out.
+//! The genres an account watches most, and the long lists of the provider read
+//! a page at a time, what the libraries hold already left out.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,24 +13,6 @@ use super::dismissing::Aside;
 use super::search::{found_from, standing_of, Found};
 use super::{access, provider_language, Catalogue, Result};
 use crate::AppState;
-
-/// How many genres are suggested from, the most watched first.
-const SHELVES: usize = 3;
-
-/// The most titles one shelf holds.
-const TITLES_PER_SHELF: usize = 18;
-
-/// One row of suggestions.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Shelf {
-    /// The genre it is taken from, in the language asked for. Nothing for
-    /// what is popular whatever it is.
-    pub genre: Option<String>,
-    /// That genre at the provider, which "see more" asks the rest of.
-    pub genre_id: Option<String>,
-    pub catalogue: Catalogue,
-    pub found: Vec<Found>,
-}
 
 /// A genre an account watches, as the provider knows it, and how much it is
 /// watched.
@@ -130,77 +111,6 @@ pub(super) async fn favourite_genres<P: MetadataProvider>(
     Ok(picks(&taste, &lists, shown_in))
 }
 
-/// Shelves of titles to ask for, for this account.
-pub async fn suggestions<P: MetadataProvider>(
-    state: &AppState,
-    provider: &Arc<P>,
-    who: &User,
-    language: &str,
-) -> Result<Vec<Shelf>> {
-    access::require_a_look(state, who).await?;
-    let shown_in = provider_language(language);
-    let mut picks = favourite_genres(state, provider.as_ref(), who, shown_in).await?;
-    picks.truncate(SHELVES);
-
-    let popular = |catalogue: Catalogue, genre: Option<String>| async move {
-        let what = Listing::Popular { catalogue, genre: genre.as_deref() };
-        state.request_answers().listed(provider.as_ref(), what, 1, shown_in).await
-    };
-    let mut taken: Vec<Taken> = Vec::new();
-    if picks.is_empty() {
-        let (films, series) = tokio::join!(
-            popular(Catalogue::Films, None),
-            popular(Catalogue::Series, None),
-        );
-        for (catalogue, candidates) in [(Catalogue::Films, films?), (Catalogue::Series, series?)] {
-            taken.push(Taken { genre: None, genre_id: None, catalogue, candidates });
-        }
-    } else {
-        let answers = join_all(
-            picks
-                .iter()
-                .map(|pick| popular(pick.catalogue, Some(pick.genre_id.clone()))),
-        )
-        .await;
-        for (pick, answer) in picks.into_iter().zip(answers) {
-            taken.push(Taken {
-                genre: Some(pick.name),
-                genre_id: Some(pick.genre_id),
-                catalogue: pick.catalogue,
-                candidates: answer?,
-            });
-        }
-    }
-
-    let every: Vec<Candidate> = taken
-        .iter()
-        .flat_map(|shelf| shelf.candidates.iter().cloned())
-        .collect();
-    let standing = standing_of(state, who, &every).await?;
-    Ok(taken
-        .into_iter()
-        .map(|shelf| Shelf {
-            genre: shelf.genre,
-            genre_id: shelf.genre_id,
-            catalogue: shelf.catalogue,
-            found: not_held(&shelf.candidates, &standing, who, provider.as_ref())
-                .into_iter()
-                .take(TITLES_PER_SHELF)
-                .collect(),
-        })
-        .filter(|shelf| !shelf.found.is_empty())
-        .collect())
-}
-
-/// What the provider answered for one shelf, before the titles held are left
-/// out.
-struct Taken {
-    genre: Option<String>,
-    genre_id: Option<String>,
-    catalogue: Catalogue,
-    candidates: Arc<Vec<Candidate>>,
-}
-
 /// The titles of an answer the libraries do not hold, each with where it
 /// stands.
 fn not_held<P: MetadataProvider>(
@@ -248,11 +158,6 @@ pub async fn more<P: MetadataProvider>(
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-
-    use melyxar_core::id::WorkId;
-    use melyxar_core::time::Millis;
-    use melyxar_core::work::{PlaybackState, WorkKind};
-    use melyxar_core::library::LibraryKind;
 
     use super::*;
     use crate::requests::testing::{a_film, requests_on, StandIn};
@@ -323,83 +228,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_account_is_suggested_what_it_watches_without_what_is_here() {
+    async fn seeing_more_gives_a_page_of_a_catalogue_and_nothing_past_the_last() {
         let (_held, state, viewer) = requests_on().await;
-        let database = state.database();
-        let library = database
-            .create_library("Films", LibraryKind::Movies, "en", &[("disk".to_string(), std::path::PathBuf::from("/m"))])
-            .await
-            .expect("library")
-            .id;
-        let seen = database
-            .create_work(library, WorkKind::Movie, "Seen", "seen", None)
-            .await
-            .expect("film");
-        let genre: WorkId = seen.id;
-        sqlx::query("INSERT INTO genres (id, name) VALUES ('g1', 'Horror')")
-            .execute(database.writer())
-            .await
-            .expect("genre");
-        sqlx::query("INSERT INTO work_genres (work_id, genre_id) VALUES (?, 'g1')")
-            .bind(genre.to_db_string())
-            .execute(database.writer())
-            .await
-            .expect("linked");
-        database
-            .record_playback_progress(viewer.id, seen.id, Millis::new(0), PlaybackState::Watched, melyxar_core::time::now())
-            .await
-            .expect("watched");
+        let provider = Arc::new(StandIn::knowing(vec![a_film("1", "Scary"), a_film("2", "Funny")], Vec::new()));
 
-        let mut scary = a_film("1", "Scary");
-        scary.genres = vec!["Horror".to_string()];
-        let mut funny = a_film("2", "Funny");
-        funny.genres = vec!["Comedy".to_string()];
-        let provider = Arc::new(StandIn::knowing(vec![scary, funny], Vec::new()));
-
-        let shelves = suggestions(&state, &provider, &viewer, "en").await.expect("suggested");
-        assert_eq!(shelves.len(), 1);
-        assert_eq!(shelves[0].genre.as_deref(), Some("Horror"));
-        assert_eq!(shelves[0].genre_id.as_deref(), Some("Horror"));
-        assert_eq!(
-            shelves[0].found.iter().map(|one| one.candidate.title.as_str()).collect::<Vec<_>>(),
-            vec!["Scary"],
-            "only the genre watched"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_account_that_watched_nothing_is_suggested_what_is_popular() {
-        let (_held, state, viewer) = requests_on().await;
-        let provider = Arc::new(StandIn {
-            films: vec![a_film("1", "Scary"), a_film("2", "Funny")],
-            series: vec![crate::requests::testing::a_series("3", "Long", &[])],
-            ..StandIn::default()
-        });
-        let shelves = suggestions(&state, &provider, &viewer, "en").await.expect("suggested");
-        assert_eq!(shelves.len(), 2, "one shelf of films and one of series");
-        assert!(shelves.iter().all(|shelf| shelf.genre.is_none()));
-        assert_eq!(shelves[0].found.len(), 2);
-        assert_eq!(shelves[1].found.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn seeing_more_gives_a_page_of_a_genre_and_nothing_past_the_last() {
-        let (_held, state, viewer) = requests_on().await;
-        let mut scary = a_film("1", "Scary");
-        scary.genres = vec!["Horror".to_string()];
-        let provider = Arc::new(StandIn::knowing(vec![scary, a_film("2", "Funny")], Vec::new()));
-
-        let horror = Listing::Popular { catalogue: Catalogue::Films, genre: Some("Horror") };
-        let first = more(&state, &provider, &viewer, horror, 1, "en").await.expect("read");
-        assert_eq!(first.iter().map(|one| one.candidate.title.as_str()).collect::<Vec<_>>(), vec!["Scary"]);
-        assert!(more(&state, &provider, &viewer, horror, 2, "en").await.expect("read").is_empty());
+        let popular = Listing::Popular(Catalogue::Films);
+        let first = more(&state, &provider, &viewer, popular, 1, "en").await.expect("read");
+        assert_eq!(first.iter().map(|one| one.candidate.title.as_str()).collect::<Vec<_>>(), vec!["Scary", "Funny"]);
+        assert!(more(&state, &provider, &viewer, popular, 2, "en").await.expect("read").is_empty());
 
         state
             .database()
             .dismiss_title(viewer.id, "films", "1", melyxar_core::time::now())
             .await
             .expect("dismissed");
-        assert!(more(&state, &provider, &viewer, horror, 1, "en").await.expect("read").is_empty());
+        let left = more(&state, &provider, &viewer, popular, 1, "en").await.expect("read");
+        assert_eq!(left.iter().map(|one| one.candidate.title.as_str()).collect::<Vec<_>>(), vec!["Funny"], "one was put aside");
         let week = more(&state, &provider, &viewer, Listing::ThisWeek, 1, "en").await.expect("read");
         assert_eq!(week.len(), 2, "what everybody looks at is told whole");
     }

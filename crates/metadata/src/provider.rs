@@ -77,11 +77,8 @@ pub enum Whose<'a> {
 /// A list the provider keeps of its works.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Listing<'a> {
-    /// The most popular of a catalogue, in one genre when one is named.
-    Popular {
-        catalogue: Catalogue,
-        genre: Option<&'a str>,
-    },
+    /// The most popular of a catalogue.
+    Popular(Catalogue),
     /// Well thought of by the few who rated them, in one genre when one is
     /// named.
     LittleKnown {
