@@ -161,6 +161,8 @@ fun PictureCard(
     onClick: () -> Unit,
     modifier: Modifier,
     named: Boolean = true,
+    /** What is said under the rest. */
+    foot: (@Composable () -> Unit)? = null,
     picture: @Composable BoxScope.(glowing: State<Boolean>) -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -221,6 +223,7 @@ fun PictureCard(
                     )
                 }
             }
+            foot?.invoke()
         }
     }
 }

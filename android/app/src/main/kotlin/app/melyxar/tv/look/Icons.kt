@@ -274,6 +274,35 @@ object Icons {
         "eye",
         paths = arrayOf("M2.6 12S6.4 5.8 12 5.8 21.4 12 21.4 12 17.6 18.2 12 18.2 2.6 12 2.6 12Z", circle(12f, 12f, 3f)),
     )
+    val EyeOff = outlined(
+        "eye-off",
+        paths = arrayOf(
+            "M9.9 6.1A8.5 8.5 0 0 1 12 5.8c5.6 0 9.4 6.2 9.4 6.2a17 17 0 0 1-2.7 3.4",
+            "M6.3 8A17.5 17.5 0 0 0 2.6 12s3.8 6.2 9.4 6.2a8.7 8.7 0 0 0 3.5-.7",
+            "M10 10a2.8 2.8 0 0 0 4 4",
+            "M4.4 4.4 19.6 19.6",
+        ),
+    )
+    val Star = solid("star", 1.4f, "m12 3.6 2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16.5l-5.1 2.8L8 13.6l-4.3-4 5.8-.7Z")
+
+    /** A ticket, the web's dashed fold drawn dash by dash. */
+    val Cinema = outlined(
+        "cinema",
+        paths = arrayOf("M3.4 7.2h17.2v3.2a1.8 1.8 0 0 0 0 3.4v3H3.4v-3a1.8 1.8 0 0 0 0-3.4Z", "M14.4 7.4v1.6M14.4 11.2v1.6M14.4 15v1.6"),
+    )
+    val Abroad = outlined(
+        "abroad",
+        paths = arrayOf(
+            circle(12f, 12f, 8.6f),
+            "M3.6 12h16.8M12 3.4c2.6 2.4 3.8 5.4 3.8 8.6s-1.2 6.2-3.8 8.6c-2.6-2.4-3.8-5.4-3.8-8.6S9.4 5.8 12 3.4Z",
+        ),
+    )
+    val Basket = outlined(
+        "basket",
+        paths = arrayOf("M4 5h2.2L8 15h9.6l2-7H6.8", circle(9.4f, 18.8f, 1.2f), circle(16.2f, 18.8f, 1.2f)),
+    )
+    val Disc = outlined("disc", paths = arrayOf(circle(12f, 12f, 8.6f), circle(12f, 12f, 2.4f)))
+    val Playback = outlined("playback", paths = arrayOf(circle(12f, 12f, 8.6f), "m10.2 8.8 5 3.2-5 3.2Z"))
     val Binoculars = outlined(
         "binoculars",
         paths = arrayOf(

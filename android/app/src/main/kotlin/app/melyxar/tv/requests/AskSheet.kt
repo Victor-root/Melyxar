@@ -1,6 +1,7 @@
 package app.melyxar.tv.requests
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +59,9 @@ import kotlinx.coroutines.launch
 /** The longest note the server keeps. */
 private const val LONGEST_NOTE = 500
 
+/** How tall the list of seasons may stand before it scrolls. */
+private val SEASONS_TALL = 330.dp
+
 /**
  * Asking for one title, as the web's window: what it is, for a series the
  * whole of it or the seasons wanted (those already here cannot be chosen),
@@ -68,6 +72,8 @@ private const val LONGEST_NOTE = 500
 fun AskSheet(found: Found, onClose: () -> Unit) {
     val palette = LocalPalette.current
     val requests = LocalRequests.current
+    val acts = rememberTitleActs()
+    val release by rememberRelease(found)
     val scope = rememberCoroutineScope()
     val language = requestLanguage()
     val series = found.catalogue == "series"
@@ -80,71 +86,101 @@ fun AskSheet(found: Found, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf(false) }
     val send = remember { FocusRequester() }
+    val besides = remember { FocusRequester() }
     val ready = !busy && (!series || whole || chosen.isNotEmpty())
     WindowDialog(onClose) {
-        Column(
+        Row(
             modifier = Modifier
-                .width(640.dp)
+                .width(if (series) 940.dp else 640.dp)
                 .window()
                 .padding(28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(32.dp),
         ) {
-            Text(stringResource(R.string.tv_requests), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = palette.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(Modifier.size(64.dp, 96.dp).clip(RoundedCornerShape(8.dp))) { TitlePoster(found.poster, 64.dp) }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        listOfNotNull(found.title, found.year?.toString()).joinToString(" · "),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.text,
-                    )
-                    Text(catalogueName(found.catalogue), fontSize = 13.sp, color = palette.textFaint)
-                    found.overview?.let { Text(it, fontSize = 14.sp, color = palette.textSoft, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(stringResource(R.string.tv_requests), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = palette.text)
+                About(found)
+                warningOf(release)?.let { Text(stringResource(it), fontSize = 14.sp, color = palette.attention) }
+                if (refused) {
+                    Text(stringResource(R.string.tv_requests_not_sent), fontSize = 14.sp, color = palette.trouble)
                 }
-            }
-            if (refused) {
-                Text(stringResource(R.string.tv_requests_not_sent), fontSize = 14.sp, color = palette.trouble)
-            }
-            if (series) {
-                Text(stringResource(R.string.tv_requests_seasons), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.textSoft)
-                TickLine(stringResource(R.string.tv_requests_whole_series), null, ticked = whole, enabled = !heldAny, onClick = { whole = !whole })
-                if (!whole) {
-                    Seasons(found.tmdbId, language, chosen)
-                }
-            }
-            Text(stringResource(R.string.tv_requests_note), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.textSoft)
-            TvField(state = note, placeholder = stringResource(R.string.tv_requests_note_example), onDone = {})
-            AccentButton(
-                stringResource(R.string.tv_requests_send),
-                onClick = {
-                    if (!ready) return@AccentButton
-                    busy = true
-                    refused = false
-                    scope.launch {
-                        try {
-                            requests.ask(
-                                Asking(
-                                    catalogue = found.catalogue,
-                                    tmdbId = found.tmdbId,
-                                    seasons = if (series && !whole) chosen.sorted() else emptyList(),
-                                    note = note.text.toString().trim().take(LONGEST_NOTE),
-                                    language = language,
-                                ),
-                            )
-                            onClose()
-                        } catch (_: IOException) {
-                            refused = true
-                            busy = false
+                PartHead(stringResource(R.string.tv_requests_note))
+                TvField(state = note, placeholder = stringResource(R.string.tv_requests_note_example), onDone = {})
+                AccentButton(
+                    stringResource(R.string.tv_requests_send),
+                    onClick = {
+                        if (!ready) return@AccentButton
+                        busy = true
+                        refused = false
+                        scope.launch {
+                            try {
+                                requests.ask(
+                                    Asking(
+                                        catalogue = found.catalogue,
+                                        tmdbId = found.tmdbId,
+                                        seasons = if (series && !whole) chosen.sorted() else emptyList(),
+                                        note = note.text.toString().trim().take(LONGEST_NOTE),
+                                        language = language,
+                                    ),
+                                )
+                                acts.sayAsked(found)
+                                onClose()
+                            } catch (_: IOException) {
+                                refused = true
+                                busy = false
+                            }
                         }
+                    },
+                    modifier = Modifier.focusRequester(send)
+                        // The field above reaches further right than this, and
+                        // was taken for what is beside it.
+                        .focusProperties { if (series) right = besides },
+                    icon = Icons.Request,
+                )
+            }
+            // Beside the rest rather than under it: a long series pushed the
+            // button that sends off the window.
+            if (series) {
+                Column(Modifier.weight(1f).focusRequester(besides).focusGroup()) {
+                    PartHead(stringResource(R.string.tv_requests_seasons))
+                    TickLine(stringResource(R.string.tv_requests_whole_series), null, ticked = whole, enabled = !heldAny, onClick = { whole = !whole })
+                    if (!whole) {
+                        Seasons(found.tmdbId, language, chosen)
                     }
-                },
-                modifier = Modifier.focusRequester(send),
-                icon = Icons.Request,
-            )
+                }
+            }
         }
         LaunchedEffect(Unit) { send.requestFocus() }
     }
+}
+
+/** What is asked for: its poster, its name, what it is about and where it is
+ *  out. */
+@Composable
+private fun About(found: Found) {
+    val palette = LocalPalette.current
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.size(80.dp, 120.dp).clip(RoundedCornerShape(8.dp))) { TitlePoster(found.poster, 80.dp) }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                listOfNotNull(found.title, found.year?.toString()).joinToString(" · "),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(catalogueName(found.catalogue), fontSize = 13.sp, color = palette.textFaint)
+            found.overview?.let {
+                Text(it, fontSize = 13.5.sp, lineHeight = 19.sp, color = palette.textSoft, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            ReleaseLine(found)
+        }
+    }
+}
+
+@Composable
+private fun PartHead(name: String) {
+    Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = LocalPalette.current.textSoft)
 }
 
 /** The seasons of a series, those already here ticked and not to be
@@ -157,10 +193,10 @@ private fun Seasons(tmdbId: String, language: String, chosen: MutableList<Int>) 
         Text(stringResource(R.string.tv_requests_seasons_unread), fontSize = 14.sp, color = palette.textSoft)
         return
     }
-    LazyColumn(Modifier.heightIn(max = 240.dp)) {
+    LazyColumn(Modifier.heightIn(max = SEASONS_TALL)) {
         items(loaded.ready.orEmpty(), key = { it.number }) { season ->
             TickLine(
-                stringResource(R.string.tv_season, season.number),
+                seasonNamed(season.number),
                 if (season.held) stringResource(R.string.tv_requests_season_here) else pluralStringResource(R.plurals.tv_requests_episodes, season.episodes, season.episodes),
                 ticked = season.held || season.number in chosen,
                 enabled = !season.held,

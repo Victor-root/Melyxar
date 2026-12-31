@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -22,9 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
@@ -39,6 +36,7 @@ import app.melyxar.server.TitlePage
 import app.melyxar.server.TitlePerson
 import app.melyxar.server.titleGuests
 import app.melyxar.server.titlePage
+import app.melyxar.server.titlesAlike
 import app.melyxar.tv.inside.CardRow
 import app.melyxar.tv.inside.Face
 import app.melyxar.tv.inside.FocusMemory
@@ -47,10 +45,10 @@ import app.melyxar.tv.inside.LocalChrome
 import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.PageColumn
 import app.melyxar.tv.inside.Place
-import app.melyxar.tv.inside.RatingMark
 import app.melyxar.tv.inside.RestoreFocus
 import app.melyxar.tv.inside.RowHead
 import app.melyxar.tv.inside.ScrollingPage
+import app.melyxar.tv.inside.TmdbMark
 import app.melyxar.tv.inside.TopBar
 import app.melyxar.tv.inside.Trouble
 import app.melyxar.tv.inside.WorkBackdrop
@@ -61,7 +59,6 @@ import app.melyxar.tv.inside.rememberLoaded
 import app.melyxar.tv.inside.rememberPageList
 import app.melyxar.tv.inside.remembered
 import app.melyxar.tv.inside.section
-import app.melyxar.tv.look.AccentButton
 import app.melyxar.tv.look.Badge
 import app.melyxar.tv.look.CardShape
 import app.melyxar.tv.look.Gutter
@@ -78,8 +75,9 @@ import java.util.Locale
 /**
  * The whole page of a title the server may not have, read as the page of
  * one it has: its backdrop and poster, what it is and what it is about, and
- * beside it asking for it, or opening it once it is here; then for a series
- * its seasons, and who is in it.
+ * beside it asking for it, or opening it once it is here; then why it should
+ * please this account and where it is out, for a series its seasons, who is
+ * in it, and what goes with it.
  */
 @Composable
 fun RequestedTitleScreen(catalogue: String, tmdbId: String) {
@@ -107,6 +105,10 @@ private fun TitleView(page: TitlePage, memory: FocusMemory, first: FocusRequeste
     // Asked apart from the page, which need not wait for them.
     val series = page.found.tmdbId.takeIf { page.found.catalogue == "series" }
     val guests = series?.let { rememberLoaded("request-guests:$language:$it", followsRows = false) { titleGuests(it, language) }.value.ready }.orEmpty()
+    val found = page.found
+    val alike = rememberLoaded("request-alike:$language:${found.key}", followsRows = false) {
+        titlesAlike(found.catalogue, found.tmdbId, here = true, page = 1, language)
+    }.value.ready.orEmpty()
     var asking by remember { mutableStateOf(false) }
     WorkBackdrop(listOfNotNull(page.backdrop).map(::Picture))
     ScrollingPage(list) { head ->
@@ -116,6 +118,9 @@ private fun TitleView(page: TitlePage, memory: FocusMemory, first: FocusRequeste
                     TopBar()
                     Top(page, memory, first, onAsk = { asking = true })
                 }
+            }
+            if (page.reasons.isNotEmpty() || page.release != null) {
+                item("why") { WhyAndWhere(page, memory) }
             }
             if (page.seasons.isNotEmpty()) {
                 item("seasons") {
@@ -130,7 +135,7 @@ private fun TitleView(page: TitlePage, memory: FocusMemory, first: FocusRequeste
                                 val episodes = pluralStringResource(R.plurals.tv_requests_episodes, season.episodes, season.episodes)
                                 StatePill(
                                     listOfNotNull(
-                                        stringResource(R.string.tv_season, season.number),
+                                        seasonNamed(season.number),
                                         episodes,
                                         stringResource(R.string.tv_requests_season_here).takeIf { season.held },
                                     ).joinToString(" · "),
@@ -143,18 +148,24 @@ private fun TitleView(page: TitlePage, memory: FocusMemory, first: FocusRequeste
             }
             section("cast", page.cast) { Faces("cast", stringResource(R.string.tv_requests_cast), page.cast, memory) }
             section("guests", guests) { Faces("guests", stringResource(R.string.tv_guest_stars), guests, memory) }
+            section("alike", alike) {
+                Titles("alike", alike, memory) { RowHead(stringResource(R.string.tv_requests_alike), catalogueIcon(found.catalogue)) }
+            }
         }
     }
     if (asking) {
-        AskSheet(page.found, onClose = { asking = false })
+        AskSheet(found, onClose = { asking = false })
     }
 }
 
 /** A row of people under its [title], remembered under [key]. */
 @Composable
 private fun Faces(key: String, title: String, people: List<TitlePerson>, memory: FocusMemory) {
+    val chrome = LocalChrome.current
     CardRow(title, Icons.People, people.withIndex().toList(), key = { "${it.index}" }) { (at, person) ->
-        Face(person.name, person.character, listOfNotNull(person.photo).map(::Picture), Modifier.remembered(memory, "$key/$at"), onOpen = {})
+        Face(person.name, person.character, listOfNotNull(person.photo).map(::Picture), Modifier.remembered(memory, "$key/$at")) {
+            chrome.go(Place.RequestedPerson(person.id))
+        }
     }
 }
 
@@ -213,7 +224,7 @@ private fun Facts(page: TitlePage) {
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         page.rating?.takeIf { it > 0 }?.let {
-            RatingMark("TMDB", it, Brush.horizontalGradient(listOf(palette.tmdbFrom, palette.tmdbTo)), palette.tmdbInk)
+            TmdbMark(it)
         }
         if (facts.isNotEmpty()) {
             Text(facts.joinToString(" · "), fontSize = 15.sp, color = palette.textSoft)
@@ -225,54 +236,34 @@ private fun Facts(page: TitlePage) {
     }
 }
 
-/** What is offered beside the title, as the web's: opening it once it is
- *  here, this account's request while it waits, or asking for it. */
+/** What is offered beside the title, as the web's: asking for it by where it
+ *  stands, its trailer, and putting it aside while it is not here. */
 @Composable
 private fun Actions(page: TitlePage, memory: FocusMemory, first: FocusRequester, onAsk: () -> Unit) {
-    val chrome = LocalChrome.current
     val palette = LocalPalette.current
     val requests = LocalRequests.current
-    val standing = standingOf(page.found, requests.mine)
+    val acts = rememberTitleActs()
+    val found = page.found
+    val standing = standingOf(found, requests.mine)
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = 6.dp).focusRestorer(first),
     ) {
-        when (standing) {
-            is Standing.Here -> AccentButton(
-                stringResource(R.string.tv_requests_open),
-                onClick = { chrome.go(Place.Opened(standing.workId)) },
-                modifier = Modifier.focusRequester(first).remembered(memory, "open"),
-                icon = null,
-            )
-            is Standing.Mine -> {
-                PlainButton(
-                    stringResource(R.string.tv_requests_asked_by_you),
-                    onClick = { chrome.go(Place.TitleRequests) },
-                    modifier = Modifier.focusRequester(first).remembered(memory, "mine"),
-                    icon = Icons.Tick,
-                )
-                if (standing.request.state == "pending") {
-                    PlainButton(
-                        stringResource(R.string.tv_requests_cancel),
-                        onClick = { requests.withdraw(standing.request.id) },
-                        modifier = Modifier.remembered(memory, "withdraw"),
-                    )
-                }
-            }
-            is Standing.Free -> {
-                AccentButton(
-                    stringResource(if (standing.others > 0) R.string.tv_requests_ask_too else R.string.tv_requests_ask),
-                    onClick = onAsk,
-                    modifier = Modifier.focusRequester(first).remembered(memory, "ask"),
-                    icon = Icons.Request,
-                )
-                if (standing.heldSeasons.isNotEmpty()) {
-                    StatePill(stringResource(R.string.tv_requests_here_in_part, seasonsNamed(standing.heldSeasons)), palette.ok)
-                }
-            }
+        StandingButtons(found, memory, "title", first, onAsk)
+        if (standing is Standing.Free && standing.heldSeasons.isNotEmpty()) {
+            StatePill(stringResource(R.string.tv_requests_here_in_part, seasonsNamed(standing.heldSeasons)), palette.ok)
         }
-        trailerOfLinks(page.trailers)?.let { TrailerButton(it, page.found.title, Modifier.remembered(memory, "trailer")) }
+        trailerOfLinks(page.trailers)?.let { TrailerButton(it, found.title, Modifier.remembered(memory, "trailer")) }
+        if (found.held == null) {
+            val aside = requests.asideOf(found) ?: page.putAside
+            PlainButton(
+                stringResource(if (aside) R.string.tv_requests_offer_again else R.string.tv_requests_not_wanted),
+                onClick = { acts.putAside(found, !aside) },
+                modifier = Modifier.remembered(memory, "aside"),
+                icon = Icons.EyeOff,
+            )
+        }
         val others = when (standing) {
             is Standing.Here -> 0
             is Standing.Mine -> standing.others

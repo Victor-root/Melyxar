@@ -1,5 +1,6 @@
 package app.melyxar.server
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /*
@@ -32,17 +33,111 @@ data class Found(
     val askedBy: Int = 0,
     /** This account's own request for it, while it waits. */
     val mine: String? = null,
+) {
+    /** A film and a series may carry the same number. */
+    val key: String get() = "$catalogue:$tmdbId"
+}
+
+/** Where a title is out, in the country that goes with the language asked. */
+@Serializable
+data class Release(
+    /** Two letters. */
+    val country: String = "",
+    /** out, abroad when it is in another country only, cinemas when it is out
+     *  no other way, coming; nothing when nobody can tell. */
+    val stage: String? = null,
+    /** The services that show it, the most used first, and those that rent or
+     *  sell it. */
+    val streaming: List<String> = emptyList(),
+    val onDemand: List<String> = emptyList(),
+    val onDisc: Boolean = false,
+    /** The title it is about, when several are asked about together. */
+    val catalogue: String = "",
+    val tmdbId: String = "",
 )
 
-/** A row of titles to suggest: from a genre the account watches, or the
- *  most popular of all. */
+/** Why a title is offered: watched, favourite, taste for all this account
+ *  likes at once, or popular; the first two with the title it comes from. */
 @Serializable
-data class TitleShelf(
+data class Because(
+    val of: String = "popular",
+    val title: String? = null,
+    val catalogue: String? = null,
+    val tmdbId: String? = null,
+    val poster: List<Picture> = emptyList(),
+)
+
+/** One title put forward on its own: in the banner with its [because], or as
+ *  the gem, picked in a [genre] when it was. */
+@Serializable
+data class PutForward(
+    val found: Found,
+    val because: Because = Because(),
     val genre: String? = null,
-    /** That genre at the provider, which seeing more asks the rest of. */
-    val genreId: String? = null,
-    val catalogue: String,
+    val backdrop: String? = null,
+    val logo: String? = null,
+    val runtimeMinutes: Int? = null,
+    val rating: Double? = null,
+    val genres: List<String> = emptyList(),
+    val trailers: List<String> = emptyList(),
+)
+
+@Serializable
+data class OfferedRow(val because: Because = Because(), val catalogue: String, val items: List<Found> = emptyList())
+
+/** One film of a saga, or one season of a series. */
+@Serializable
+data class SagaStep(
+    val title: String? = null,
+    val season: Int? = null,
+    val poster: String? = null,
+    val seen: Boolean = false,
+    val missing: Boolean = false,
+)
+
+/** A saga or a series in the middle of being watched, and what comes next of
+ *  it that is not here: a film, or a season of [missing]. */
+@Serializable
+data class UnfinishedTitle(
+    val name: String,
+    val missing: Found,
+    val missingSeason: Int? = null,
+    val steps: List<SagaStep> = emptyList(),
+)
+
+/** Somebody met in many of the titles watched. */
+@Serializable
+data class FamiliarFace(
+    val id: String,
+    val name: String,
+    val photo: String? = null,
+    val titles: Int = 0,
+    val lastTitle: String = "",
     val items: List<Found> = emptyList(),
+)
+
+/** The page of requests, composed for this account. */
+@Serializable
+data class Showcase(
+    val banner: List<PutForward> = emptyList(),
+    val rows: List<OfferedRow> = emptyList(),
+    val unfinished: List<UnfinishedTitle> = emptyList(),
+    val week: List<Found> = emptyList(),
+    val face: FamiliarFace? = null,
+    val gem: PutForward? = null,
+)
+
+/** Why a title should please this account: its director or an actor met in
+ *  [titles] it watched, or its genres, [names]. */
+@Serializable
+data class Reason(
+    /** director, actor or genres. */
+    @SerialName("for") val by: String,
+    val name: String = "",
+    val titles: Int = 0,
+    val lastTitle: String = "",
+    val poster: List<Picture> = emptyList(),
+    val names: List<String> = emptyList(),
 )
 
 /** A season of a series, as it may be asked for. */
@@ -51,7 +146,7 @@ data class SeasonChoice(val number: Int, val episodes: Int = 0, val held: Boolea
 
 /** Somebody of the cast, as the provider names them. */
 @Serializable
-data class TitlePerson(val name: String, val character: String? = null, val photo: String? = null)
+data class TitlePerson(val id: String, val name: String, val character: String? = null, val photo: String? = null)
 
 /** A title as the provider describes it, whole, with where it stands here. */
 @Serializable
@@ -69,6 +164,22 @@ data class TitlePage(
     val seasons: List<SeasonChoice> = emptyList(),
     /** Where each trailer can be watched, the official ones first. */
     val trailers: List<String> = emptyList(),
+    val release: Release? = null,
+    val reasons: List<Reason> = emptyList(),
+    /** Whether this account asked not to be offered it. */
+    val putAside: Boolean = false,
+)
+
+/** Somebody as the provider describes them, and all they made, newest first. */
+@Serializable
+data class Somebody(
+    val name: String,
+    val biography: String? = null,
+    val bornOn: String? = null,
+    val diedOn: String? = null,
+    val birthplace: String? = null,
+    val photo: String? = null,
+    val works: List<Found> = emptyList(),
 )
 
 /** One of this account's requests. */

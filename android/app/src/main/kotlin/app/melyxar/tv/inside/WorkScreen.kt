@@ -14,12 +14,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,15 +31,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -60,28 +57,28 @@ import app.melyxar.server.Picture
 import app.melyxar.server.Work
 import app.melyxar.tv.fileBadges
 import app.melyxar.tv.lengthOfAPlay
-import app.melyxar.tv.outOfTen
-import app.melyxar.tv.look.litPast
-import app.melyxar.tv.trailer.TrailerButton
-import app.melyxar.tv.trailer.trailerOf
 import app.melyxar.tv.look.AccentButton
 import app.melyxar.tv.look.Badge
-import app.melyxar.tv.look.CardShape
 import app.melyxar.tv.look.CardGap
+import app.melyxar.tv.look.CardShape
 import app.melyxar.tv.look.Gutter
 import app.melyxar.tv.look.Icons
 import app.melyxar.tv.look.LocalPalette
-import app.melyxar.tv.look.WhereABandIsCut
 import app.melyxar.tv.look.PlainButton
 import app.melyxar.tv.look.PosterWidth
 import app.melyxar.tv.look.RoundMark
 import app.melyxar.tv.look.ServerPicture
+import app.melyxar.tv.look.WhereABandIsCut
 import app.melyxar.tv.look.boxShadow
 import app.melyxar.tv.look.grows
 import app.melyxar.tv.look.litBy
+import app.melyxar.tv.look.litPast
 import app.melyxar.tv.look.rememberRowScrolling
 import app.melyxar.tv.look.rim
 import app.melyxar.tv.look.shadowRaised
+import app.melyxar.tv.outOfTen
+import app.melyxar.tv.trailer.TrailerButton
+import app.melyxar.tv.trailer.trailerOf
 
 /**
  * A work's page, as the web's: its picture behind everything, its poster,
@@ -305,7 +302,7 @@ fun Facts(work: Work) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        work.rating?.let { RatingMark("TMDB", it, Brush.horizontalGradient(listOf(palette.tmdbFrom, palette.tmdbTo)), palette.tmdbInk) }
+        work.rating?.let { TmdbMark(it) }
         work.ratings.firstOrNull { it.source == "imdb" }?.let {
             RatingMark("IMDb", it.value, Brush.linearGradient(listOf(palette.imdb, palette.imdb)), palette.imdbInk)
         }
@@ -320,8 +317,15 @@ fun Facts(work: Work) {
     }
 }
 
+/** The rating the provider's own readers give. */
 @Composable
-fun RatingMark(site: String, value: Double, fill: Brush, ink: Color) {
+fun TmdbMark(value: Double) {
+    val palette = LocalPalette.current
+    RatingMark("TMDB", value, Brush.horizontalGradient(listOf(palette.tmdbFrom, palette.tmdbTo)), palette.tmdbInk)
+}
+
+@Composable
+private fun RatingMark(site: String, value: Double, fill: Brush, ink: Color) {
     val palette = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(

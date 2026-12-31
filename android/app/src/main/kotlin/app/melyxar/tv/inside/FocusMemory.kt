@@ -4,8 +4,12 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -129,6 +133,54 @@ fun RestoreFocus(memory: FocusMemory, first: FocusRequester, ready: Boolean, orE
         }
     }
 }
+
+/**
+ * When the piece the remote was last on is no longer among [pieces], puts it
+ * on the one that took its place, or on [orElse] when none is left: a card
+ * taken off its row would otherwise leave the remote on nothing. The pieces
+ * are named as the screen remembers them, in their order.
+ */
+@Composable
+fun StandInForTheGone(memory: FocusMemory, pieces: List<String>, orElse: String? = null) {
+    val onScreen = LocalOnScreen.current
+    var before by rememberSaveable { mutableStateOf(ArrayList(pieces)) }
+    // Read as the piece is still there: once it is gone, the system sends the
+    // remote to the first piece of the screen, which would be noted instead.
+    val last = remember(pieces) { memory.last }
+    LaunchedEffect(pieces) {
+        val was = before
+        before = ArrayList(pieces)
+        val next = standInFor(last, was, pieces) ?: orElse.takeIf { pieces.isEmpty() && last in was } ?: return@LaunchedEffect
+        memory.pressed(next)
+        if (onScreen.value && !takes(memory.requester(next))) {
+            // Not laid out yet.
+            withFrameNanos {}
+            takes(memory.requester(next))
+        }
+    }
+}
+
+/** Which of the pieces that are [now] there stands where [last] did among
+ *  those that [were], when it is gone. */
+internal fun standInFor(last: String?, were: List<String>, now: List<String>): String? {
+    val at = were.indexOf(last)
+    return if (at < 0 || last in now) null else now.getOrNull(at) ?: now.lastOrNull()
+}
+
+/** Where the arrows lead out of a group of pieces, whatever stands nearer:
+ *  the system looks straight up and down first, past a line that begins
+ *  beside the piece the remote is on. */
+fun Modifier.leadsTo(up: FocusRequester? = null, down: FocusRequester? = null): Modifier = this
+    .focusProperties {
+        onExit = {
+            when (requestedFocusDirection) {
+                FocusDirection.Up -> up
+                FocusDirection.Down -> down
+                else -> null
+            }?.requestFocus()
+        }
+    }
+    .focusGroup()
 
 /** Puts the remote on [requester]; false when nothing there can take it. */
 private fun takes(requester: FocusRequester): Boolean = try {

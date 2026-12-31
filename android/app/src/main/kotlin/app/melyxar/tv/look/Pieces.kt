@@ -52,27 +52,7 @@ fun AccentButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = Icons.Play,
-) {
-    val palette = LocalPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    val lit by litBy(interaction)
-    Row(
-        modifier = modifier
-            .grows({ lit }, BUTTON_GROWTH)
-            // `0 4px 16px var(--accent-glow)`, lit or not.
-            .boxShadow(ControlShape, BoxShadow(palette.accentGlow, blur = 16.dp, y = 4.dp))
-            .clip(ControlShape)
-            .background(palette.accent)
-            .rim(ControlShape, palette.accentContrast, 3.dp) { lit }
-            .clickable(interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 26.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        icon?.let { Glyph(it, palette.accentContrast, 20.dp) }
-        Text(text, color = palette.accentContrast, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
+) = LargeButton(text, onClick, accent = true, modifier, icon)
 
 /** The large plain button beside it. */
 @Composable
@@ -81,25 +61,48 @@ fun PlainButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+) = LargeButton(text, onClick, accent = false, modifier, icon)
+
+/** Either of the two: one that turns from the one to the other under the
+ *  remote keeps it. */
+@Composable
+fun LargeButton(
+    text: String,
+    onClick: () -> Unit,
+    accent: Boolean,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
 ) {
     val palette = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
     val lit by litBy(interaction)
-    Row(
-        modifier = modifier
-            .grows({ lit }, BUTTON_GROWTH)
+    val ink = if (accent) palette.accentContrast else palette.text
+    val looks = if (accent) {
+        Modifier
+            // `0 4px 16px var(--accent-glow)`, lit or not.
+            .boxShadow(ControlShape, BoxShadow(palette.accentGlow, blur = 16.dp, y = 4.dp))
+            .clip(ControlShape)
+            .background(palette.accent)
+            .rim(ControlShape, palette.accentContrast, 3.dp) { lit }
+    } else {
+        Modifier
             .clip(ControlShape)
             .drawBehind { drawRect(if (lit > 0.5f) palette.surfaceHover else palette.surfaceRaised) }
             // Gone under the rim, or its grey shows round it.
             .rim(ControlShape, palette.border, 1.dp) { 1f - lit }
             .rim(ControlShape, palette.accentBright, 3.dp) { lit }
+    }
+    Row(
+        modifier = modifier
+            .grows({ lit }, BUTTON_GROWTH)
+            .then(looks)
             .clickable(interaction, indication = null, onClick = onClick)
             .padding(horizontal = 26.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon?.let { Glyph(it, palette.text, 20.dp) }
-        Text(text, color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        icon?.let { Glyph(it, ink, 20.dp) }
+        Text(text, color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

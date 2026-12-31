@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
+import androidx.compose.ui.unit.toSize
 import app.melyxar.tv.probe.Probe
 import kotlin.math.abs
 import kotlin.math.exp
@@ -172,6 +174,29 @@ private data class GlideElement(val glide: Glide, val share: Float, val stays: (
     override fun InspectorInfo.inspectableProperties() {
         name = "glides"
     }
+}
+
+/** Has the whole of this brought into view when the remote comes to a part of
+ *  it, rather than that part alone. */
+fun Modifier.broughtWhole(): Modifier = this then WholeElement
+
+private object WholeElement : ModifierNodeElement<WholeNode>() {
+    override fun create() = WholeNode()
+
+    override fun update(node: WholeNode) = Unit
+
+    override fun hashCode() = 0
+
+    override fun equals(other: Any?) = other === this
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "broughtWhole"
+    }
+}
+
+private class WholeNode : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) =
+        bringIntoView { if (isAttached) Rect(Offset.Zero, requireLayoutCoordinates().size.toSize()) else null }
 }
 
 private class GlideNode(var glide: Glide, var share: Float, var stays: () -> Boolean) :

@@ -52,9 +52,11 @@ import app.melyxar.theme.parseHex
 import app.melyxar.theme.wantsLight
 import app.melyxar.tv.TvActivity
 import app.melyxar.tv.homeShortcuts
+import app.melyxar.tv.live.CamerasScreen
+import app.melyxar.tv.live.LiveScreen
+import app.melyxar.tv.look.Lighter
 import app.melyxar.tv.look.LocalPictures
 import app.melyxar.tv.look.LocalServer
-import app.melyxar.tv.look.Lighter
 import app.melyxar.tv.look.PageBackdrop
 import app.melyxar.tv.look.TvLook
 import app.melyxar.tv.look.WindowGround
@@ -83,13 +85,15 @@ import app.melyxar.tv.probe.Journal
 import app.melyxar.tv.probe.Part
 import app.melyxar.tv.probe.Probe
 import app.melyxar.tv.probe.probed
+import app.melyxar.tv.requests.LocalReleases
 import app.melyxar.tv.requests.LocalRequests
 import app.melyxar.tv.requests.MoreTitlesScreen
+import app.melyxar.tv.requests.Releases
+import app.melyxar.tv.requests.RequestedPersonScreen
 import app.melyxar.tv.requests.RequestedTitleScreen
 import app.melyxar.tv.requests.Requests
 import app.melyxar.tv.requests.RequestsScreen
-import app.melyxar.tv.live.CamerasScreen
-import app.melyxar.tv.live.LiveScreen
+import app.melyxar.tv.requests.TitleList
 import app.melyxar.tv.trailer.TrailerScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -165,10 +169,14 @@ sealed interface Place {
         override val key = "request-title:$catalogue:$tmdbId"
     }
 
-    /** Many more titles of a shelf of suggestions: the most popular of a
-     *  catalogue, in a [genre] when one is named. */
-    data class MoreTitles(val catalogue: String, val genreId: String?, val genre: String?) : Place {
-        override val key = "request-more:$catalogue:$genreId"
+    /** Somebody of the provider, and all they made. */
+    data class RequestedPerson(val id: String) : Place {
+        override val key = "request-person:$id"
+    }
+
+    /** The longer list behind a row of the page of requests. */
+    data class MoreTitles(val list: TitleList) : Place {
+        override val key = "request-more:${list.key}"
     }
 
     /** A trailer sitting next to the work called [title], fetched from [url]. */
@@ -212,9 +220,9 @@ internal fun pageUnderTheNext(under: Place?, left: Play, next: Play): Place? =
     (under as? Place.Opened)?.takeIf { it.work == left.work }?.let { Place.Opened(next.work) }
 
 /** Whether this screen is one gone back to over and over, worth keeping
- *  composed: home, and the grid of a library. */
+ *  composed: home, the grid of a library, and the titles to ask for. */
 private val Place.staysReady: Boolean
-    get() = this == Place.Home || this is Place.Shelf && library.kind != "music" && library.kind != "cameras"
+    get() = this == Place.Home || this == Place.TitleRequests || this is Place.Shelf && library.kind != "music" && library.kind != "cameras"
 
 /** The library whose pages these are, which a search asked from them looks
  *  in, as the web's does. */
@@ -330,6 +338,7 @@ fun Inside(
         LocalHearts provides remember(api) { Hearts(api, scope, onSignedOut) },
         LocalNotes provides remember(api) { Notes(api, scope, onSignedOut) },
         LocalRequests provides remember(api) { Requests(api, scope, onSignedOut) },
+        LocalReleases provides remember(api) { Releases(api, scope, onSignedOut) },
         LocalSongLevels provides remember(api) { SongLevels() },
         LocalSteered provides remember(api) { Steered(api, listening, TvVolume(context)) },
     ) {
@@ -421,7 +430,7 @@ fun Inside(
                     }
                     is Place.Opened, is Place.Person, is Place.Playing, is Place.Listed,
                     is Place.Album, is Place.Artist, is Place.Playlist, is Place.Genre,
-                    is Place.RequestedTitle, is Place.MoreTitles, is Place.Trailer, is Place.Live,
+                    is Place.RequestedTitle, is Place.RequestedPerson, is Place.MoreTitles, is Place.Trailer, is Place.Live,
                     -> trail.add(place)
                     // One search and one song playing at a time: going to
                     // either again comes back to the one already open, the
@@ -689,7 +698,8 @@ private fun Screen(place: Place, comebacks: Int, sessions: Sessions, film: @Comp
         is Place.Genre -> GenreScreen(place.library, place.name, comebacks)
         Place.TitleRequests -> RequestsScreen()
         is Place.RequestedTitle -> RequestedTitleScreen(place.catalogue, place.tmdbId)
-        is Place.MoreTitles -> MoreTitlesScreen(place.catalogue, place.genreId, place.genre)
+        is Place.RequestedPerson -> RequestedPersonScreen(place.id)
+        is Place.MoreTitles -> MoreTitlesScreen(place.list)
         is Place.Trailer -> TrailerScreen(place.title, place.url)
         is Place.Live -> LiveScreen(place.camera)
         Place.NowPlaying -> NowPlayingScreen()

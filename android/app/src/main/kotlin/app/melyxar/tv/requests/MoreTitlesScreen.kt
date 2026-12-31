@@ -1,13 +1,11 @@
 package app.melyxar.tv.requests
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,16 +14,19 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.melyxar.R
+import app.melyxar.server.Api
 import app.melyxar.server.Found
 import app.melyxar.server.Refusal
 import app.melyxar.server.popularTitles
+import app.melyxar.server.titlesAlike
+import app.melyxar.server.titlesListed
 import app.melyxar.tv.inside.BarTitle
 import app.melyxar.tv.inside.LocalFocusMemory
 import app.melyxar.tv.inside.LocalSignedOut
@@ -39,7 +40,6 @@ import app.melyxar.tv.inside.rememberReaching
 import app.melyxar.tv.inside.remembered
 import app.melyxar.tv.look.Gutter
 import app.melyxar.tv.look.Icons
-import app.melyxar.tv.look.LocalPalette
 import app.melyxar.tv.look.LocalServer
 import app.melyxar.tv.look.PosterWidth
 import java.io.IOException
@@ -48,16 +48,59 @@ import java.io.IOException
  *  is read, in titles. */
 private const val READ_AHEAD = 12
 
+/** The longer list behind a row of the page of requests. */
+sealed interface TitleList {
+    /** Its name in the trail of screens. */
+    val key: String
+
+    data object Recommended : TitleList {
+        override val key = "recommended"
+    }
+
+    data object Week : TitleList {
+        override val key = "week"
+    }
+
+    data object Cinemas : TitleList {
+        override val key = "cinemas"
+    }
+
+    data class Popular(val catalogue: String) : TitleList {
+        override val key = "popular:$catalogue"
+    }
+
+    /** What goes with the title called [title]. */
+    data class Alike(val catalogue: String, val tmdbId: String, val title: String) : TitleList {
+        override val key = "alike:$catalogue:$tmdbId"
+    }
+}
+
+private suspend fun Api.pageOf(list: TitleList, page: Int, language: String): List<Found> = when (list) {
+    TitleList.Recommended -> titlesListed("recommended", page, language)
+    TitleList.Week -> titlesListed("week", page, language)
+    TitleList.Cinemas -> titlesListed("cinemas", page, language)
+    is TitleList.Popular -> popularTitles(list.catalogue, page, language)
+    is TitleList.Alike -> titlesAlike(list.catalogue, list.tmdbId, here = false, page, language)
+}
+
+@Composable
+private fun NameOf(list: TitleList) = when (list) {
+    TitleList.Recommended -> BarTitle(Icons.Star, stringResource(R.string.tv_requests_because_taste))
+    TitleList.Week -> BarTitle(Icons.Flame, stringResource(R.string.tv_requests_week_all))
+    TitleList.Cinemas -> BarTitle(Icons.Cinema, stringResource(R.string.tv_requests_in_cinemas))
+    is TitleList.Popular -> BarTitle(catalogueIcon(list.catalogue), stringResource(R.string.tv_requests_suggested_popular))
+    is TitleList.Alike -> BarTitle(catalogueIcon(list.catalogue), stringResource(R.string.tv_requests_alike_to, list.title))
+}
+
 /**
- * Many more titles of one row of suggestions: the most popular of a
- * catalogue, in a [genre] when one is named, a page at a time as far as the
- * provider goes, the next one read as the remote comes near the end.
+ * Many more titles of one row of the page of requests, a page at a time as
+ * far as the provider goes, the next one read as the remote comes near the
+ * end.
  */
 @Composable
-fun MoreTitlesScreen(catalogue: String, genreId: String?, genre: String?) {
+fun MoreTitlesScreen(list: TitleList) {
     val api = LocalServer.current
     val signedOut = LocalSignedOut.current
-    val palette = LocalPalette.current
     val language = requestLanguage()
     val titles = remember { mutableStateListOf<Found>() }
     var page by remember { mutableIntStateOf(1) }
@@ -69,9 +112,9 @@ fun MoreTitlesScreen(catalogue: String, genreId: String?, genre: String?) {
     LaunchedEffect(page) {
         reading = true
         try {
-            val more = api.popularTitles(catalogue, genreId, page, language)
-            val known = titles.map { it.tmdbId }.toSet()
-            titles.addAll(more.filter { it.tmdbId !in known })
+            val more = api.pageOf(list, page, language)
+            val known = titles.map { it.key }.toSet()
+            titles.addAll(more.filter { it.key !in known })
             ended = more.isEmpty()
         } catch (refused: Refusal) {
             if (refused.signedOut) signedOut()
@@ -92,19 +135,15 @@ fun MoreTitlesScreen(catalogue: String, genreId: String?, genre: String?) {
         PageGrid(grid, columns = GridCells.Adaptive(PosterWidth), between = 22.dp) {
             item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.head(head, "top")) {
-                    TopBar(inset = Gutter) {
-                        BarTitle(if (catalogue == "series") Icons.Series else Icons.Film, shelfName(genre))
-                    }
-                    Row(Modifier.padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(catalogueName(catalogue), fontSize = 15.sp, color = palette.textSoft)
-                    }
+                    TopBar(inset = Gutter) { NameOf(list) }
+                    Spacer(Modifier.height(18.dp))
                 }
             }
-            itemsIndexed(titles, key = { _, one -> one.tmdbId }) { at, one ->
+            itemsIndexed(titles, key = { _, one -> one.key }) { at, one ->
                 TitleTile(
                     one,
                     Modifier
-                        .remembered(memory, one.tmdbId)
+                        .remembered(memory, one.key)
                         .then(if (at == 0) Modifier.focusRequester(first) else Modifier)
                         .onFocusChanged { if (it.hasFocus) reach(at) },
                 )

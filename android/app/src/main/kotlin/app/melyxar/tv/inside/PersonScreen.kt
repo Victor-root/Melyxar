@@ -115,7 +115,7 @@ private fun Page(person: Person, memory: FocusMemory, biography: FocusRequester,
 /** Their photo, their name, their days and their biography, which the
  *  remote starts on when it is long enough to be opened whole. */
 @Composable
-private fun AboutThem(person: Person, memory: FocusMemory, biography: FocusRequester, top: FocusRequester) {
+fun AboutThem(person: Person, memory: FocusMemory, biography: FocusRequester, top: FocusRequester) {
     val palette = LocalPalette.current
     val locale = LocalConfiguration.current.locales[0]
     val until = person.diedOn ?: todayOf(Calendar.getInstance())

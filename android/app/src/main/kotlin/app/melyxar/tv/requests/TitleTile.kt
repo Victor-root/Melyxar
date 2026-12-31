@@ -22,8 +22,10 @@ import app.melyxar.R
 import app.melyxar.server.Found
 import app.melyxar.server.Picture
 import app.melyxar.tv.inside.LocalChrome
+import app.melyxar.tv.inside.Offered
 import app.melyxar.tv.inside.PictureCard
 import app.melyxar.tv.inside.Place
+import app.melyxar.tv.inside.offersMenuOf
 import app.melyxar.tv.look.Glyph
 import app.melyxar.tv.look.Icons
 import app.melyxar.tv.look.LocalPalette
@@ -69,11 +71,12 @@ fun TitlePoster(poster: String?, across: Dp) {
 /**
  * A title found or suggested, as the web's card of one: its poster, its
  * name, its year and whether it is a film or a series, and on the poster
- * whether it is here already or asked for by this account. Pressed, its
- * page, where it is asked for.
+ * whether it is here already or asked for by this account, and under it where
+ * it is out. Pressed, its page, where it is asked for; the key of more options
+ * held asks for it at once, or puts it aside where it [mayPutAside].
  */
 @Composable
-fun TitleTile(found: Found, modifier: Modifier = Modifier) {
+fun TitleTile(found: Found, modifier: Modifier = Modifier, mayPutAside: Boolean = false) {
     val chrome = LocalChrome.current
     val palette = LocalPalette.current
     val standing = standingOf(found, LocalRequests.current.mine)
@@ -81,15 +84,16 @@ fun TitleTile(found: Found, modifier: Modifier = Modifier) {
         across = PosterWidth,
         down = PosterWidth * 3 / 2,
         title = found.title,
-        note = listOfNotNull(found.year?.toString(), catalogueName(found.catalogue)).joinToString(" · "),
+        note = listOfNotNull(catalogueName(found.catalogue), found.year?.toString()).joinToString(" · "),
         trailing = null,
         ground = palette.surfaceRaised,
         onClick = { chrome.go(Place.RequestedTitle(found.catalogue, found.tmdbId)) },
-        modifier = modifier,
+        modifier = modifier.offersMenuOf(Offered.Title(found, mayPutAside)),
+        foot = { ReleaseLine(found) },
     ) {
         TitlePoster(found.poster, PosterWidth)
         val pill = when (standing) {
-            is Standing.Here -> stringResource(R.string.tv_requests_here) to palette.ok
+            is Standing.Here -> stringResource(R.string.tv_requests_season_here) to palette.ok
             is Standing.Mine -> stringResource(R.string.tv_requests_asked_by_you) to palette.news
             is Standing.Free -> null
         }
@@ -97,7 +101,7 @@ fun TitleTile(found: Found, modifier: Modifier = Modifier) {
     }
 }
 
-/** The card at the end of a row of suggestions, which leads to many more. */
+/** The card at the end of a row of titles, which leads to many more. */
 @Composable
 fun MoreTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current

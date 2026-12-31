@@ -17,6 +17,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import app.melyxar.R
 import app.melyxar.server.Card
+import app.melyxar.server.Found
 import app.melyxar.server.Refusal
 import app.melyxar.server.Song
 import app.melyxar.server.addToPlaylist
@@ -25,10 +26,15 @@ import app.melyxar.tv.look.ChoiceList
 import app.melyxar.tv.look.Icons
 import app.melyxar.tv.look.LocalServer
 import app.melyxar.tv.music.LocalListening
+import app.melyxar.tv.requests.AskSheet
+import app.melyxar.tv.requests.LocalRequests
+import app.melyxar.tv.requests.Standing
+import app.melyxar.tv.requests.rememberTitleActs
+import app.melyxar.tv.requests.standingOf
 import java.io.IOException
 import kotlinx.coroutines.launch
 
-/** What a menu is opened for: a work, or a song. */
+/** What a menu is opened for: a work, a song, or a title to ask for. */
 sealed interface Offered {
     val key: String
 
@@ -38,6 +44,10 @@ sealed interface Offered {
 
     data class Tune(val song: Song) : Offered {
         override val key get() = "song/${song.id}"
+    }
+
+    data class Title(val found: Found, val mayPutAside: Boolean) : Offered {
+        override val key get() = "title/${found.key}"
     }
 }
 
@@ -84,9 +94,15 @@ private class Entry(val name: String, val icon: ImageVector, val leadsOn: Boolea
 @Composable
 fun CardMenu(offered: Offered, onClose: () -> Unit) {
     var choosingList by remember(offered.key) { mutableStateOf(false) }
+    var asking by remember(offered.key) { mutableStateOf(false) }
+    if (asking && offered is Offered.Title) {
+        AskSheet(offered.found, onClose)
+        return
+    }
     val (title, entries) = when (offered) {
         is Offered.Work -> offered.card.title to workEntries(offered.card)
         is Offered.Tune -> offered.song.title to songEntries(offered.song, onAddToPlaylist = { choosingList = true })
+        is Offered.Title -> offered.found.title to titleEntries(offered.found, offered.mayPutAside, onChooseSeasons = { asking = true })
     }
     Popup(alignment = Alignment.Center, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
         if (choosingList && offered is Offered.Tune) {
@@ -153,6 +169,28 @@ private fun songEntries(song: Song, onAddToPlaylist: () -> Unit): List<Entry> {
         song.artists.firstOrNull()?.let { artist ->
             Entry(stringResource(R.string.tv_menu_go_to_artist), Icons.People) { chrome.go(Place.Artist(artist.id)) }
         },
+    )
+}
+
+/** Ask for it, or cancel that while it waits, open its page, put it aside. A
+ *  series is asked for by its seasons, which is a question of its own. */
+@Composable
+private fun titleEntries(found: Found, mayPutAside: Boolean, onChooseSeasons: () -> Unit): List<Entry> {
+    val chrome = LocalChrome.current
+    val requests = LocalRequests.current
+    val acts = rememberTitleActs()
+    val series = found.catalogue == "series"
+    return listOfNotNull(
+        when (val standing = standingOf(found, requests.mine)) {
+            is Standing.Here -> Entry(stringResource(R.string.tv_requests_open), Icons.Film) { chrome.go(Place.Opened(standing.workId)) }
+            is Standing.Mine -> Entry(stringResource(R.string.tv_requests_cancel), Icons.Back) { requests.withdraw(standing.request.id) }
+                .takeIf { standing.request.state == "pending" }
+            is Standing.Free -> Entry(stringResource(R.string.tv_requests_ask), Icons.Request, leadsOn = series) {
+                if (series) onChooseSeasons() else acts.ask(found)
+            }
+        },
+        Entry(stringResource(R.string.tv_open), Icons.Info) { chrome.go(Place.RequestedTitle(found.catalogue, found.tmdbId)) },
+        Entry(stringResource(R.string.tv_requests_not_wanted), Icons.EyeOff) { acts.putAside(found) }.takeIf { mayPutAside },
     )
 }
 

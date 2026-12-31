@@ -13,6 +13,7 @@ import app.melyxar.server.NoteHeard
 import app.melyxar.server.NoteSettings
 import app.melyxar.server.NotesNamed
 import app.melyxar.server.Refusal
+import app.melyxar.server.Said
 import app.melyxar.server.markNotesRead
 import app.melyxar.server.noteChoices
 import app.melyxar.server.notes
@@ -51,6 +52,9 @@ class Notes(private val api: Api, private val scope: CoroutineScope, private val
     var filmOnScreen = false
 
     private var settings = NoteSettings()
+
+    /** How many were said by the television itself, which names them. */
+    private var said = 0
 
     /** Asks the server, the account sent back to the door if its session
      *  ended; nothing when it could not be asked. */
@@ -97,6 +101,13 @@ class Notes(private val api: Api, private val scope: CoroutineScope, private val
         }
     }
 
+    /** Says in the corner what became of something just pressed, whatever the
+     *  hour: [level] ok or trouble. */
+    fun say(level: String, title: String, detail: String) {
+        said += 1
+        put(Note(id = "here:$said", kind = "message", level = level, data = Said(kind = "message", title = title, text = detail)))
+    }
+
     /** Takes [note] out of the corner. */
     fun dismiss(note: Note) {
         shown.removeAll { it.id == note.id }
@@ -141,6 +152,10 @@ class Notes(private val api: Api, private val scope: CoroutineScope, private val
         if (!showsNow(note, settings, filmOnScreen, now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE))) {
             return
         }
+        put(note)
+    }
+
+    private fun put(note: Note) {
         shown.removeAll { it.id == note.id }
         shown += note
         while (shown.size > SHOWN_AT_MOST) shown.removeAt(0)
