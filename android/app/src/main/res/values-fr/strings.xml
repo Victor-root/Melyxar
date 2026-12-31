@@ -629,6 +629,7 @@
     <string name="tv_reason_audio_codec_not_supported">cet appareil ne prend pas en charge ce codec audio</string>
     <string name="tv_reason_too_many_audio_channels">l’audio comporte plus de canaux que cet appareil ne peut en gérer</string>
     <string name="tv_reason_downmix_requested">le mixage en stéréo est activé</string>
+    <string name="tv_reason_stereo_lifted">le gain de sortie est appliqué aux pistes stéréo</string>
     <string name="tv_reason_loudness_levelling_requested">la normalisation du niveau sonore est activée</string>
     <string name="tv_reason_sound_shifted">la synchronisation du son est ajustée</string>
     <string name="tv_reason_subtitle_must_be_burned_in">les sous-titres sélectionnés doivent être incrustés dans la vidéo</string>

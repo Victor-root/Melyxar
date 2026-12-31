@@ -614,6 +614,7 @@
     <string name="tv_reason_audio_codec_not_supported">this device does not support this audio codec</string>
     <string name="tv_reason_too_many_audio_channels">the audio has more channels than this device supports</string>
     <string name="tv_reason_downmix_requested">stereo downmix is enabled</string>
+    <string name="tv_reason_stereo_lifted">the output gain is applied to stereo tracks</string>
     <string name="tv_reason_loudness_levelling_requested">loudness normalisation is enabled</string>
     <string name="tv_reason_sound_shifted">the audio sync is adjusted</string>
     <string name="tv_reason_subtitle_must_be_burned_in">the selected subtitles must be burned into the video</string>

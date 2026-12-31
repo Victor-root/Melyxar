@@ -58,7 +58,7 @@ export function MyPlayback() {
                 onPick={(downmix_method) => change({ downmix_method })}
               />
             </Setting>
-            <Setting label={t("settings.downmix_gain")}>
+            <Setting stacked label={t("settings.downmix_gain")} why={t("settings.downmix_gain_why")}>
               <Slider
                 label={t("settings.downmix_gain")}
                 min={kept.downmix_gain_range[0]}
@@ -66,7 +66,16 @@ export function MyPlayback() {
                 step={0.1}
                 value={kept.downmix_gain}
                 shown={kept.downmix_gain.toFixed(1)}
+                disabled={kept.downmix_method === "none"}
                 onChange={(downmix_gain) => change({ downmix_gain })}
+              />
+            </Setting>
+            <Setting label={t("settings.downmix_gain_on_stereo")} why={t("settings.downmix_gain_on_stereo_why")}>
+              <Toggle
+                label={t("settings.downmix_gain_on_stereo")}
+                checked={kept.downmix_gain_on_stereo}
+                disabled={kept.downmix_method === "none"}
+                onChange={(downmix_gain_on_stereo) => change({ downmix_gain_on_stereo })}
               />
             </Setting>
           </Panel>

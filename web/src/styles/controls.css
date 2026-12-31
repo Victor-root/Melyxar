@@ -638,6 +638,11 @@ input[type="radio"]:disabled {
   text-align: right;
 }
 
+/* Beside its line rather than at the far end of a row. */
+.setting-stacked .slider-value {
+  text-align: left;
+}
+
 /* A refusal or a word from the server, said inside the panel it is about. */
 /* What a panel says it always does, as opposed to what it offers: read, not
    set, so quieter than a notice and without a switch beside it. */

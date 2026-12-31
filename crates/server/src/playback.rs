@@ -2010,6 +2010,7 @@ mod tests {
             tracks: vec![picture.clone(), words.clone()],
             downmix: Default::default(),
             downmix_gain: melyxar_core::user::DEFAULT_DOWNMIX_GAIN,
+            lift_stereo: false,
             wide_gamut_brightness: WideGamutBrightness::Standard,
             wide_gamut_level: WideGamutLevel::STANDARD,
             wide_gamut_custom_level: WideGamutLevel::STANDARD,

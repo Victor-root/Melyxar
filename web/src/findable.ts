@@ -138,7 +138,8 @@ export const FINDABLE: FindableSection[] = [
     named: [
       ["settings.sound", "settings.sound_why"],
       ["settings.downmix"],
-      ["settings.downmix_gain"],
+      ["settings.downmix_gain", "settings.downmix_gain_why"],
+      ["settings.downmix_gain_on_stereo", "settings.downmix_gain_on_stereo_why"],
       ["settings.languages", "settings.languages_why"],
       ["work.audio"],
       ["settings.picture", "settings.picture_why"],

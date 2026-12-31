@@ -1088,6 +1088,7 @@ mod tests {
             tracks: Vec::new(),
             downmix: melyxar_core::user::DownmixMethod::default(),
             downmix_gain: 1.0,
+            lift_stereo: false,
             wide_gamut_brightness: Default::default(),
             wide_gamut_level: Default::default(),
             wide_gamut_custom_level: Default::default(),

@@ -50,6 +50,8 @@ struct PreferencesView {
     /// broadcast_standard.
     downmix_method: &'static str,
     downmix_gain: f64,
+    /// Whether that gain also lifts the tracks that were already stereo.
+    downmix_gain_on_stereo: bool,
     /// The range the gain is kept inside, so a screen can draw a slider that
     /// cannot be dragged somewhere the server would refuse.
     downmix_gain_range: [f64; 2],
@@ -162,6 +164,8 @@ struct PreferencesBody {
     downmix_method: Option<String>,
     #[serde(default)]
     downmix_gain: Option<f64>,
+    #[serde(default)]
+    downmix_gain_on_stereo: Option<bool>,
     #[serde(default)]
     banner_height: Option<f64>,
     #[serde(default)]
@@ -312,6 +316,9 @@ async fn write(
     }
     if let Some(gain) = body.downmix_gain {
         chosen.downmix_gain = gain;
+    }
+    if let Some(lifted) = body.downmix_gain_on_stereo {
+        chosen.downmix_gain_on_stereo = lifted;
     }
     // Clamped rather than refused, unlike the colour: these two are dragged
     // on a slider, and a slider that ends one step past what is accepted
@@ -520,6 +527,7 @@ async fn view(
             .collect(),
         downmix_method: chosen.downmix_method.as_str(),
         downmix_gain: chosen.downmix_gain,
+        downmix_gain_on_stereo: chosen.downmix_gain_on_stereo,
         downmix_gain_range: [
             melyxar_core::user::MIN_DOWNMIX_GAIN,
             melyxar_core::user::MAX_DOWNMIX_GAIN,

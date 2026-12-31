@@ -2145,6 +2145,8 @@ export interface ViewerPreferences {
   subtitle_modes: SubtitleMode[];
   downmix_method: string;
   downmix_gain: number;
+  /** Whether that gain also lifts the tracks that were already stereo. */
+  downmix_gain_on_stereo: boolean;
   /** The range the gain is kept inside, so a slider cannot be dragged
    *  somewhere the server would refuse. */
   downmix_gain_range: [number, number];

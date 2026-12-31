@@ -126,6 +126,9 @@ pub enum Reason {
     DownmixRequested {
         method: DownmixMethod,
     },
+    /// The viewer has the gain lift the tracks that were already stereo too,
+    /// which only a rebuilt sound can carry.
+    StereoLifted,
     /// Levelling the loudness means touching the audio.
     LoudnessLevellingRequested,
     /// The viewer moved the sound against the picture, for a file whose own
@@ -305,6 +308,8 @@ pub struct PlaybackRequest<'a> {
     pub subtitle_track: Option<&'a Track>,
     /// How multichannel audio should be folded down.
     pub downmix: DownmixMethod,
+    /// Whether a track already in stereo is to be lifted by a gain.
+    pub lift_stereo: bool,
     /// Whether loudness levelling was asked for and a measurement exists.
     pub level_loudness: bool,
     /// Never convert wide gamut colour, whatever the client's own profile
@@ -814,6 +819,11 @@ fn decide_audio(
         must_rebuild = true;
     }
 
+    if request.lift_stereo && !details.is_multichannel() {
+        reasons.push(Reason::StereoLifted);
+        must_rebuild = true;
+    }
+
     if request.level_loudness && details.loudness.is_measured() {
         reasons.push(Reason::LoudnessLevellingRequested);
         must_rebuild = true;
@@ -986,6 +996,7 @@ mod tests {
             audio_track: None,
             subtitle_track: None,
             downmix: DownmixMethod::None,
+            lift_stereo: false,
             level_loudness: false,
             never_tone_map: false,
             wide_gamut: WideGamutChoice::Automatic,
@@ -1597,6 +1608,24 @@ mod tests {
             },
         );
         assert_eq!(decision.method, PlaybackMethod::DirectPlay);
+    }
+
+    #[test]
+    fn only_a_track_already_stereo_is_rebuilt_for_being_lifted() {
+        let mut profile = ClientProfile::conservative_browser();
+        profile.containers.push("matroska".into());
+        profile.max_audio_channels = Some(8);
+        for (channels, rebuilt) in [(1, true), (2, true), (6, false)] {
+            let source = source(
+                "matroska,webm",
+                vec![video_track(0, "h264", 1080, None), audio_track(1, "aac", channels, true)],
+            );
+            let decision = decide(&source, &PlaybackRequest { lift_stereo: true, ..request(&profile) });
+
+            assert_eq!(decision.reasons.contains(&Reason::StereoLifted), rebuilt, "{channels} channels");
+            assert_eq!(decision.audio == StreamAction::Transcode, rebuilt, "{channels} channels");
+            assert_eq!(decision.video, StreamAction::Copy, "the picture is never touched for it");
+        }
     }
 
     #[test]

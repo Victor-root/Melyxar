@@ -266,6 +266,7 @@ internal fun reasonName(code: String): String = when (code) {
     "audio_codec_not_supported" -> stringResource(R.string.tv_reason_audio_codec_not_supported)
     "too_many_audio_channels" -> stringResource(R.string.tv_reason_too_many_audio_channels)
     "downmix_requested" -> stringResource(R.string.tv_reason_downmix_requested)
+    "stereo_lifted" -> stringResource(R.string.tv_reason_stereo_lifted)
     "loudness_levelling_requested" -> stringResource(R.string.tv_reason_loudness_levelling_requested)
     "sound_shifted" -> stringResource(R.string.tv_reason_sound_shifted)
     "subtitle_must_be_burned_in" -> stringResource(R.string.tv_reason_subtitle_must_be_burned_in)

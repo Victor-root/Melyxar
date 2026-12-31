@@ -57,7 +57,7 @@ const WHAT_AN_ACCOUNT_IS: &str =
      u.may_download, u.may_manage_collections, u.may_delete, u.may_delete_from_disk, u.may_edit_tags, u.may_upload, u.max_sessions, u.created_at,
      p.interface_language, p.preferred_audio_language, p.preferred_subtitle_language,
      p.subtitle_mode, p.theme_mode, p.accent_color, p.custom_css, p.volume,
-     p.downmix_method, p.downmix_gain,
+     p.downmix_method, p.downmix_gain, p.downmix_gain_on_stereo,
      p.banner_height, p.banner_cut, p.banner_shown, p.banner_at_random,
      p.banner_fills_the_screen, p.header_hides_on_scroll,
      p.header_hides_on_scroll_phone, p.theme_mode_phone, p.start_library_phone,
@@ -475,6 +475,7 @@ impl Database {
                 preferred_subtitle_language = ?, subtitle_mode = ?, theme_mode = ?,
                 accent_color = ?,
                 custom_css = ?, volume = ?, downmix_method = ?, downmix_gain = ?,
+                downmix_gain_on_stereo = ?,
                 banner_height = ?, banner_cut = ?, banner_shown = ?, banner_at_random = ?,
                 banner_fills_the_screen = ?, header_hides_on_scroll = ?,
                 header_hides_on_scroll_phone = ?, theme_mode_phone = ?,
@@ -499,6 +500,7 @@ impl Database {
         .bind(preferences.volume)
         .bind(preferences.downmix_method.as_str())
         .bind(preferences.downmix_gain)
+        .bind(preferences.downmix_gain_on_stereo)
         .bind(preferences.banner_height)
         .bind(preferences.banner_cut)
         .bind(preferences.banner_shown)
@@ -692,6 +694,7 @@ async fn write_an_account(
     sqlx::query(
         "INSERT INTO user_preferences (user_id, interface_language, theme_mode, accent_color,
                                        volume, downmix_method, downmix_gain,
+                                       downmix_gain_on_stereo,
                                        banner_height, banner_cut, banner_shown, banner_at_random,
                                        banner_fills_the_screen, header_hides_on_scroll,
                                        header_hides_on_scroll_phone, hidden_at_the_door, home_order, step_back_seconds,
@@ -704,7 +707,7 @@ async fn write_an_account(
                                        header_buttons, buttons_in_the_bar, backdrop,
                                        backdrop_light, playback_quality)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id.to_db_string())
     .bind(&preferences.interface_language)
@@ -713,6 +716,7 @@ async fn write_an_account(
     .bind(preferences.volume)
     .bind(preferences.downmix_method.as_str())
     .bind(preferences.downmix_gain)
+    .bind(preferences.downmix_gain_on_stereo)
     .bind(preferences.banner_height)
     .bind(preferences.banner_cut)
     .bind(preferences.banner_shown)
@@ -834,6 +838,7 @@ pub(crate) fn build_user(row: &sqlx::sqlite::SqliteRow, allowed: &[(String,)]) -
             downmix_method: DownmixMethod::parse(&row.try_get::<String, _>("downmix_method")?)
                 .unwrap_or_default(),
             downmix_gain: row.try_get("downmix_gain")?,
+            downmix_gain_on_stereo: row.try_get("downmix_gain_on_stereo")?,
             banner_height: row.try_get("banner_height")?,
             banner_cut: row.try_get("banner_cut")?,
             banner_shown: row.try_get("banner_shown")?,
@@ -1720,6 +1725,7 @@ mod tests {
         let wild = Preferences {
             volume: 42.0,
             downmix_gain: 99.0,
+            downmix_gain_on_stereo: true,
             downmix_method: DownmixMethod::NightDialogue,
             theme_mode: ThemeMode::Dark,
             banner_height: 9.0,
@@ -1774,6 +1780,7 @@ mod tests {
             .expect("exists");
         assert_eq!(loaded.preferences.volume, 1.0);
         assert_eq!(loaded.preferences.downmix_gain, 3.0);
+        assert!(loaded.preferences.downmix_gain_on_stereo);
         assert_eq!(
             loaded.preferences.banner_height,
             melyxar_core::user::MAX_BANNER_HEIGHT,

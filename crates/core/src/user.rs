@@ -247,6 +247,11 @@ pub const MIN_DOWNMIX_GAIN: f64 = 0.5;
 pub const MAX_DOWNMIX_GAIN: f64 = 3.0;
 pub const DEFAULT_DOWNMIX_GAIN: f64 = 2.0;
 
+/// Whether a gain is far enough from one to be worth applying.
+pub fn changes_the_level(gain: f64) -> bool {
+    (gain - 1.0).abs() > 0.01
+}
+
 /// How tall the banner of the home page is, as a share of the screen's width.
 ///
 /// A share of the width rather than of the height, because what it really sets
@@ -885,6 +890,8 @@ pub struct Preferences {
     pub volume: f64,
     pub downmix_method: DownmixMethod,
     pub downmix_gain: f64,
+    /// Whether that gain also lifts the tracks that were already stereo.
+    pub downmix_gain_on_stereo: bool,
     /// How tall the banner of the home page is, as a share of the screen's
     /// width.
     pub banner_height: f64,
@@ -990,6 +997,7 @@ impl Default for Preferences {
             volume: 1.0,
             downmix_method: DownmixMethod::default(),
             downmix_gain: DEFAULT_DOWNMIX_GAIN,
+            downmix_gain_on_stereo: false,
             banner_height: DEFAULT_BANNER_HEIGHT,
             banner_cut: DEFAULT_BANNER_CUT,
             banner_shown: true,
@@ -1029,6 +1037,14 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    /// Whether a track already in stereo is lifted by the gain: asked for,
+    /// with a fold the gain comes with and a gain that changes something.
+    pub fn lifts_stereo(&self) -> bool {
+        self.downmix_gain_on_stereo
+            && self.downmix_method.requires_processing()
+            && changes_the_level(self.downmix_gain)
+    }
+
     /// Clamps values that came from a client into their accepted range.
     ///
     /// A colour or a language that is neither falls back to the one everybody

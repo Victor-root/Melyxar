@@ -128,6 +128,8 @@ pub struct PlayPlan {
     /// without changing what is produced is a setting that does nothing.
     pub downmix: DownmixMethod,
     pub downmix_gain: f64,
+    /// Whether that gain also lifts a track that was already stereo.
+    pub lift_stereo: bool,
     /// How bright a film of wide gamut colour comes out, where the decision
     /// converts it. On the plan for the same reason as the fold: the
     /// conversion is only performed later.
@@ -403,6 +405,7 @@ pub async fn plan(
         .as_ref()
         .map(|values| values.downmix_gain)
         .unwrap_or(melyxar_core::user::DEFAULT_DOWNMIX_GAIN);
+    let lift_stereo = preferences.as_ref().is_some_and(|values| values.lifts_stereo());
     let never_tone_map = database.tone_mapping_disabled().await?;
     let wide_gamut = request.wide_gamut.unwrap_or_else(|| {
         preferences
@@ -443,6 +446,7 @@ pub async fn plan(
             audio_track: audio,
             subtitle_track: subtitle,
             downmix,
+            lift_stereo,
             // Nothing asks for levelling yet: no preference carries it, and
             // asking for it without a measurement to level by would turn a
             // copy into a rebuild for nothing. When the preference arrives it
@@ -612,6 +616,7 @@ pub async fn plan(
         tracks,
         downmix,
         downmix_gain,
+        lift_stereo,
         wide_gamut_brightness,
         wide_gamut_level,
         wide_gamut_custom_level,
@@ -1543,7 +1548,8 @@ fn has_wide_gamut(tracks: &[Track]) -> bool {
 /// Nothing at all when the track cannot be found or was never described,
 /// which reads as a width nobody knows rather than as a narrow one.
 fn channels_of_the_chosen_track(plan: &PlayPlan) -> Option<i32> {
-    the_chosen_sound(plan).map(|details| details.channels)
+    // Nought is what is kept of a track whose width could not be read.
+    the_chosen_sound(plan).map(|details| details.channels).filter(|channels| *channels > 0)
 }
 
 fn the_chosen_sound(plan: &PlayPlan) -> Option<&AudioDetails> {
@@ -1632,10 +1638,11 @@ fn recipe_for(plan: &PlayPlan, capabilities: &melyxar_ffmpeg::Capabilities) -> R
             // the first place, so producing a different fold would be the
             // worst of both: the cost of the work without the point of it.
             encode.downmix = plan.downmix;
-            encode.downmix_gain = plan.downmix_gain;
             // How wide the track really is, so that nothing is folded that is
             // not wider than what comes out of it.
             encode.source_channels = channels_of_the_chosen_track(plan);
+            let already_stereo = encode.source_channels.is_some_and(|channels| channels <= 2);
+            encode.downmix_gain = if already_stereo && !plan.lift_stereo { 1.0 } else { plan.downmix_gain };
             encode.shift = plan.sync.sound;
             AudioOutput::Encode(encode)
         }
@@ -2909,6 +2916,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stereo_track_is_lifted_only_for_a_viewer_who_asked() {
+        use melyxar_core::user::DownmixMethod;
+        use melyxar_ffmpeg::command::AudioOutput;
+
+        // One the player reads as it is, and one that has to be rebuilt
+        // whatever the viewer asks.
+        for (codec, read_as_it_is) in [("aac", true), ("dts", false)] {
+            let (_directory, state, user_id, source_id) =
+                state_with_film("Quiet.Harbour.2019.mkv", "matroska,webm", |id| {
+                    vec![video(id, "h264", 1080), audio(id, codec, 2, true)]
+                })
+                .await;
+            let mut preferences = melyxar_core::user::Preferences { downmix_gain: 3.0, ..Default::default() };
+            for (asked, method, gain, lifted) in [
+                (false, DownmixMethod::BroadcastStandard, 3.0, false),
+                (true, DownmixMethod::BroadcastStandard, 3.0, true),
+                (true, DownmixMethod::BroadcastStandard, 1.0, false),
+                (true, DownmixMethod::None, 3.0, false),
+            ] {
+                preferences.downmix_gain_on_stereo = asked;
+                preferences.downmix_method = method;
+                preferences.downmix_gain = gain;
+                state.database().save_preferences(user_id, &preferences).await.expect("preferences kept");
+
+                let plan = planned(&state, &crate::an_ordinary_account(user_id), &this_film(source_id))
+                    .await
+                    .expect("a plan");
+                let said = format!("{codec}, asked {asked}, {method:?} at {gain}");
+                match recipe_for(&plan, &capabilities_of_a_usual_tool()).expect("a recipe").audio {
+                    AudioOutput::Encode(encode) => {
+                        assert!(lifted || !read_as_it_is, "{said}");
+                        assert_eq!(encode.source_channels, Some(2), "{said}");
+                        let heard = if encode.downmix == DownmixMethod::None { 1.0 } else { encode.downmix_gain };
+                        assert_eq!(heard, if lifted { 3.0 } else { 1.0 }, "{said}");
+                    }
+                    left_alone => {
+                        assert_eq!(left_alone, AudioOutput::CopyAac, "{said}");
+                        assert!(!lifted && read_as_it_is, "{said}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_subtitle_made_of_pictures_is_painted_onto_every_frame() {
         // There is no text in one to hand a browser, so painting it on is the
         // only way to show it, and that is what makes it cost a full rebuild.
@@ -3312,6 +3364,7 @@ mod tests {
                 audio_track: None,
                 subtitle_track: None,
                 downmix: DownmixMethod::None,
+                lift_stereo: false,
                 level_loudness: false,
                 never_tone_map: false,
                 wide_gamut: WideGamutChoice::Automatic,

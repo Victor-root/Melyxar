@@ -343,19 +343,9 @@ pub struct AudioEncode {
     /// Gain applied to a soundtrack on its way to a browser.
     ///
     /// It was put here to make up for the fold, which lowers the perceived
-    /// level, and it does that. It also does something else, which is why it
-    /// is applied to a track that was never folded: a film is mastered quiet,
-    /// with its room left for explosions rather than for dialogue, and handed
-    /// to a browser untouched it plays far below anything else that machine
-    /// plays. Reported of two other servers, which lift a folded soundtrack
-    /// and leave a stereo one alone: on the same television at the same
-    /// setting, their stereo tracks are almost inaudible beside their folded
-    /// ones.
-    ///
-    /// Measuring each film and levelling them against each other is the real
-    /// answer and is planned. Until then this is what keeps a soundtrack at a
-    /// level somebody can listen to, and taking it off a stereo track would
-    /// reproduce exactly the complaint above.
+    /// level, and it does that. A viewer can have it lift a track that was
+    /// already stereo as well: left alone, one plays far below the folded
+    /// ones. Whoever builds this settles which gain the track gets.
     pub downmix_gain: f64,
     /// Gain applied to even out loudness between files, from the measurement
     /// taken during the background pass.
@@ -1247,7 +1237,7 @@ fn audio_filter_chain(encode: &AudioEncode) -> Option<String> {
         stages.push(matrix);
     }
 
-    if (encode.downmix_gain - 1.0).abs() > 0.01 && encode.downmix != DownmixMethod::None {
+    if melyxar_core::user::changes_the_level(encode.downmix_gain) && encode.downmix != DownmixMethod::None {
         stages.push(format!("volume={:.2}", encode.downmix_gain));
     }
 
