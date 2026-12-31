@@ -305,6 +305,10 @@ class Playback(
     var player: ExoPlayer by mutableStateOf(newPlayer())
         private set
 
+    /** Whether the application is what the television shows. Away from it
+     *  nothing starts the film, wherever the asking comes from. */
+    private var onScreen = true
+
     /** Whether [player] passes the picture through Media3's effects. */
     private var throughEffects = false
 
@@ -464,8 +468,8 @@ class Playback(
         clock.mark("film handed to the player at $at s")
         drawPicture(carryOn = false)
         player.setMediaItem(item, (at * 1000).toLong())
-        player.prepare()
-        player.playWhenReady = going
+        if (onScreen) player.prepare()
+        player.playWhenReady = going && onScreen
         keepTheStream()
         goOnPastHoles()
         reportEveryNowAndThen()
@@ -986,6 +990,7 @@ class Playback(
     }
 
     fun play() {
+        if (!onScreen) return
         if (player.playbackState == Player.STATE_ENDED) {
             journal.moving("a_step")
             player.seekTo(0)
@@ -994,4 +999,18 @@ class Playback(
     }
 
     fun pause() = player.pause()
+
+    /** The television shows something else: the film stands paused where it
+     *  is, its decoders let go of for whatever plays there. */
+    fun offScreen() {
+        onScreen = false
+        player.pause()
+        player.stop()
+    }
+
+    /** Shown again: the film is made ready where it was left, still paused. */
+    fun backOnScreen() {
+        onScreen = true
+        if (player.currentMediaItem != null && !failed) player.prepare()
+    }
 }

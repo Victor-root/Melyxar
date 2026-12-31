@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -278,6 +280,15 @@ fun PlayerScreen(play: Play, onDone: (reached: Play?) -> Unit, onNext: (Play) ->
             scrubbing = false
         }
     }
+
+    // The television's home, another application or its sleep pause the film,
+    // found again where it was with the controls up.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        playback.offScreen()
+        shown = true
+        barOnly = false
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { playback.backOnScreen() }
 
     /** Opens a list over the film, or closes the one open. */
     fun openMenu(next: Menu?) {
