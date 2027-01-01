@@ -165,15 +165,24 @@ export function Banner<Item extends BannerItem>({
     return () => watcher.disconnect();
   }, [many]);
 
+  /* Each press anywhere gives the one shown its whole time again: a turn is a
+     picture to unpack and draw, and would stall whatever the press set moving,
+     a sheet coming down or the page under the finger. */
   useEffect(() => {
     if (!many || held || !inView) {
       return;
     }
-    const step = window.setInterval(
-      () => setAt((was) => (was + 1) % items.length),
-      EACH_STANDS_FOR,
-    );
-    return () => window.clearInterval(step);
+    let step = 0;
+    const startOver = () => {
+      window.clearInterval(step);
+      step = window.setInterval(() => setAt((was) => (was + 1) % items.length), EACH_STANDS_FOR);
+    };
+    startOver();
+    window.addEventListener("pointerdown", startOver, true);
+    return () => {
+      window.clearInterval(step);
+      window.removeEventListener("pointerdown", startOver, true);
+    };
   }, [many, held, inView, items.length]);
 
   useEffect(() => setFarthest((was) => Math.max(was, at + 1)), [at]);
