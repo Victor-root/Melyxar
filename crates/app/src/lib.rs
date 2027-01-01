@@ -63,6 +63,7 @@ pub mod preferences;
 pub mod scan;
 pub mod schedule;
 pub mod segments;
+mod series_parts;
 pub mod server;
 pub mod startup;
 pub mod studios;

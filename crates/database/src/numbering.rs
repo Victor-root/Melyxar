@@ -12,12 +12,12 @@ use std::path::PathBuf;
 
 use melyxar_core::id::{LibraryId, WorkId};
 use melyxar_core::time::now;
-use melyxar_core::work::{SeasonLength, WorkKind};
+use melyxar_core::work::{IdentificationState, SeasonLength, WorkKind};
 use sqlx::Row;
 
 use crate::catalogue::{child_at, insert_work, merge_within, Placed};
 use crate::convert::{parse_id, timestamp_to_text};
-use crate::{Database, Result};
+use crate::{Database, DatabaseError, Result};
 
 /// An episode whose file numbered it across its series, and where it sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +43,29 @@ pub struct EpisodeMove {
     pub absolute_number: Option<i32>,
     /// A new name, for an episode whose name was only ever its number.
     pub renamed: Option<(String, String)>,
+}
+
+/// A season of a series, or an episode of one, and how far it is described.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeriesPart {
+    pub id: WorkId,
+    pub season: i32,
+    /// Nothing for the season itself.
+    pub episode: Option<i32>,
+    pub title: String,
+    /// Whether its file numbered it across the whole series.
+    pub numbered_across: bool,
+    pub identification: IdentificationState,
+    /// What the provider calls it, once it has described it.
+    pub external_id: Option<String>,
+}
+
+/// A series already named some parts of which are not described yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HalfDescribedSeries {
+    pub id: WorkId,
+    pub title: String,
+    pub external_id: String,
 }
 
 /// An episode filed under a season of a series, with one of its files and
@@ -126,6 +149,88 @@ impl Database {
                 season: row.try_get("season")?,
                 ordinal: row.try_get("ordinal")?,
                 title: row.try_get("title")?,
+            })
+        })
+        .collect()
+    }
+
+    /// Every numbered season of a series and every numbered episode under
+    /// them, each season before its episodes.
+    pub async fn parts_of_series(&self, series_id: WorkId, provider: &str) -> Result<Vec<SeriesPart>> {
+        sqlx::query(
+            "WITH parts AS (
+                 SELECT id, ordinal AS season, NULL AS episode, title, absolute_number, identification
+                   FROM works
+                  WHERE parent_id = ?1 AND kind = 'season' AND ordinal IS NOT NULL
+                 UNION ALL
+                 SELECT episode.id, season.ordinal, episode.ordinal, episode.title,
+                        episode.absolute_number, episode.identification
+                   FROM works season
+                   JOIN works episode ON episode.parent_id = season.id
+                  WHERE season.parent_id = ?1 AND season.ordinal IS NOT NULL
+                    AND episode.kind = 'episode' AND episode.ordinal IS NOT NULL)
+             SELECT parts.*, e.external_id
+               FROM parts
+               LEFT JOIN work_external_ids e ON e.work_id = parts.id AND e.provider = ?2
+              ORDER BY season, episode",
+        )
+        .bind(series_id.to_db_string())
+        .bind(provider)
+        .fetch_all(self.reader())
+        .await?
+        .iter()
+        .map(|row| {
+            Ok(SeriesPart {
+                id: parse_id(&row.try_get::<String, _>("id")?)?,
+                season: row.try_get("season")?,
+                episode: row.try_get("episode")?,
+                title: row.try_get("title")?,
+                numbered_across: row.try_get::<Option<i32>, _>("absolute_number")?.is_some(),
+                identification: IdentificationState::parse(&row.try_get::<String, _>("identification")?)
+                    .ok_or_else(|| DatabaseError::Corrupt("identification state".to_string()))?,
+                external_id: row.try_get("external_id")?,
+            })
+        })
+        .collect()
+    }
+
+    /// The series of a library that are named, with a season or an episode
+    /// nobody has described: what arrived since, and, when `tried_too`, what
+    /// the provider did not know the last time it was asked.
+    pub async fn series_half_described(
+        &self,
+        library_id: LibraryId,
+        provider: &str,
+        tried_too: bool,
+    ) -> Result<Vec<HalfDescribedSeries>> {
+        sqlx::query(
+            "SELECT w.id, w.title, e.external_id
+               FROM works w
+               JOIN work_external_ids e ON e.work_id = w.id AND e.provider = ?2
+              WHERE w.library_id = ?1 AND w.kind = 'series'
+                AND w.identification IN ('identified', 'manual')
+                AND EXISTS (
+                    SELECT 1 FROM works season
+                      LEFT JOIN works episode ON episode.parent_id = season.id
+                     WHERE season.parent_id = w.id AND season.ordinal IS NOT NULL
+                       AND (season.identification = 'pending'
+                            OR episode.ordinal IS NOT NULL AND episode.identification = 'pending'
+                            OR ?3 AND (season.identification = 'unidentified'
+                                       OR episode.ordinal IS NOT NULL
+                                          AND episode.identification = 'unidentified')))
+              ORDER BY w.sort_title",
+        )
+        .bind(library_id.to_db_string())
+        .bind(provider)
+        .bind(tried_too)
+        .fetch_all(self.reader())
+        .await?
+        .iter()
+        .map(|row| {
+            Ok(HalfDescribedSeries {
+                id: parse_id(&row.try_get::<String, _>("id")?)?,
+                title: row.try_get("title")?,
+                external_id: row.try_get("external_id")?,
             })
         })
         .collect()
@@ -311,6 +416,7 @@ mod tests {
     use melyxar_core::library::LibraryKind;
 
     use super::*;
+    use crate::metadata::IdentifiedWork;
 
     async fn library() -> (Database, LibraryId, LibraryRootId) {
         let database = Database::open_in_memory().await.expect("database opens");
@@ -448,6 +554,49 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(1, 1, 1), (2, 1, 2)]
         );
+    }
+
+    #[tokio::test]
+    async fn a_named_series_is_half_described_while_a_part_of_it_waits() {
+        let (database, library_id, root_id) = library().await;
+        let (series, season) = numbered_across(&database, library_id, root_id, &[1, 2]).await;
+        let half = async |tried_too| {
+            let found = database.series_half_described(library_id, "tmdb", tried_too).await.expect("read");
+            found.into_iter().map(|series| (series.id, series.title, series.external_id)).collect::<Vec<_>>()
+        };
+        let named = |external_id: &str, title: &str| IdentifiedWork {
+            provider: "tmdb".to_string(),
+            external_id: external_id.to_string(),
+            title: title.to_string(),
+            sort_title: title.to_lowercase(),
+            language: "fr".to_string(),
+            ..IdentifiedWork::default()
+        };
+        assert!(half(true).await.is_empty(), "a series nobody has named is looked for, not described");
+
+        database.apply_identification(series, &named("42", "Amber Field"), false).await.expect("named");
+        let waiting = vec![(series, "Amber Field".to_string(), "42".to_string())];
+        assert_eq!(half(false).await, waiting);
+
+        database.apply_identification(season, &named("43", "Season 1"), false).await.expect("described");
+        let parts = database.parts_of_series(series, "tmdb").await.expect("read");
+        assert_eq!(
+            parts
+                .iter()
+                .map(|part| (part.season, part.episode, part.numbered_across, part.external_id.as_deref()))
+                .collect::<Vec<_>>(),
+            [(1, None, false, Some("43")), (1, Some(1), true, None), (1, Some(2), true, None)]
+        );
+
+        // One nobody knew is only worth asking about again when what is
+        // missing is asked for.
+        database.apply_identification(parts[1].id, &named("44", "First Light"), false).await.expect("described");
+        database.mark_work_unidentified(parts[2].id).await.expect("marked");
+        assert!(half(false).await.is_empty());
+        assert_eq!(half(true).await, waiting);
+
+        database.apply_identification(parts[2].id, &named("45", "Last Light"), false).await.expect("described");
+        assert!(half(true).await.is_empty());
     }
 
     #[tokio::test]

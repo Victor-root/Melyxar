@@ -170,7 +170,7 @@ pub struct RemoteTrailerRecord {
 }
 
 /// Everything a provider said, ready to be written.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct IdentifiedWork {
     /// Name of the provider, kept with every field it supplied so a later
     /// refresh knows what it owns.

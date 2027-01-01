@@ -19,6 +19,7 @@ pub mod model_files;
 pub mod musicbrainz;
 pub mod omdb;
 pub mod opensubtitles;
+pub mod orders;
 pub mod pointed;
 pub mod provider;
 pub mod releases;
@@ -32,5 +33,6 @@ pub use provider::{
     Whose,
 };
 pub use omdb::OmdbClient;
+pub use orders::{OfferedOrder, OrderPart};
 pub use releases::{Release, Stage};
 pub use tmdb::TmdbProvider;

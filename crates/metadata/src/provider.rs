@@ -10,6 +10,7 @@ use std::future::Future;
 use melyxar_core::time::Millis;
 use melyxar_core::work::{SeasonLength, SeriesStatus};
 
+use crate::orders::{OfferedOrder, OrderPart};
 use crate::releases::Release;
 
 #[derive(Debug, thiserror::Error)]
@@ -25,6 +26,9 @@ pub enum ProviderError {
     /// Too many requests. The provider says when to come back, when it can.
     #[error("the provider asked to be left alone for a while")]
     TooManyRequests { retry_after_seconds: Option<u64> },
+    /// The provider answered that it holds nothing there.
+    #[error("the provider holds nothing under this identifier")]
+    NotFound,
     /// The provider answered something that could not be read.
     #[error("the provider answered something unexpected: {0}")]
     Unexpected(String),
@@ -467,6 +471,17 @@ pub trait MetadataProvider: Send + Sync {
         season_number: i32,
         language: &str,
     ) -> impl Future<Output = Result<SeasonDetails>> + Send;
+
+    /// The other ways the provider cuts a series into seasons. None, for a
+    /// provider that keeps only its own.
+    fn orders(&self, _series_id: &str) -> impl Future<Output = Result<Vec<OfferedOrder>>> + Send {
+        async { Ok(Vec::new()) }
+    }
+
+    /// The seasons of one of those orders.
+    fn order(&self, _order_id: &str) -> impl Future<Output = Result<Vec<OrderPart>>> + Send {
+        async { Err(ProviderError::NotFound) }
+    }
 
     /// Everybody who came into an episode of a series without being one of
     /// its regulars, those of the most episodes first.

@@ -22,12 +22,13 @@ use melyxar_core::work::{
 use melyxar_database::metadata::{
     CollectionRecord, CreditRecord, IdentifiedWork, RemoteTrailerRecord, SeriesStatusReadBefore,
 };
-use melyxar_database::numbering::EpisodeMove;
+use melyxar_database::numbering::{EpisodeMove, HalfDescribedSeries};
 use melyxar_jobs::{JobHandle, StartedJob};
 use melyxar_library::{naming, rereading};
 use melyxar_metadata::provider::Trailer;
 use melyxar_metadata::{Candidate, Catalogue, Details, MetadataProvider, ProviderError};
 
+use crate::series_parts::{describe_parts, NamedSeries, Wanted};
 use crate::{AppError, AppState, Result};
 
 /// What an identification run did.
@@ -51,6 +52,8 @@ pub struct IdentifyReport {
     pub pictures_filled: usize,
     /// Films that had a name but no synopsis, and have one now.
     pub synopses_filled: usize,
+    /// Seasons and episodes of series already named that are described now.
+    pub parts_described: usize,
     /// Series asked again whether they are still made.
     pub statuses_filled: usize,
     /// Films and episodes nobody could name that now show a picture out of
@@ -104,6 +107,11 @@ where
     // four disks must not need the button pressing three times, with nothing
     // to say why.
     let waiting = database.works_awaiting_identification(library.id).await?;
+    // Read before anything is asked: a series named below has its seasons
+    // described with it, and is not to be asked about twice.
+    let half_described = database
+        .series_half_described(library.id, provider.name(), mode.fills_in_what_is_missing())
+        .await?;
     handle.at_step(JobStep::AskingTheProvider).await;
     handle.set_total(waiting.len() as i64).await;
 
@@ -128,6 +136,11 @@ where
     // then answers the same thing for both. That only becomes visible once
     // both have been asked about, which is here.
     report.merged += join_what_the_provider_says_is_one(state, library, provider.name()).await?;
+
+    if !report.cancelled && !half_described.is_empty() {
+        report.parts_described =
+            describe_what_arrived_since(state, provider, library, half_described, handle).await?;
+    }
 
     // A picture is fetched when a film is named and never again, so one that
     // did not arrive that day would never arrive: the film keeps its title and
@@ -159,6 +172,7 @@ where
     if report.identified > 0
         || report.merged > 0
         || report.refiled > 0
+        || report.parts_described > 0
         || report.pictures_filled > 0
         || report.synopses_filled > 0
         || report.statuses_filled > 0
@@ -185,6 +199,7 @@ where
         renamed = report.renamed,
         merged = report.merged,
         refiled = report.refiled,
+        parts_described = report.parts_described,
         pictures_filled = report.pictures_filled,
         synopses_filled = report.synopses_filled,
         statuses_filled = report.statuses_filled,
@@ -230,6 +245,49 @@ async fn join_what_the_provider_says_is_one(
         );
     }
     Ok(joined)
+}
+
+/// Describes the seasons and episodes that have nothing said of them under
+/// series named long ago: a series is described once, the day it is named, and
+/// what its folder gains afterwards would otherwise wait for ever.
+async fn describe_what_arrived_since<P>(
+    state: &AppState,
+    provider: &Arc<P>,
+    library: &Library,
+    series: Vec<HalfDescribedSeries>,
+    handle: &JobHandle,
+) -> Result<usize>
+where
+    P: MetadataProvider + 'static,
+{
+    handle.at_step(JobStep::FillingInWhatIsMissing).await;
+    handle.set_total(series.len() as i64).await;
+
+    let language = &library.metadata_language;
+    let mut described = 0;
+    for one in series {
+        if handle.is_cancelled() {
+            break;
+        }
+        // An anime numbered across its seasons is put back in them by how long
+        // each one is, which changes while it is still coming out.
+        if library.kind == LibraryKind::Anime {
+            match provider.details(Catalogue::Series, &one.external_id, language).await {
+                Ok(details) => {
+                    place_what_was_numbered_across(state, library.id, one.id, &details.season_lengths).await?;
+                }
+                Err(error) => {
+                    tracing::warn!(series = one.title, reason = %error, "a series could not be asked about again");
+                    handle.advance(1).await;
+                    continue;
+                }
+            }
+        }
+        let named = NamedSeries { id: one.id, title: &one.title, external_id: &one.external_id };
+        described += describe_parts(state, provider, named, language, Wanted::WhatIsMissing).await?;
+        handle.advance(1).await;
+    }
+    Ok(described)
 }
 
 /// The language a provider describes a film in when nobody translated it.
@@ -361,7 +419,12 @@ where
                 fill_in_the_synopsis(provider.as_ref(), catalogue, details, language).await
             }
             Err(error) => {
-                tracing::warn!(reason = %error, "the provider would not describe a film again");
+                tracing::warn!(
+                    kind = work.kind.as_str(),
+                    external_id = work.external_id,
+                    reason = %error,
+                    "the provider would not describe a work again"
+                );
                 handle.advance(1).await;
                 continue;
             }
@@ -601,7 +664,8 @@ where
             place_what_was_numbered_across(state, library.id, work_id, &details.season_lengths)
                 .await?;
         }
-        fill_in_the_seasons_of(state, provider, work_id, &details.external_id, language).await?;
+        let series = NamedSeries { id: work_id, title: &details.title, external_id: &details.external_id };
+        describe_parts(state, provider, series, language, Wanted::Everything).await?;
     }
     Ok(())
 }
@@ -665,197 +729,6 @@ async fn place_what_was_numbered_across(
         moved = moves.len(),
         "episodes numbered across the series were put in the seasons the provider counts"
     );
-    Ok(())
-}
-
-/// Describes the seasons a series holds, and the episodes under them.
-///
-/// Only the seasons that are really here: a provider knows about nine and the
-/// disk holds two, and asking about the seven nobody can watch is seven
-/// requests for nothing. One request per season covers every episode of it.
-///
-/// A season keeps the name drawn from its number rather than the one the
-/// provider gives it. That name is almost always the number written out, in
-/// whichever language was asked for, and a page that draws the number itself
-/// would then show it twice. What a season really gains here is its synopsis
-/// and its picture.
-async fn fill_in_the_seasons_of<P>(
-    state: &AppState,
-    provider: &Arc<P>,
-    series_id: WorkId,
-    external_id: &str,
-    language: &str,
-) -> Result<()>
-where
-    P: MetadataProvider + 'static,
-{
-    let database = state.database();
-    // A provider illustrates the parts of a series unevenly, and a long run it
-    // never illustrated at all is one line per episode. Counted here and said
-    // once, which is what somebody wondering why a season page is grey needs.
-    let mut parts = 0;
-    let mut without_a_picture = 0;
-    for season in database.children_ranked(series_id).await? {
-        let Some(number) = season.ordinal else {
-            continue;
-        };
-        let described = match provider.season(external_id, number, language).await {
-            Ok(described) => described,
-            Err(error) => {
-                // One season nobody could describe leaves the rest alone: the
-                // series already has its name, and a run that stops here would
-                // have to start over from the top.
-                tracing::warn!(reason = %error, season = number, "a season went undescribed");
-                continue;
-            }
-        };
-
-        parts += 1;
-        without_a_picture += usize::from(described.poster_path.is_none());
-        write_down(
-            state,
-            provider,
-            season.id,
-            &Details {
-                release_date: described.release_date.clone(),
-                ..as_details(
-                    described.external_id.clone(),
-                    season.title.clone(),
-                    described.overview.clone(),
-                    described.poster_path.clone(),
-                    described.release_year,
-                    None,
-                    None,
-                )
-            },
-            language,
-        )
-        .await?;
-
-        for episode in database.children_ranked(season.id).await? {
-            let Some(number) = episode.ordinal else {
-                continue;
-            };
-            let Some(found) = described
-                .episodes
-                .iter()
-                .find(|described| described.episode_number == number)
-            else {
-                continue;
-            };
-
-            parts += 1;
-            without_a_picture += usize::from(found.still_path.is_none());
-            write_down(
-                state,
-                provider,
-                episode.id,
-                &Details {
-                    // Its guest stars and who made it. The regulars stay the
-                    // series' own, read from there by the episode's page.
-                    credits: found.credits.clone(),
-                    ..as_details(
-                        found.external_id.clone(),
-                        // The name the provider gives, and failing that
-                        // whatever the file said, which is better than
-                        // nothing at all.
-                        found.name.clone().unwrap_or_else(|| episode.title.clone()),
-                        found.overview.clone(),
-                        // What an episode is shown by is the picture taken
-                        // from the episode itself, which is where its poster
-                        // would be.
-                        found.still_path.clone(),
-                        found.release_year,
-                        found.runtime,
-                        found.community_rating,
-                    )
-                },
-                language,
-            )
-            .await?;
-        }
-    }
-
-    if without_a_picture > 0 {
-        let series = database.work(series_id).await?;
-        tracing::info!(
-            series = series.map(|series| series.title).unwrap_or_default(),
-            without_a_picture,
-            parts,
-            "the provider had no picture for some parts of this series"
-        );
-    }
-    Ok(())
-}
-
-/// One season or one episode in the shape everything else is described in.
-///
-/// Written as a set of details rather than as something of its own, so it goes
-/// through the very same writing a film goes through: the same fields, the
-/// same locked fields left alone, the same pictures prepared in the same
-/// sizes. A second way of writing a work down is a second place to fix
-/// anything that turns out to be wrong with the first.
-#[allow(clippy::too_many_arguments)]
-fn as_details(
-    external_id: String,
-    title: String,
-    overview: Option<String>,
-    poster_path: Option<String>,
-    release_year: Option<i32>,
-    runtime: Option<melyxar_core::time::Millis>,
-    community_rating: Option<f64>,
-) -> Details {
-    Details {
-        external_id,
-        imdb_id: None,
-        title,
-        original_title: None,
-        original_language: None,
-        tagline: None,
-        overview,
-        release_year,
-        release_date: None,
-        end_date: None,
-        status: None,
-        runtime,
-        community_rating,
-        age_rating_label: None,
-        genres: Vec::new(),
-        studios: Vec::new(),
-        credits: Vec::new(),
-        collection: None,
-        poster_path,
-        backdrop_path: None,
-        logo_path: None,
-        thumb_path: None,
-        trailers: Vec::new(),
-        season_lengths: Vec::new(),
-    }
-}
-
-/// Writes one described season or episode down and prepares its picture,
-/// and the faces of an episode's guest stars.
-async fn write_down<P>(
-    state: &AppState,
-    provider: &Arc<P>,
-    work_id: WorkId,
-    details: &Details,
-    language: &str,
-) -> Result<()>
-where
-    P: MetadataProvider + 'static,
-{
-    let people = state
-        .database()
-        .apply_identification(
-            work_id,
-            &to_record(details, provider.name(), language),
-            false,
-        )
-        .await
-        .map_err(AppError::from)?;
-    crate::images::store_provider_poster(state, provider.as_ref(), work_id, details).await;
-    crate::images::store_person_photos(state, provider, &people).await;
     Ok(())
 }
 
@@ -1378,7 +1251,7 @@ fn choose_for<'a>(
 const CLOSE_ENOUGH: f64 = 0.5;
 
 /// Turns what the provider said into what the storage takes.
-fn to_record(details: &Details, provider: &str, language: &str) -> IdentifiedWork {
+pub(crate) fn to_record(details: &Details, provider: &str, language: &str) -> IdentifiedWork {
     IdentifiedWork {
         provider: provider.to_string(),
         external_id: details.external_id.clone(),
@@ -1864,6 +1737,8 @@ mod tests {
         details: Vec<Details>,
         /// The seasons this provider knows about, for a series.
         seasons: Vec<melyxar_metadata::SeasonDetails>,
+        /// The other orders it offers for one, by name.
+        orders: Vec<(&'static str, Vec<melyxar_metadata::OrderPart>)>,
         /// Which catalogue each question went down, so a test can show that a
         /// series is never asked about among the films.
         catalogues: Mutex<Vec<Catalogue>>,
@@ -1894,6 +1769,7 @@ mod tests {
                 details,
                 failure: None,
                 seasons: Vec::new(),
+                orders: Vec::new(),
                 catalogues: Mutex::new(Vec::new()),
                 searches: Mutex::new(Vec::new()),
                 fetched: Mutex::new(Vec::new()),
@@ -1928,6 +1804,7 @@ mod tests {
                 details: Vec::new(),
                 failure: Some(failure),
                 seasons: Vec::new(),
+                orders: Vec::new(),
                 catalogues: Mutex::new(Vec::new()),
                 searches: Mutex::new(Vec::new()),
                 fetched: Mutex::new(Vec::new()),
@@ -1963,6 +1840,28 @@ mod tests {
     impl MetadataProvider for StandIn {
         fn name(&self) -> &'static str {
             "tmdb"
+        }
+
+        async fn orders(
+            &self,
+            _series_id: &str,
+        ) -> melyxar_metadata::provider::Result<Vec<melyxar_metadata::OfferedOrder>> {
+            Ok(self
+                .orders
+                .iter()
+                .map(|(name, _)| melyxar_metadata::OfferedOrder {
+                    external_id: name.to_string(),
+                    name: name.to_string(),
+                })
+                .collect())
+        }
+
+        async fn order(
+            &self,
+            order_id: &str,
+        ) -> melyxar_metadata::provider::Result<Vec<melyxar_metadata::OrderPart>> {
+            let found = self.orders.iter().find(|(name, _)| *name == order_id);
+            found.map(|(_, parts)| parts.clone()).ok_or(ProviderError::NotFound)
         }
 
         async fn guests_of(
@@ -2888,6 +2787,162 @@ mod tests {
             guests,
             [("Guest 1".to_string(), Some("Visitor 1".to_string()))],
             "and who came to play in it alone"
+        );
+    }
+
+    /// Writes a season under a series, with an episode for each number.
+    async fn shelve(state: &AppState, series: &Work, season: i32, episodes: std::ops::RangeInclusive<i32>) {
+        let database = state.database();
+        let held = database.children_ranked(series.id).await.expect("read");
+        let season_id = match held.iter().find(|held| held.ordinal == Some(season)) {
+            Some(held) => held.id,
+            None => {
+                let title = crate::episodes::name_of_season(season);
+                let sort_title = naming::sort_title(&title);
+                database
+                    .create_child_work(series.library_id, series.id, season, WorkKind::Season, &title, &sort_title)
+                    .await
+                    .expect("season written")
+                    .id
+            }
+        };
+        for number in episodes {
+            let title = crate::episodes::name_of_episode(number, number);
+            let sort_title = naming::sort_title(&title);
+            database
+                .create_child_work(series.library_id, season_id, number, WorkKind::Episode, &title, &sort_title)
+                .await
+                .expect("episode written");
+        }
+    }
+
+    /// Every episode of a series, as `season x episode title`, then whether
+    /// it is still waiting, has nothing known of it, or is described.
+    async fn on_the_shelf(state: &AppState, series: &Work) -> Vec<(String, IdentificationState)> {
+        let parts = state.database().parts_of_series(series.id, "tmdb").await.expect("read");
+        parts
+            .into_iter()
+            .filter_map(|part| Some((format!("{}x{} {}", part.season, part.episode?, part.title), part.identification)))
+            .collect()
+    }
+
+    /// A season whose episodes are all named after the season and themselves.
+    fn a_plain_season(number: i32, episodes: std::ops::RangeInclusive<i32>) -> melyxar_metadata::SeasonDetails {
+        let names: Vec<(i32, String)> = episodes.map(|episode| (episode, format!("Tale {number}.{episode}"))).collect();
+        let named: Vec<(i32, &str)> = names.iter().map(|(episode, name)| (*episode, name.as_str())).collect();
+        let mut season = a_season(number, &named);
+        for episode in &mut season.episodes {
+            episode.external_id = format!("{number}-{}", episode.episode_number);
+        }
+        season
+    }
+
+    fn described(shelf: &[&str]) -> Vec<(String, IdentificationState)> {
+        shelf.iter().map(|said| (said.to_string(), IdentificationState::Identified)).collect()
+    }
+
+    #[tokio::test]
+    async fn an_episode_that_arrives_after_its_series_was_named_is_described_too() {
+        let (_kept, state, library, series) = state_with_series("Distant Signal", Some(2019)).await;
+        shelve(&state, &series, 1, 1..=1).await;
+        let mut provider = StandIn::new(
+            vec![candidate("42", "Distant Signal", Some(2019))],
+            vec![details("42", "Distant Signal", Some(2019))],
+        );
+        provider.seasons = vec![a_plain_season(1, 1..=2), a_plain_season(2, 1..=1)];
+        let provider = Arc::new(provider);
+        let first = run(&state, &provider, &library).await;
+        assert_eq!((first.identified, first.parts_described), (1, 0), "described with its series, not twice");
+
+        shelve(&state, &series, 1, 2..=2).await;
+        shelve(&state, &series, 2, 1..=2).await;
+        let second = run(&state, &provider, &library).await;
+        assert_eq!(second.parts_described, 3, "an episode, a season and the episode known of it");
+        let mut shelf = described(&["1x1 Tale 1.1", "1x2 Tale 1.2", "2x1 Tale 2.1"]);
+        shelf.push(("2x2 Episode 2".to_string(), IdentificationState::Unidentified));
+        assert_eq!(on_the_shelf(&state, &series).await, shelf);
+
+        assert_eq!(run(&state, &provider, &library).await.parts_described, 0, "nothing is written twice");
+    }
+
+    #[tokio::test]
+    async fn files_numbered_in_another_order_are_described_by_it() {
+        // One season of six for the provider, two of three for the files.
+        let (_kept, state, library, series) = state_with_series("Distant Signal", Some(2019)).await;
+        shelve(&state, &series, 1, 1..=3).await;
+        shelve(&state, &series, 2, 1..=3).await;
+        let mut provider = StandIn::new(
+            vec![candidate("42", "Distant Signal", Some(2019))],
+            vec![details("42", "Distant Signal", Some(2019))],
+        );
+        provider.seasons = vec![a_plain_season(1, 1..=6)];
+        let part = |number: i32, episodes: std::ops::RangeInclusive<i32>| melyxar_metadata::OrderPart {
+            external_id: format!("part-{number}"),
+            number,
+            places: episodes.map(|episode| (1, episode)).collect(),
+        };
+        provider.orders = vec![
+            ("Story Arcs", vec![part(1, 4..=6), part(2, 1..=3)]),
+            ("Seasons", vec![part(1, 1..=3), part(2, 4..=6)]),
+        ];
+        run(&state, &Arc::new(provider), &library).await;
+
+        assert_eq!(
+            on_the_shelf(&state, &series).await,
+            described(&["1x1 Tale 1.1", "1x2 Tale 1.2", "1x3 Tale 1.3", "2x1 Tale 1.4", "2x2 Tale 1.5", "2x3 Tale 1.6"])
+        );
+        let parts = state.database().parts_of_series(series.id, "tmdb").await.expect("read");
+        let seasons: Vec<_> = parts.iter().filter(|part| part.episode.is_none()).collect();
+        assert!(seasons.iter().all(|season| season.identification == IdentificationState::Identified));
+        assert_eq!(seasons[1].external_id.as_deref(), Some("part-2"));
+    }
+
+    #[tokio::test]
+    async fn a_season_the_provider_counts_on_from_the_one_before_is_read_from_one() {
+        let counted_on = || {
+            let mut provider = StandIn::new(
+                vec![candidate("42", "Distant Signal", Some(2019))],
+                vec![details("42", "Distant Signal", Some(2019))],
+            );
+            provider.seasons = vec![a_plain_season(1, 1..=2), a_plain_season(2, 3..=5)];
+            Arc::new(provider)
+        };
+
+        let (_kept, state, library, series) = state_with_series("Distant Signal", Some(2019)).await;
+        shelve(&state, &series, 1, 1..=2).await;
+        shelve(&state, &series, 2, 1..=2).await;
+        run(&state, &counted_on(), &library).await;
+        assert_eq!(
+            on_the_shelf(&state, &series).await,
+            described(&["1x1 Tale 1.1", "1x2 Tale 1.2", "2x1 Tale 2.3", "2x2 Tale 2.4"])
+        );
+
+        // A first season that stops elsewhere was cut by somebody else, and
+        // where its second one begins is anybody's guess.
+        let (_kept, state, library, series) = state_with_series("Distant Signal", Some(2019)).await;
+        shelve(&state, &series, 1, 1..=1).await;
+        shelve(&state, &series, 2, 1..=1).await;
+        run(&state, &counted_on(), &library).await;
+        let mut shelf = described(&["1x1 Tale 1.1"]);
+        shelf.push(("2x1 Episode 1".to_string(), IdentificationState::Unidentified));
+        assert_eq!(on_the_shelf(&state, &series).await, shelf);
+    }
+
+    #[tokio::test]
+    async fn episodes_go_on_waiting_while_the_provider_cannot_be_reached() {
+        let (_kept, state, library, series) = state_with_series("Distant Signal", Some(2019)).await;
+        let named = Arc::new(StandIn::new(
+            vec![candidate("42", "Distant Signal", Some(2019))],
+            vec![details("42", "Distant Signal", Some(2019))],
+        ));
+        run(&state, &named, &library).await;
+        shelve(&state, &series, 1, 1..=1).await;
+
+        let down = Arc::new(StandIn::failing(|| ProviderError::Unreachable("timed out".into())));
+        assert_eq!(run(&state, &down, &library).await.parts_described, 0);
+        assert_eq!(
+            on_the_shelf(&state, &series).await,
+            [("1x1 Episode 1".to_string(), IdentificationState::Pending)]
         );
     }
 

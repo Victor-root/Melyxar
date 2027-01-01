@@ -12,6 +12,7 @@ use melyxar_core::time::Millis;
 use melyxar_core::work::{SeasonLength, SeriesStatus};
 use serde::Deserialize;
 
+use crate::orders::{OfferedOrder, OrderPart};
 use crate::provider::{
     Candidate, Catalogue, Collection, Credit, Credited, Details, EpisodeDetails, Genre, Keyword, Listing, Marked,
     MetadataProvider, OfferedPicture, PersonDetails, PictureKind, ProviderError, Result, SeasonDetails, Studio,
@@ -127,7 +128,7 @@ impl TmdbProvider {
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| value.parse().ok()),
             }),
-            404 => Err(ProviderError::Unexpected("not found".to_string())),
+            404 => Err(ProviderError::NotFound),
             status if (500..600).contains(&status) => Err(ProviderError::Unreachable(format!(
                 "the provider answered {status}"
             ))),
@@ -145,15 +146,13 @@ impl TmdbProvider {
 fn a_number(id: &str) -> Result<&str> {
     match !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) {
         true => Ok(id),
-        false => Err(ProviderError::Unexpected("not found".to_string())),
+        false => Err(ProviderError::NotFound),
     }
 }
 
 /// The same, for the other catalogue's identifiers: "tt" and a number.
 fn an_imdb_number(id: &str) -> Result<&str> {
-    id.strip_prefix("tt").map(a_number).transpose()?.map(|_| id).ok_or_else(|| {
-        ProviderError::Unexpected("not found".to_string())
-    })
+    id.strip_prefix("tt").map(a_number).transpose()?.map(|_| id).ok_or(ProviderError::NotFound)
 }
 
 /// The word this provider puts in an address for one of its catalogues, and
@@ -321,6 +320,25 @@ impl MetadataProvider for TmdbProvider {
             )
             .await?;
         Ok(season_from(raw, season_number))
+    }
+
+    async fn orders(&self, series_id: &str) -> Result<Vec<OfferedOrder>> {
+        let raw: RawOrders = self.get(&format!("/tv/{}/episode_groups", a_number(series_id)?), &[]).await?;
+        Ok(raw
+            .results
+            .into_iter()
+            .map(|order| OfferedOrder { external_id: order.id, name: order.name })
+            .collect())
+    }
+
+    async fn order(&self, order_id: &str) -> Result<Vec<OrderPart>> {
+        // Written in hexadecimal, and nothing else goes in the address the
+        // key is sent to.
+        if order_id.is_empty() || !order_id.chars().all(|letter| letter.is_ascii_hexdigit()) {
+            return Err(ProviderError::NotFound);
+        }
+        let raw: RawOrder = self.get(&format!("/tv/episode_group/{order_id}"), &[]).await?;
+        Ok(raw.groups.into_iter().map(order_part_from).collect())
     }
 
     fn image_url(&self, path: &str) -> String {
@@ -947,6 +965,47 @@ struct RawSeasonLength {
     episode_count: i32,
 }
 
+/// The other orders a series can be cut into, which the provider calls
+/// episode groups.
+#[derive(Debug, Deserialize)]
+struct RawOrders {
+    #[serde(default)]
+    results: Vec<RawOfferedOrder>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOfferedOrder {
+    id: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// One of those orders, season by season.
+#[derive(Debug, Deserialize)]
+struct RawOrder {
+    #[serde(default)]
+    groups: Vec<RawOrderPart>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOrderPart {
+    id: String,
+    /// The number of the season, nought for the specials.
+    order: i32,
+    #[serde(default)]
+    episodes: Vec<RawOrderedEpisode>,
+}
+
+/// Where an episode stands in that season, and where the provider's own
+/// order keeps it.
+#[derive(Debug, Deserialize)]
+struct RawOrderedEpisode {
+    #[serde(default)]
+    order: i32,
+    season_number: i32,
+    episode_number: i32,
+}
+
 /// One season, with the episodes under it.
 #[derive(Debug, Deserialize)]
 struct RawSeason {
@@ -1435,6 +1494,17 @@ fn details_from(raw: DetailsResponse, language: &str) -> Details {
                 episodes: season.episode_count,
             })
             .collect(),
+    }
+}
+
+/// One season of another order, its episodes first to last.
+fn order_part_from(raw: RawOrderPart) -> OrderPart {
+    let mut episodes = raw.episodes;
+    episodes.sort_by_key(|episode| episode.order);
+    OrderPart {
+        external_id: raw.id,
+        number: raw.order,
+        places: episodes.into_iter().map(|episode| (episode.season_number, episode.episode_number)).collect(),
     }
 }
 
@@ -1985,6 +2055,22 @@ mod tests {
         assert_eq!(dated.release_year, Some(2021));
         let undated = season("null");
         assert_eq!((undated.release_date, undated.release_year), (None, None));
+    }
+
+    #[test]
+    fn another_order_says_where_the_provider_keeps_each_of_its_episodes() {
+        let raw: RawOrder = serde_json::from_str(
+            r#"{"id": "5f", "name": "Seasons", "groups": [
+                {"id": "a2", "name": "Season 2", "order": 2, "episodes": [
+                    {"id": 8, "order": 1, "season_number": 1, "episode_number": 26, "name": "Second"},
+                    {"id": 7, "order": 0, "season_number": 1, "episode_number": 25}]}]}"#,
+        )
+        .expect("the answer parses");
+        let parts: Vec<_> = raw.groups.into_iter().map(order_part_from).collect();
+        assert_eq!(
+            parts,
+            [OrderPart { external_id: "a2".to_string(), number: 2, places: vec![(1, 25), (1, 26)] }]
+        );
     }
 
     #[test]
