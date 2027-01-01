@@ -24,7 +24,8 @@ function moved(hand: boolean) {
   document.documentElement.toggleAttribute("data-by-tab", !hand);
 }
 
-function typedIn(element: Element): boolean {
+/** Whether an element is one somebody types in. */
+export function typedIn(element: Element): boolean {
   return (
     element instanceof HTMLTextAreaElement ||
     element instanceof HTMLSelectElement ||
