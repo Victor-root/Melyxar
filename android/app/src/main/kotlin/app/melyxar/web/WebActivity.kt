@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -303,6 +304,11 @@ class WebActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         page.saveState(outState)
         outState.putBoolean(ENGINE_ACCEPTED, engineAccepted)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        barShades.touched()
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onUserLeaveHint() {

@@ -21,11 +21,14 @@ import app.melyxar.theme.relativeLight
  *
  * The page is drawn under both bars, and what is under them is anything: the
  * picture of the banner in whatever colours a film has, a list, a theme
- * somebody wrote. So the strip under each bar is looked at whenever the page
- * draws, at most a few times a second and once more when it settles, and the
- * icons take whichever of dark and light stands out more against it. Over a
- * film they are light, the film being drawn in a layer of its own that is not
- * looked at.
+ * somebody wrote. So the strip under each bar is looked at once the page has
+ * stopped moving, and the icons take whichever of dark and light stands out
+ * more against it. Over a film they are light, the film being drawn in a layer
+ * of its own that is not looked at.
+ *
+ * Never while it moves: a look holds the whole window still until the graphics
+ * card has handed the picture back, which is images lost in the middle of a
+ * scroll or of a sheet coming down.
  *
  * From Android 8, the first that lets an application look at its own window;
  * before it, the icons stay light.
@@ -33,14 +36,16 @@ import app.melyxar.theme.relativeLight
 class BarShades(private val activity: ComponentActivity, private val page: View) {
     private val beat = Handler(Looper.getMainLooper())
     private var film = false
-    private var waiting = false
-    private var lookedAt = 0L
+    private val pace = LookPace()
 
-    private val look = Runnable {
-        waiting = false
-        lookedAt = SystemClock.uptimeMillis()
-        if (!film && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            lookUnderTheBars()
+    private val look = object : Runnable {
+        override fun run() {
+            val wait = pace.waitMore(SystemClock.uptimeMillis())
+            if (wait > 0) {
+                beat.postDelayed(this, wait)
+            } else if (!film && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                lookUnderTheBars()
+            }
         }
     }
 
@@ -59,16 +64,12 @@ class BarShades(private val activity: ComponentActivity, private val page: View)
         }
     }
 
-    /** Looked at once the page has been still a moment, and never more often
-     *  than the pace below while it keeps moving. */
     private fun drawn() {
-        if (waiting) {
-            return
-        }
-        waiting = true
-        val sinceLast = SystemClock.uptimeMillis() - lookedAt
-        beat.postDelayed(look, maxOf(SETTLE_MS, LOOK_EVERY_MS - sinceLast))
+        pace.drawn(SystemClock.uptimeMillis())?.let { beat.postDelayed(look, it) }
     }
+
+    /** A finger is on the glass. */
+    fun touched() = pace.touched(SystemClock.uptimeMillis())
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun lookUnderTheBars() {
@@ -121,10 +122,60 @@ class BarShades(private val activity: ComponentActivity, private val page: View)
     }
 
     private companion object {
-        const val LOOK_EVERY_MS = 250L
-        const val SETTLE_MS = 120L
         const val LOOK_ACROSS = 24
         const val LOOK_DOWN = 4
+    }
+}
+
+/**
+ * When to look, told of every drawing of the page and of every touch: once it
+ * has been still a moment. A page that moves on by itself, a song's wave
+ * running, is looked at all the same a while after the last touch, and then
+ * ever more seldom for as long as it goes on. Times are in milliseconds, on
+ * any one clock.
+ */
+class LookPace {
+    private var waiting = false
+    private var movingSince = 0L
+    private var lastDrawn = 0L
+    private var patience = PATIENCE_MS
+
+    /** A finger is on the glass: what moves is most likely its doing. */
+    fun touched(now: Long) {
+        movingSince = now
+    }
+
+    /** The page was drawn: how long to wait before asking whether to look, or
+     *  nothing when somebody already waits to. */
+    fun drawn(now: Long): Long? {
+        lastDrawn = now
+        if (waiting) {
+            return null
+        }
+        waiting = true
+        movingSince = now
+        return STILL_MS
+    }
+
+    /** How much longer to wait before looking; nothing left, the look is on. */
+    fun waitMore(now: Long): Long {
+        val still = now - lastDrawn
+        if (still < STILL_MS && now - movingSince < patience) {
+            return STILL_MS - still
+        }
+        patience = if (still < STILL_MS) minOf(patience * 2, LONGEST_PATIENCE_MS) else PATIENCE_MS
+        waiting = false
+        return 0
+    }
+
+    private companion object {
+        /** How long without a drawing is a page that has stopped. */
+        const val STILL_MS = 150L
+
+        /** How long a page that never stops is left alone, at first and at
+         *  most: at first, longer than a page flung goes on by itself. */
+        const val PATIENCE_MS = 3_000L
+        const val LONGEST_PATIENCE_MS = 32_000L
     }
 }
 
