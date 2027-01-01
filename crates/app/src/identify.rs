@@ -283,7 +283,7 @@ where
                 }
             }
         }
-        let named = NamedSeries { id: one.id, title: &one.title, external_id: &one.external_id };
+        let named = NamedSeries { id: one.id, title: &one.title, external_id: &one.external_id, kind: library.kind };
         described += describe_parts(state, provider, named, language, Wanted::WhatIsMissing).await?;
         handle.advance(1).await;
     }
@@ -664,7 +664,12 @@ where
             place_what_was_numbered_across(state, library.id, work_id, &details.season_lengths)
                 .await?;
         }
-        let series = NamedSeries { id: work_id, title: &details.title, external_id: &details.external_id };
+        let series = NamedSeries {
+            id: work_id,
+            title: &details.title,
+            external_id: &details.external_id,
+            kind: library.kind,
+        };
         describe_parts(state, provider, series, language, Wanted::Everything).await?;
     }
     Ok(())
@@ -2926,6 +2931,67 @@ mod tests {
         let mut shelf = described(&["1x1 Tale 1.1"]);
         shelf.push(("2x1 Episode 1".to_string(), IdentificationState::Unidentified));
         assert_eq!(on_the_shelf(&state, &series).await, shelf);
+    }
+
+    #[tokio::test]
+    async fn the_title_a_file_carries_says_more_than_its_number() {
+        let (_kept, state, library, series) = state_with_series("Distant Signal", Some(2019)).await;
+        shelve(&state, &series, 1, 1..=5).await;
+        let held = state.database().parts_of_series(series.id, "tmdb").await.expect("read");
+        for (part, file) in held.iter().filter(|part| part.episode.is_some()).zip([
+            "Distant Signal - 1x01 - Cold Water.mkv",
+            // One number further than the provider, then told among its
+            // specials, then by a title nobody has, then by one two share.
+            "Distant Signal - 1x02 - The Long Nights.mkv",
+            "Distant Signal - 1x03 - A Winter Tale.mkv",
+            "Distant Signal - 1x04 - Nobody Knows.mkv",
+            "Distant Signal - 1x05 - Twice Told.mkv",
+        ]) {
+            let path = std::path::PathBuf::from("Distant Signal/Season 1").join(file);
+            state
+                .database()
+                .insert_source(part.id, library.roots[0].id, &path, 12, melyxar_core::time::now())
+                .await
+                .expect("file written down");
+        }
+        let mut provider = StandIn::new(
+            vec![candidate("42", "Distant Signal", Some(2019))],
+            vec![details("42", "Distant Signal", Some(2019))],
+        );
+        provider.seasons = vec![
+            a_season(1, &[(1, "Cold Water"), (2, "First Light"), (3, "The Long Night"), (4, "Last Light")]),
+            a_season(0, &[(7, "A Winter Tale"), (8, "Twice Told"), (9, "Twice Told")]),
+        ];
+        run(&state, &Arc::new(provider), &library).await;
+
+        let mut shelf =
+            described(&["1x1 Cold Water", "1x2 The Long Night", "1x3 A Winter Tale", "1x4 Last Light"]);
+        shelf.push(("1x5 Episode 5".to_string(), IdentificationState::Unidentified));
+        assert_eq!(on_the_shelf(&state, &series).await, shelf);
+    }
+
+    #[tokio::test]
+    async fn a_last_episode_told_in_one_is_both_of_those_the_files_hold() {
+        for (length, year, both) in [(96, 2019, true), (50, 2019, false), (96, melyxar_core::time::current_year(), false)] {
+            let (_kept, state, library, series) = state_with_series("Distant Signal", Some(2019)).await;
+            shelve(&state, &series, 1, 1..=4).await;
+            let mut season = a_plain_season(1, 1..=3);
+            season.episodes[2].runtime = Some(melyxar_core::time::Millis::new(length * 60_000));
+            season.episodes[2].release_year = Some(year);
+            let mut provider = StandIn::new(
+                vec![candidate("42", "Distant Signal", Some(2019))],
+                vec![details("42", "Distant Signal", Some(2019))],
+            );
+            provider.seasons = vec![season];
+            run(&state, &Arc::new(provider), &library).await;
+
+            let shelf = on_the_shelf(&state, &series).await;
+            let wanted = match both {
+                true => ("1x4 Tale 1.3".to_string(), IdentificationState::Identified),
+                false => ("1x4 Episode 4".to_string(), IdentificationState::Unidentified),
+            };
+            assert_eq!(shelf.last(), Some(&wanted), "{length} minutes, in {year}");
+        }
     }
 
     #[tokio::test]

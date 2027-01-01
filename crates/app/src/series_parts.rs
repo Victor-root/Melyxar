@@ -4,15 +4,18 @@
 //! own, and the files carry the numbers of whoever named them. What is told
 //! apart here is which episode of the provider each file holds: the one of the
 //! same number, or, when the files plainly follow another order the provider
-//! knows of, the one that order names.
+//! knows of, the one that order names, and above all the one whose title the
+//! file carries.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use melyxar_core::id::WorkId;
+use melyxar_core::library::LibraryKind;
 use melyxar_core::work::IdentificationState;
 use melyxar_database::numbering::SeriesPart;
-use melyxar_metadata::orders::{fits_whole, place_in, the_one_followed, worth_reading, Place};
+use melyxar_library::naming::{how_alike, matchable_title, LibrarySigns};
+use melyxar_metadata::orders::{fits_whole, place_in, recounted, the_one_followed, without_a_gap, worth_reading, Place};
 use melyxar_metadata::{Details, EpisodeDetails, MetadataProvider, OrderPart, ProviderError, SeasonDetails};
 
 use crate::identify::to_record;
@@ -24,6 +27,14 @@ const SPECIALS: i32 = 0;
 /// How many orders are read for one series before giving up on finding the
 /// one its files follow.
 const ORDERS_READ: usize = 6;
+
+/// How much longer than the others the last episode of a season runs when the
+/// provider counts two as one.
+const AS_LONG_AS_TWO: f64 = 1.75;
+
+/// How alike a title has to be to the one an episode was given by its number
+/// for the two to be one title written by two hands.
+const THE_SAME_TITLE: f64 = 0.5;
 
 /// How many episodes a line of the log names before it only counts them.
 const EPISODES_NAMED: usize = 40;
@@ -45,6 +56,8 @@ pub(crate) struct NamedSeries<'a> {
     pub title: &'a str,
     /// What the provider calls it.
     pub external_id: &'a str,
+    /// What its library holds, which decides how its files are read.
+    pub kind: LibraryKind,
 }
 
 /// What the provider answered about one of its seasons.
@@ -91,6 +104,62 @@ impl<P: MetadataProvider> Seasons<'_, P> {
 
     fn episode(&self, (season, number): Place) -> Option<&EpisodeDetails> {
         self.season(season)?.episodes.iter().find(|episode| episode.episode_number == number)
+    }
+
+    /// Every episode read so far, with the words of its title.
+    fn titles(&self) -> Vec<(Place, Vec<String>)> {
+        self.read
+            .values()
+            .filter_map(|season| match season {
+                Season::Described(season) => Some(season),
+                Season::NotThere | Season::Unread => None,
+            })
+            .flat_map(|season| {
+                season.episodes.iter().filter_map(|episode| {
+                    let words = matchable_title(episode.name.as_deref()?);
+                    Some(((season.season_number, episode.episode_number), words))
+                })
+            })
+            .collect()
+    }
+
+    /// The last episode of a season the provider counts once where the files
+    /// count two: the one before `held`, running as long as two of the others.
+    ///
+    /// Only one of a year gone by: a season still coming out may simply have
+    /// an episode more than the provider has heard of.
+    fn told_in_one_with(&self, held: Place) -> Option<Place> {
+        let before = (held.0, held.1 - 1);
+        let last = self.episode(before)?;
+        let others = &self.season(held.0)?.episodes;
+        let mut lengths: Vec<i64> = others
+            .iter()
+            .filter(|other| other.episode_number != last.episode_number)
+            .filter_map(|other| Some(other.runtime?.get()))
+            .collect();
+        lengths.sort_unstable();
+        let usual = *lengths.get(lengths.len() / 2)?;
+        let is_the_last = others.iter().all(|other| other.episode_number <= before.1);
+        let is_long = last.runtime?.get() as f64 >= usual as f64 * AS_LONG_AS_TWO;
+        let is_over = last.release_year? < melyxar_core::time::current_year();
+        (is_the_last && is_long && is_over).then_some(before)
+    }
+
+    /// Every season of the provider counted from one, or nothing when one of
+    /// them cannot be.
+    async fn all_counted_from_one(&mut self) -> Option<Vec<OrderPart>> {
+        let mut last = 0;
+        loop {
+            self.read(last + 1).await;
+            if self.season(last + 1).is_none_or(|season| season.episodes.is_empty()) {
+                break;
+            }
+            last += 1;
+        }
+        let mut counted = self.counted_from_one();
+        counted.retain(|part| part.number <= last);
+        counted.sort_by_key(|part| part.number);
+        (!self.one_went_unread() && i32::try_from(counted.len()) == Ok(last)).then_some(counted)
     }
 
     fn one_went_unread(&self) -> bool {
@@ -179,10 +248,24 @@ where
     // Where each part is kept by the provider, whose seasons have to be read
     // before any of it can be written down.
     let counted = seasons.counted_from_one();
-    let places: Vec<Option<Place>> =
+    let mut places: Vec<Option<Place>> =
         parts.iter().map(|part| place_of(part, &seasons, &followed, &counted)).collect();
     for (season, _) in places.iter().flatten() {
         seasons.read(*season).await;
+    }
+    let titles: Vec<Option<Vec<String>>> = parts.iter().map(|part| title_on_disk(part, series.kind)).collect();
+    // An episode shown between two seasons is numbered after one of them on
+    // the disk, and kept among the specials by the provider.
+    if places.iter().zip(&titles).any(|(place, title)| {
+        title.is_some() && place.is_none_or(|place| seasons.episode(place).is_none())
+    }) {
+        seasons.read(SPECIALS).await;
+    }
+    let known = seasons.titles();
+    for (place, title) in places.iter_mut().zip(&titles) {
+        if let Some(titled) = title.as_ref().and_then(|title| place_by_title(title, *place, &known)) {
+            *place = Some(titled);
+        }
     }
     for part in &parts {
         if let Some((season, _)) = followed.of(part.season).and_then(|order| place_in(order, (part.season, 1))) {
@@ -291,11 +374,15 @@ async fn orders_followed<P: MetadataProvider>(
         // The specials go with the rest when that order has some.
         followed.specials = cut.iter().any(|part| part.number == SPECIALS).then(|| cut.clone());
         followed.seasons = Some(cut);
-    } else {
+    } else if unknown > 0 {
         let counted = seasons.counted_from_one();
-        if unknown > 0 && fits_whole(&counted, &held) {
-            followed.seasons = Some(counted);
-        }
+        followed.seasons = match fits_whole(&counted, &held) {
+            true => Some(counted),
+            false if without_a_gap(&held) => {
+                seasons.all_counted_from_one().await.and_then(|parts| recounted(&parts, &held))
+            }
+            false => None,
+        };
     }
     if followed.specials.is_none() {
         followed.specials = the_one_followed(read, &specials, unknown_specials).map(|(_, cut)| cut);
@@ -318,8 +405,39 @@ fn place_of<P: MetadataProvider>(
     }
     match followed.of(part.season) {
         Some(order) => place_in(order, held),
-        None => seasons.episode(held).map(|_| held),
+        None => seasons.episode(held).map(|_| held).or_else(|| seasons.told_in_one_with(held)),
     }
+}
+
+/// The words of the title the file of an episode carries after its number,
+/// for a file holding that episode alone.
+fn title_on_disk(part: &SeriesPart, kind: LibraryKind) -> Option<Vec<String>> {
+    let path = part.relative_path.as_deref()?;
+    let year = melyxar_core::time::current_year();
+    let read = melyxar_library::episode::read_path(path, kind, year, &LibrarySigns::default())?.episode;
+    if read.holds_several() {
+        return None;
+    }
+    let words = matchable_title(&read.title?);
+    // `Episode 12` is the number over again.
+    let says_something = words.first().is_some_and(|word| !matches!(word.as_str(), "episode" | "episodes"))
+        && words.iter().any(|word| word.chars().any(char::is_alphabetic));
+    says_something.then_some(words)
+}
+
+/// The one episode of the provider that carries the title of a file, when it
+/// is not the one its number gave.
+///
+/// The number is what two catalogues disagree about, and the title is what
+/// whoever named the file was looking at.
+fn place_by_title(title: &[String], numbered: Option<Place>, known: &[(Place, Vec<String>)]) -> Option<Place> {
+    let by_number = known.iter().find(|(place, _)| Some(*place) == numbered);
+    if by_number.is_some_and(|(_, words)| how_alike(words, title) >= THE_SAME_TITLE) {
+        return None;
+    }
+    let mut carrying = known.iter().filter(|(_, words)| how_alike(words, title) >= 1.0);
+    // Two of the same name settle nothing.
+    carrying.next().filter(|_| carrying.next().is_none()).map(|(place, _)| *place)
 }
 
 /// What is written of a season: what the provider says of its own, or, for one

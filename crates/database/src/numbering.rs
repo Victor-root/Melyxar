@@ -58,6 +58,8 @@ pub struct SeriesPart {
     pub identification: IdentificationState,
     /// What the provider calls it, once it has described it.
     pub external_id: Option<String>,
+    /// One of its files, for an episode that has any.
+    pub relative_path: Option<PathBuf>,
 }
 
 /// A series already named some parts of which are not described yet.
@@ -169,7 +171,9 @@ impl Database {
                    JOIN works episode ON episode.parent_id = season.id
                   WHERE season.parent_id = ?1 AND season.ordinal IS NOT NULL
                     AND episode.kind = 'episode' AND episode.ordinal IS NOT NULL)
-             SELECT parts.*, e.external_id
+             SELECT parts.*, e.external_id,
+                    (SELECT min(s.relative_path) FROM media_sources s
+                      WHERE s.work_id = parts.id AND s.missing_since IS NULL) AS relative_path
                FROM parts
                LEFT JOIN work_external_ids e ON e.work_id = parts.id AND e.provider = ?2
               ORDER BY season, episode",
@@ -189,6 +193,7 @@ impl Database {
                 identification: IdentificationState::parse(&row.try_get::<String, _>("identification")?)
                     .ok_or_else(|| DatabaseError::Corrupt("identification state".to_string()))?,
                 external_id: row.try_get("external_id")?,
+                relative_path: row.try_get::<Option<String>, _>("relative_path")?.map(PathBuf::from),
             })
         })
         .collect()
@@ -587,6 +592,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(1, None, false, Some("43")), (1, Some(1), true, None), (1, Some(2), true, None)]
         );
+        assert_eq!(parts[0].relative_path, None);
+        assert_eq!(parts[2].relative_path, Some(PathBuf::from("Amber Field - 2.mkv")));
 
         // One nobody knew is only worth asking about again when what is
         // missing is asked for.

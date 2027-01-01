@@ -10,6 +10,8 @@
 //! A wrong title is worse than none, so an order is only taken on evidence:
 //! what the files hold has to fit it better than it fits the provider's own.
 
+use std::collections::BTreeSet;
+
 /// A season and an episode of it.
 pub type Place = (i32, i32);
 
@@ -108,6 +110,47 @@ pub fn the_one_followed(
         .map(|(_, order, parts)| (order, parts))
 }
 
+/// Whether the files hold every episode from the very first, each season
+/// following the one before, as far as their numbers tell.
+pub fn without_a_gap(held: &[Place]) -> bool {
+    let held: BTreeSet<Place> = held.iter().copied().collect();
+    let mut expected = (1, 1);
+    held.iter().all(|place| {
+        let follows = *place == expected || expected != (1, 1) && *place == (expected.0 + 1, 1);
+        expected = (place.0, place.1 + 1);
+        follows
+    })
+}
+
+/// The seasons of the files, cut out of the provider's by counting: both hold
+/// the same number of episodes, neither with one missing, so the first of one
+/// is the first of the other down to the last. `parts` are all the seasons of
+/// the provider, in order.
+pub fn recounted(parts: &[OrderPart], held: &[Place]) -> Option<Vec<OrderPart>> {
+    if !without_a_gap(held) {
+        return None;
+    }
+    let held: BTreeSet<Place> = held.iter().copied().collect();
+    let places: Vec<(&OrderPart, Place)> =
+        parts.iter().flat_map(|part| part.places.iter().map(move |place| (part, *place))).collect();
+    if places.len() != held.len() {
+        return None;
+    }
+
+    let mut cut: Vec<OrderPart> = Vec::new();
+    for ((season, _), (part, place)) in held.into_iter().zip(places) {
+        match cut.last_mut().filter(|last| last.number == season) {
+            Some(last) => last.places.push(place),
+            None => cut.push(OrderPart {
+                external_id: format!("{}/{season}", part.external_id),
+                number: season,
+                places: vec![place],
+            }),
+        }
+    }
+    Some(cut)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,6 +204,28 @@ mod tests {
         // Of two as good, the likeliest.
         let equals = vec![(order("TVDB Order"), cut(&[24, 12])), (order("Seasons"), cut(&[24, 23]))];
         assert_eq!(the_one_followed(equals, &files, 10).expect("one fits").0.name, "TVDB Order");
+    }
+
+    #[test]
+    fn a_whole_series_cut_into_other_seasons_is_counted_off() {
+        let provider = [
+            OrderPart { external_id: "a".to_string(), number: 1, places: (1..=6).map(|episode| (1, episode)).collect() },
+            OrderPart { external_id: "b".to_string(), number: 2, places: (1..=6).map(|episode| (2, episode)).collect() },
+        ];
+        let cut = recounted(&provider, &held(&[(1, 4), (2, 4), (3, 4)])).expect("both hold twelve");
+        assert_eq!(place_in(&cut, (1, 4)), Some((1, 4)));
+        assert_eq!(place_in(&cut, (2, 1)), Some((1, 5)));
+        assert_eq!(place_in(&cut, (2, 3)), Some((2, 1)));
+        assert_eq!(place_in(&cut, (3, 4)), Some((2, 6)));
+        assert_eq!(cut.iter().map(|part| part.external_id.as_str()).collect::<Vec<_>>(), ["a/1", "a/2", "b/3"]);
+
+        // One missing, and nobody knows from where on everything is shifted.
+        assert!(recounted(&provider, &held(&[(1, 4), (2, 4), (3, 3)])).is_none());
+        let mut with_a_hole = held(&[(1, 4), (2, 4), (3, 5)]);
+        with_a_hole.retain(|place| *place != (2, 2));
+        assert!(recounted(&provider, &with_a_hole).is_none());
+        let from_the_second: Vec<_> = held(&[(1, 6), (2, 6)]).iter().map(|place| (place.0 + 1, place.1)).collect();
+        assert!(recounted(&provider, &from_the_second).is_none());
     }
 
     #[test]
