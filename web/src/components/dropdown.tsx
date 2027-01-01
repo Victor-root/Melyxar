@@ -1,45 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDownIcon } from "../icons";
-import { whenIdle } from "../idle";
 import { useBackClosesIt } from "./back-closes";
-
-/** How long a sheet takes to go back up, as the style sheet draws it. */
-const LEAVES_IN_MS = 200;
-
-/** Whether a sheet has been opened since the application started. */
-let sheetDrawn = false;
-
-/** How long each sheet is drawn unseen, ahead of the one somebody opens: long
- *  enough for the graphics chip to finish what it has never done. */
-const REHEARSAL_MS = 1200;
-
-/** When the graphics chip is free of the sheets being drawn ahead of time. */
-let chipFreeAt = 0;
-
-/**
- * Has `begin` called once the application is idle, and `end` a moment later,
- * one sheet after the other: two together would ask of the chip what each
- * asks alone. The returned function calls it all off.
- */
-function rehearse(begin: () => void, end: () => void): () => void {
-  let later: number | undefined;
-  let ended: number | undefined;
-  const book = () => {
-    const wait = Math.max(0, chipFreeAt - performance.now());
-    chipFreeAt = performance.now() + wait + REHEARSAL_MS;
-    later = window.setTimeout(() => {
-      begin();
-      ended = window.setTimeout(end, REHEARSAL_MS);
-    }, wait);
-  };
-  const notYet = whenIdle(book, 3000);
-  return () => {
-    notYet();
-    window.clearTimeout(later);
-    window.clearTimeout(ended);
-  };
-}
+import { useDrawnFirst, useMadeReady } from "./made-ready";
+import { LEAVES_IN_MS, TopSheet } from "./top-sheet";
 
 /**
  * A word that opens a short list under it.
@@ -55,6 +19,9 @@ function rehearse(begin: () => void, end: () => void): () => void {
  * page from in there frosts the inside of its own piece, which is nothing
  * at all, and comes out as clear glass over whatever film is playing
  * underneath. Outside it, there is a page behind it to frost.
+ *
+ * On a phone the few that hold more than short lines are a sheet let down
+ * from the top of the screen instead (see `top-sheet.tsx`).
  */
 export function Dropdown({
   label,
@@ -62,7 +29,7 @@ export function Dropdown({
   reachable,
   icon,
   listClassName,
-  placed = true,
+  sheet,
   onOpen,
   children,
 }: {
@@ -77,32 +44,31 @@ export function Dropdown({
   icon?: string;
   /** What the list is, for one that holds more than short lines. */
   listClassName?: string;
-  /** Whether the list is put under what opened it. Said no where the style
-   *  sheet places it itself, as a sheet over the whole width on a phone. */
-  placed?: boolean;
+  /** The title of the sheet the list is, where it is one rather than a list
+   *  under what opened it, and what is drawn before that title. */
+  sheet?: { title: string; before?: React.ReactNode };
   /** Told each time the list is opened. */
   onOpen?: () => void;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const firstSheet = useRef(false);
-  /* This sheet, drawn unseen once the application is idle. */
-  const [rehearsing, setRehearsing] = useState(false);
-  const rehearsed = useRef(false);
+  const [ready, makeReady, onceReady] = useMadeReady();
   const holder = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  /** Where the list goes: under what opened it, and ending where it ends. */
-  const [under, setUnder] = useState({ top: 0, right: 0 });
+  /** Where the list goes: under what opened it, and ending where it ends; and
+   *  how tall it may be, down to the foot of the window or to the keyboard. */
+  const [under, setUnder] = useState({ top: 0, right: 0, room: 0 });
   /* A sheet goes the way it came. A list under its word just goes. */
+  const isSheet = sheet !== undefined;
   const shut = useCallback(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (placed || still) {
-      setOpen(false);
-    } else {
+    if (isSheet && !still) {
       setLeaving(true);
+    } else {
+      setOpen(false);
     }
-  }, [placed]);
+  }, [isSheet]);
   useBackClosesIt(shut, open);
 
   useEffect(() => {
@@ -116,46 +82,28 @@ export function Dropdown({
     return () => window.clearTimeout(gone);
   }, [leaving]);
 
-  /* The first time a sheet is drawn makes the graphics chip do work it has
-     never done, a quarter of a second of it on a modest machine, and the
-     sheet stuttered through it as it came down. So each one is drawn once
-     ahead of time, unseen and out of reach, when the application has nothing
-     else to do: the one somebody opens then finds that work already done. */
-  useEffect(() => {
-    if (placed || rehearsed.current) {
-      return;
-    }
-    const call = rehearse(
-      () => {
-        rehearsed.current = true;
-        setRehearsing(true);
-      },
-      () => setRehearsing(false),
-    );
-    return () => {
-      call();
-      setRehearsing(false);
-    };
-  }, [placed]);
+  useDrawnFirst(list, open && !isSheet);
 
   /* Measured when it opens and again if the window changes shape. The bar it
      hangs from is fixed to the window, so a page scrolled underneath moves
      nothing here. A sheet is placed by the style sheet, and measuring it
      would only make the page lay itself out a second time as it opens. */
   useLayoutEffect(() => {
-    if (!open || !placed) {
+    if (!open || isSheet) {
       return;
     }
     const place = () => {
       const it = holder.current?.getBoundingClientRect();
       if (it) {
-        setUnder({ top: it.bottom + 6, right: Math.max(window.innerWidth - it.right, 0) });
+        const top = it.bottom + 6;
+        const seen = window.visualViewport?.height ?? window.innerHeight;
+        setUnder({ top, right: Math.max(window.innerWidth - it.right, 0), room: seen - top - 12 });
       }
     };
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [open, placed]);
+  }, [open, isSheet]);
 
   useEffect(() => {
     if (!open) {
@@ -190,67 +138,65 @@ export function Dropdown({
     }
   }, [reachable]);
 
-  const unseen = rehearsing && !open && !placed;
-
   return (
     <div className={`header-menu${className ? ` ${className}` : ""}`} ref={holder}>
       <button
         type="button"
-        className={`${icon ? "header-icon" : "header-link"}${open ? " header-link-on" : ""}`}
+        /* Under its own sheet, what opened it is out of sight: lit there, the
+           bar would be drawn again for nobody as the sheet comes down. */
+        className={`${icon ? "header-icon" : "header-link"}${open && !isSheet ? " header-link-on" : ""}`}
         aria-expanded={open}
         aria-label={icon}
         title={icon}
         tabIndex={reachable ? undefined : -1}
+        onPointerDown={isSheet && !open ? makeReady : undefined}
         onClick={() => {
           if (open) {
             shut();
           } else {
             onOpen?.();
-            firstSheet.current = !placed && !sheetDrawn;
-            sheetDrawn = sheetDrawn || !placed;
-            setOpen(true);
+            if (isSheet) {
+              onceReady(() => setOpen(true));
+            } else {
+              setOpen(true);
+            }
           }
         }}
       >
         {label}
         {!icon && <ChevronDownIcon size={15} />}
       </button>
-      {(open || unseen) &&
+      {sheet ? (
+        <TopSheet
+          ref={list}
+          at={open ? (leaving ? "leaving" : "down") : ready ? "ready" : undefined}
+          title={sheet.title}
+          before={sheet.before}
+          className={listClassName}
+          onShut={shut}
+        >
+          {children}
+        </TopSheet>
+      ) : (
+        open &&
         createPortal(
-          <>
-            {/* The page dimmed behind a sheet, on a layer of its own: part
-                of the sheet, it would be moved with it at every image. */}
-            {!placed && (
-              <div
-                className="top-sheet-over"
-                data-leaving={leaving || undefined}
-                data-unseen={unseen || undefined}
-              />
-            )}
-            <div
-              className={`header-menu-list${listClassName ? ` ${listClassName}` : ""}`}
-              ref={list}
-              data-leaving={leaving || undefined}
-              data-first={firstSheet.current || undefined}
-              data-unseen={unseen || undefined}
-              inert={unseen || undefined}
-              style={placed ? { top: under.top, right: under.right } : undefined}
-              /* A press in the list leaves the focus where it was. Drawn at
-                 the end of the page, the list is outside what opened it, and
-                 a press taking the focus there read as leaving: the search
-                 field, empty, folded away with its scope list under the hand
-                 choosing from it. */
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={shut}
-            >
-              {children}
-            </div>
-          </>,
+          <div
+            className={`header-menu-list${listClassName ? ` ${listClassName}` : ""}`}
+            ref={list}
+            style={{ top: under.top, right: under.right, maxHeight: under.room }}
+            /* A press in the list leaves the focus where it was. Drawn at
+               the end of the page, the list is outside what opened it, and
+               a press taking the focus there read as leaving: the search
+               field, empty, folded away with its scope list under the hand
+               choosing from it. */
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={shut}
+          >
+            {children}
+          </div>,
           document.body,
-          /* Opened over the one being drawn unseen, it is a new sheet, which
-             comes down from the top and not from wherever that one got to. */
-          unseen ? "unseen" : "open",
-        )}
+        )
+      )}
     </div>
   );
 }

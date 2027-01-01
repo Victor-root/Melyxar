@@ -92,6 +92,16 @@
   :root {
     /* What is kept round a sliding piece of glass for its glow. */
     --glass-glow-room: 30px;
+    /* How glass that was clear while something moved goes back to blurring:
+       once that is about over. */
+    --frosts: 200ms linear 120ms;
+    /* What is kept under a sheet, whose glow reaches further. */
+    --sheet-glow-room: 64px;
+    /* A sheet sets off gently and gathers speed as it goes: as tall as the
+       screen nearly, it would otherwise cover a fifth of it from one image to
+       the next, which reads as a jolt with no image missing. */
+    --sheet-comes: 300ms cubic-bezier(0.3, 0.1, 0.2, 1);
+    --sheet-goes: 200ms cubic-bezier(0.4, 0.1, 0.7, 0.6);
     --header-edge: 12px;
     --header-lift: 0px;
     --header-height: calc(var(--header-piece) + 2 * var(--header-edge) + var(--safe-top));
@@ -261,15 +271,10 @@
     width: 26px;
   }
 
-  /* A finger leaves the hover behind where it pressed: closed again, a
-     button of the bar goes back to its own colour rather than staying lit.
-     It is lit for as long as what it opened is open. */
-  .header-icon:hover:not(:disabled):not(.header-link-on) {
+  /* A finger leaves the hover behind where it pressed: a button of the bar
+     goes back to its own colour rather than staying lit. */
+  .header-icon:hover:not(:disabled) {
     color: var(--text);
-  }
-
-  .header-icon.header-link-on {
-    color: var(--accent-bright);
   }
 
   .header-link:hover:not(.header-link-on):not(.active) {
@@ -288,13 +293,20 @@
 
 
   /*
-   * The glass and the rim that slide stand on layers of their own for good:
-   * promoted only as they start to move, the rim was drawn again at every
-   * step of the way, three times the work of the graphics card.
+   * What slides and what fades in the bar stands on layers of its own for
+   * good: promoted only as it starts to move, the rim was drawn again at
+   * every step of the way, three times the work of the graphics card. The
+   * glass says both, though it only slides: kept out of the blurring or put
+   * back to it, as under a sheet, it is then not drawn again.
    */
+  .header-start,
   .header-glass-run,
-  .header-rim-run > .glass-rim {
-    will-change: transform;
+  .music-tabs-glass-run {
+    will-change: transform, opacity;
+  }
+
+  .header-buttons {
+    will-change: opacity;
   }
 
   /*
@@ -316,7 +328,8 @@
     left: calc(var(--header-edge) + var(--safe-left));
     transition:
       opacity 200ms var(--ease),
-      transform 340ms var(--ease);
+      transform 340ms var(--ease),
+      backdrop-filter var(--frosts);
   }
 
   .header-inner:has(.header-side:not([data-folded])) .header-start {
@@ -362,75 +375,90 @@
     border-radius: var(--radius-pill) 0 0 var(--radius-pill);
     border-width: 0;
     box-shadow: none;
-    transition: transform 340ms var(--ease);
+    transition:
+      opacity 200ms var(--ease),
+      transform 340ms var(--ease),
+      backdrop-filter var(--frosts);
   }
 
   .header-side[data-folded] .header-glass-run {
     transform: translateX(calc(100% - var(--header-folded, 100%)));
   }
 
-  /* The line and the glow of the glass, drawn over it in a layer of their
-     own by two pieces: the one along the run, which slides with it, and the
-     round end's. Each runs on well past where they meet, so that its glow is
-     whole there, and the two are blended across a few pixels and added
-     rather than laid one over the other: cut where they met, each piece had
-     an edge of its own, and at some screen densities the two edges showed as
-     a line across the glow. */
-  .header-rim {
-    display: block;
+  /* The line and the glow of a piece of glass that slides, drawn over it in
+     two pieces (see rims.tsx). They meet at `--rims-meet`, by which both are
+     placed: written another way for each, the two lengths can round to two
+     pixels, and a line shows across the glow. Both are on layers of their
+     own, the one that never moves as well: a layer is laid on whole pixels
+     where the rest is drawn between two, and their lines would miss one
+     another by one. */
+  .rims {
     position: absolute;
     inset: calc(-1px - var(--glass-glow-room));
-    isolation: isolate;
     pointer-events: none;
   }
 
-  .header-rim > span {
+  .rims > span {
     position: absolute;
-    inset: 0;
-    mix-blend-mode: plus-lighter;
+    top: 0;
+    bottom: 0;
+    overflow: clip;
   }
 
-  .header-rim .glass-rim {
+  .rims-start {
+    left: 0;
+    width: var(--rims-meet);
+  }
+
+  .rims-end {
+    left: var(--rims-meet);
+    right: 0;
+  }
+
+  .rims .glass-rim {
     position: absolute;
     top: var(--glass-glow-room);
     bottom: var(--glass-glow-room);
+    will-change: transform;
   }
 
-  .header-rim-run {
-    mask-image: linear-gradient(
-      to right,
-      #000 calc(100% - var(--glass-glow-room) - var(--header-piece) / 2 - 8px),
-      transparent calc(100% - var(--glass-glow-room) - var(--header-piece) / 2)
-    );
-  }
-
-  .header-rim-run > .glass-rim {
+  .rims-start > .glass-rim {
     left: var(--glass-glow-room);
-    width: calc(100% - var(--glass-glow-room));
     border-right-width: 0;
     border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  }
+
+  .rims-end > .glass-rim {
+    right: var(--glass-glow-room);
+    border-left-width: 0;
+    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  }
+
+  /* The two meet where the round end begins. */
+  .header-rim {
+    --rims-meet: calc(100% - var(--glass-glow-room) - var(--header-piece) / 2);
+    display: block;
+  }
+
+  /* The one along the run slides with it. A little shorter than the piece, and
+     its glow cut at the end that is never seen, so as to be no wider than the
+     screen: it would else be drawn in two halves, the second only as it comes
+     in, in the middle of the slide. */
+  .header-rim > .rims-start > .glass-rim {
+    --shorter: 6px;
+    width: calc(100% + var(--header-piece) / 2 - var(--glass-glow-room) - var(--shorter));
+    clip-path: inset(
+      calc(-1 * var(--glass-glow-room)) 0 calc(-1 * var(--glass-glow-room)) calc(-1 * var(--glass-glow-room))
+    );
     transition: transform 340ms var(--ease);
   }
 
-  .header-side[data-folded] .header-rim-run > .glass-rim {
-    transform: translateX(
-      calc(100% - var(--glass-glow-room) - var(--header-folded, calc(100% - var(--glass-glow-room))))
-    );
+  .header-side[data-folded] .rims-start > .glass-rim {
+    transform: translateX(calc(100% + var(--shorter) - var(--header-folded, 100%)));
   }
 
-  .header-rim-end {
-    mask-image: linear-gradient(
-      to right,
-      transparent calc(100% - var(--glass-glow-room) - var(--header-piece) / 2 - 8px),
-      #000 calc(100% - var(--glass-glow-room) - var(--header-piece) / 2)
-    );
-  }
-
-  .header-rim-end > .glass-rim {
-    right: var(--glass-glow-room);
+  .header-rim > .rims-end > .glass-rim {
     width: calc(var(--header-piece) / 2 + 2 * var(--glass-glow-room));
-    border-left-width: 0;
-    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
   }
 
   /* The buttons stand in the band whether shown or not, and come and go by
@@ -439,6 +467,7 @@
     display: block;
     flex: 1 1 0;
     min-width: 0;
+    overflow: clip;
     transition: opacity var(--quick) var(--ease) 120ms;
   }
 
@@ -449,6 +478,13 @@
     transition:
       opacity var(--quick) var(--ease),
       visibility 0s linear var(--quick);
+  }
+
+  /* Drawn while the finger is on the arrow (see made-ready.ts). */
+  .header-side[data-folded][data-ready] .header-buttons {
+    opacity: 0.004;
+    visibility: visible;
+    transition: none;
   }
 
   .header-buttons-track {
@@ -462,12 +498,96 @@
     overflow-y: hidden;
     scrollbar-width: none;
     overscroll-behavior-x: contain;
+    transition: opacity var(--quick) var(--ease);
+    will-change: opacity;
   }
 
   .header-buttons-track::-webkit-scrollbar {
     display: none;
   }
 
+  /*
+   * The field stands over the whole run of the buttons, which cuts it at both
+   * ends. It slides out of its magnifier as they fade, and back into it as they
+   * return, and nothing is laid out again on the way: growing in the row and
+   * pushing them along, as it does on a wide window, it had the bar laid out
+   * and drawn again at every step, and a phone showed one image of it in three.
+   */
+  .header-buttons[data-searching] > .header-buttons-track {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--quick) var(--ease),
+      visibility 0s linear var(--quick);
+  }
+
+  .search {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+    opacity: 0;
+    transform: translateX(var(--search-from, 0px));
+    pointer-events: none;
+    transition:
+      opacity var(--quick) var(--ease),
+      transform 240ms var(--ease),
+      visibility 0s linear 240ms;
+    will-change: transform, opacity;
+  }
+
+  .search[data-ready] {
+    visibility: visible;
+    opacity: 0.004;
+    transition: none;
+  }
+
+  .search.search-open {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    transition:
+      opacity var(--quick) var(--ease),
+      transform 240ms var(--ease);
+  }
+
+  .search input {
+    flex: 1 1 0;
+    width: auto;
+    opacity: 1;
+    transition: none;
+  }
+
+  .search .search-scope {
+    border-left-color: var(--border);
+  }
+
+  .search .search-scope > .header-link {
+    gap: 4px;
+    max-width: none;
+    padding: 0 9px;
+    opacity: 1;
+    transition: none;
+  }
+
+  .search-scope > .header-link > svg:not(:last-child) {
+    display: block;
+  }
+
+  .search-scope-name {
+    display: none;
+  }
+
+  .quick-search {
+    width: calc(100vw - 2 * var(--header-edge) - var(--safe-left) - var(--safe-right));
+  }
+
+  /* On a layer from the start, or what was drawn beforehand is drawn again as
+     it starts to move. */
+  .header-menu-list,
+  .quick-search {
+    will-change: transform, opacity;
+  }
 
   /* The way back takes no more room from the edge than the other pieces. */
   .header-start-back {
@@ -584,55 +704,117 @@
   }
 
   /*
-   * The notifications as a sheet let down from the top of the screen, over
-   * the whole width, as a phone's own do: a title with the way out above, the
-   * list under it that scrolls, and a handle at the foot that is pulled up.
-   * What is behind it is dimmed.
+   * Covered by a sheet from the first image of its way down to the last of its
+   * way up, the bar blurs nothing meanwhile: a blur is worked out again at
+   * every image whatever moves over it, and the two of the bar took a modest
+   * phone longer than all the rest of the screen. The glass frosts over again
+   * once the sheet has gone.
+   */
+  :root[data-under-a-sheet] :is(.header-start, .header-glass-run, .music-tabs-glass-run) {
+    backdrop-filter: none;
+    transition: none;
+  }
+
+  /*
+   * The tabs of a page roll out over the whole band, and the bar gives way to
+   * them meanwhile. Its glass is clear from the first image of it, for the same
+   * reason: with the one that grows over them, three pieces blurred the page at
+   * every image.
+   */
+  :is(.header-rim, .header-account, .header-icon.header-fold) {
+    transition: opacity 200ms var(--ease);
+  }
+
+  :root[data-tabs-out]
+    :is(.header-start, .header-glass-run, .header-rim, .header-side > :not(.header-glass, .header-rim)) {
+    opacity: 0;
+  }
+
+  :root[data-tabs-out] :is(.header-start, .header-glass-run) {
+    backdrop-filter: none;
+    transition: opacity 200ms var(--ease);
+  }
+
+  /*
+   * A sheet let down from the top of the screen, over the whole width, as a
+   * phone's own notifications are: a title with the way out above, what it
+   * holds, which scrolls, and a handle at the foot that is pulled up. What is
+   * behind it is dimmed.
+   *
+   * It waits hidden, is drawn in place and unseen while a finger is on what
+   * opens it, and is then only moved (see top-sheet.tsx). So it is kept
+   * cheap to draw: as wide as the screen and no wider, its glow and its shadow
+   * laid under its foot alone, where they show, and nothing in it cut to its
+   * round corners, what scrolls standing between the head and the handle.
    */
   .top-sheet {
     position: fixed;
     z-index: 111;
     top: 0;
-    right: -1px;
-    left: -1px;
+    right: 0;
+    left: 0;
+    visibility: hidden;
+    pointer-events: none;
+    will-change: transform, opacity;
+  }
+
+  .top-sheet[data-at] {
+    visibility: visible;
+  }
+
+  .top-sheet[data-at="ready"] {
+    opacity: 0.004;
+  }
+
+  .top-sheet[data-at="down"] {
+    pointer-events: auto;
+    animation: top-sheet-in var(--sheet-comes) backwards;
+  }
+
+  .top-sheet[data-at="leaving"] {
+    transform: translateY(calc(-100% - var(--sheet-glow-room)));
+    transition: transform var(--sheet-goes);
+  }
+
+  /* The glow and the shadow a window has all round, as they fall off its
+     foot, from under its round corners down. */
+  .top-sheet::before {
+    --glow: linear-gradient(
+      to top,
+      transparent 20px,
+      color-mix(in srgb, var(--accent-glow) 7%, transparent) 40px,
+      color-mix(in srgb, var(--accent-glow) 16%, transparent) 48px,
+      color-mix(in srgb, var(--accent-glow) 31%, transparent) 56px,
+      color-mix(in srgb, var(--accent-glow) 50%, transparent) 64px
+    );
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: calc(-1 * var(--sheet-glow-room));
+    left: 0;
+    height: calc(var(--sheet-glow-room) + var(--radius-window));
+    background:
+      linear-gradient(
+        to top,
+        transparent 4px,
+        color-mix(in srgb, var(--shade-raised) 10%, transparent) 24px,
+        color-mix(in srgb, var(--shade-raised) 38%, transparent) 44px,
+        color-mix(in srgb, var(--shade-raised) 76%, transparent) 64px
+      ),
+      var(--glow);
+  }
+
+  .top-sheet-window {
+    position: relative;
     display: flex;
     flex-direction: column;
-    width: auto;
     max-height: 82dvh;
-    padding: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    /* A point past the screen on either side, so that the rim's sides fall
+       off the edges and its line runs unbroken round each corner. */
+    margin: 0 -1px;
     border-top: 0;
     border-radius: 0 0 var(--radius-window) var(--radius-window);
-    animation: top-sheet-in var(--calm) var(--ease) backwards;
-  }
-
-  /* The first one the application opens has its drawing made for the first
-     time, which holds the screen for a moment: out of sight, the page dimming
-     meanwhile to answer the finger, it stops nothing that moves. */
-  .top-sheet[data-first] {
-    animation-delay: 100ms;
-  }
-
-  /* The sheet drawn ahead of time, coming down as the real one does, so that
-     the first one somebody opens has its drawing done already: it is there to
-     be drawn, not to be seen. */
-  .top-sheet[data-unseen],
-  .top-sheet-over[data-unseen] {
-    opacity: 0.01;
-    pointer-events: none;
-  }
-
-  /* The dimming fades through every opacity there is, the faint one too. */
-  .top-sheet-over[data-unseen] {
-    animation: none;
-  }
-
-  .top-sheet[data-leaving] {
-    animation: none;
-    transform: translateY(-100%);
-    transition: transform 200ms var(--ease);
-    pointer-events: none;
+    box-shadow: none;
   }
 
   .top-sheet-over {
@@ -640,28 +822,27 @@
     inset: 0;
     z-index: 110;
     background: color-mix(in srgb, var(--surface-deep) 72%, transparent);
-    animation: sheet-dim var(--calm) var(--ease);
-    transition: opacity 200ms var(--ease);
-  }
-
-  .top-sheet-over[data-leaving] {
     opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--sheet-goes);
+    will-change: opacity;
   }
 
-  .bell-list .notes {
-    max-height: none;
-    overflow: visible;
+  .top-sheet-over[data-at] {
+    pointer-events: auto;
+  }
+
+  .top-sheet-over[data-at="down"] {
+    opacity: 1;
+    transition: opacity var(--sheet-comes);
   }
 
   .top-sheet-head {
-    position: sticky;
-    top: 0;
-    z-index: 1;
+    flex: none;
     display: flex;
     align-items: center;
     gap: 12px;
     padding: calc(var(--safe-top, 0px) + var(--modal-head-over)) 18px var(--modal-head-under) var(--gap-wide);
-    background: inherit;
   }
 
   .top-sheet-title {
@@ -672,7 +853,21 @@
     line-height: 1.25;
   }
 
-  .account-sheet > .header-menu-line {
+  .top-sheet-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .bell-list .notes {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .account-sheet .header-menu-line {
     margin: 2px 8px;
     padding: 14px 12px;
     font-size: 16px;
@@ -680,20 +875,17 @@
   }
 
   /* In the same proportion to the words as on a computer. */
-  .account-sheet > .header-menu-line > svg {
+  .account-sheet .header-menu-line > svg {
     flex: none;
     width: 18px;
     height: 18px;
   }
 
   .top-sheet-handle {
-    position: sticky;
-    bottom: 0;
     display: grid;
     place-items: center;
     flex: none;
     height: 28px;
-    background: var(--surface-raised);
     touch-action: none;
   }
 
@@ -874,80 +1066,72 @@
      end to end, of which a window shows: as wide as the dots rolled up, as
      wide as the band rolled out. Two halves of glass meeting in the middle
      had a line where they met. How far each end of the window is from its
-     side of the band is one length, `--bubble-o` below, and each thing that
-     follows the window moves by it in the same step.
+     side of the band is one length, `--bubble-o` below.
 
-     Each is transitioned on its own property rather than through that
-     length: a length transitioned on the bubble had every piece inside it
-     styled again at every frame, all of it on the thread that draws, and
-     four times the styling it now takes, measured on a slowed phone. The
-     ends of the rim now move by transform alone, which the graphics card
-     does. */
+     Everything that follows it moves by transform alone, which the graphics
+     card does, and so in one step. Opened by a path, the glass was behind its
+     own line for the whole of the way: the page moves the one and the graphics
+     card the other, an image or three apart. */
   .browse-piece.music-tabs {
     --bubble-o: calc(50vw - 40px);
   }
 
+  /* The box that cuts the glass is its right end, and the left end is the
+     glass's own, as in the bar. Here the box moves as well, the glass in it
+     by twice as much the other way. */
   .music-tabs-glass {
     position: absolute;
     inset: -1px;
-    border-width: 0;
-    box-shadow: none;
-    clip-path: inset(0 var(--bubble-o) round var(--radius-pill));
+    overflow: hidden;
+    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
     pointer-events: none;
-    transition: clip-path 200ms var(--ease);
+    transform: translateX(calc(var(--bubble-o) * -1));
+    transition: transform 200ms var(--ease);
+    will-change: transform;
+  }
+
+  .music-tabs-glass-run {
+    position: absolute;
+    inset: 0;
+    border-width: 0;
+    border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+    box-shadow: none;
+    transform: translateX(calc(var(--bubble-o) * 2));
+    transition:
+      transform 200ms var(--ease),
+      backdrop-filter var(--frosts);
   }
 
   .music-tabs[data-unrolled="yes"] .music-tabs-glass {
-    clip-path: inset(0 0 round var(--radius-pill));
-    transition: clip-path 340ms var(--ease);
+    transform: none;
+    transition: transform 340ms var(--ease);
   }
 
-  /* Its line and its glow, drawn over it as the bar's are: one piece for
-     each end, which moves with it and runs on well past the middle, the two
-     blended across a few pixels there and added. The middle is where they
-     meet whatever the window, and it is always the straight part. */
+  .music-tabs[data-unrolled="yes"] .music-tabs-glass-run {
+    transform: none;
+    transition:
+      transform 340ms var(--ease),
+      backdrop-filter var(--frosts);
+  }
+
+  /* Its line and its glow, drawn over it as the bar's are, one piece for each
+     end, which moves with it. They meet in the middle, always on the straight
+     part whatever the window. */
   .music-tabs-rim {
-    position: absolute;
-    inset: calc(-1px - var(--glass-glow-room));
-    isolation: isolate;
-    pointer-events: none;
-  }
-
-  .music-tabs-rim > span {
-    position: absolute;
-    inset: 0;
-    mix-blend-mode: plus-lighter;
+    --rims-meet: 50%;
   }
 
   .music-tabs-rim .glass-rim {
-    position: absolute;
-    top: var(--glass-glow-room);
-    bottom: var(--glass-glow-room);
-    width: calc(50% + var(--glass-glow-room));
+    width: calc(100% + var(--glass-glow-room));
+    transition: transform 200ms var(--ease);
   }
 
-  .music-tabs-rim-start {
-    mask-image: linear-gradient(to right, #000 calc(50% - 4px), transparent calc(50% + 4px));
-  }
-
-  .music-tabs-rim-start > .glass-rim {
-    left: var(--glass-glow-room);
-    border-right-width: 0;
-    border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  .music-tabs-rim > .rims-start > .glass-rim {
     transform: translateX(var(--bubble-o));
-    transition: transform 200ms var(--ease);
   }
 
-  .music-tabs-rim-end {
-    mask-image: linear-gradient(to right, transparent calc(50% - 4px), #000 calc(50% + 4px));
-  }
-
-  .music-tabs-rim-end > .glass-rim {
-    right: var(--glass-glow-room);
-    border-left-width: 0;
-    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  .music-tabs-rim > .rims-end > .glass-rim {
     transform: translateX(calc(var(--bubble-o) * -1));
-    transition: transform 200ms var(--ease);
   }
 
   .music-tabs[data-unrolled="yes"] .music-tabs-rim .glass-rim {
@@ -955,13 +1139,9 @@
     transition: transform 340ms var(--ease);
   }
 
-  /* On layers of their own for good, as the rim of the bar at the top is:
-     promoted only as they start to move, they were drawn again at every step
+  /* On layers of their own for good, as what slides in the bar at the top is:
+     promoted only as they start to fade, they were drawn again at every step
      of the way. */
-  .music-tabs-rim .glass-rim {
-    will-change: transform;
-  }
-
   .music-tabs-track,
   .music-bubble {
     will-change: opacity;
@@ -1105,24 +1285,35 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .top-sheet,
-  .top-sheet-over {
+@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
+  .top-sheet[data-at] {
     animation: none;
+    transition: none;
+  }
+
+  .top-sheet-over {
+    transition: none;
   }
 }
 
 @media (max-width: 600px) and (prefers-reduced-motion: reduce) {
   .header-buttons,
   .header-side[data-folded] .header-buttons,
+  .header-buttons-track,
+  .header-buttons[data-searching] > .header-buttons-track,
+  .search,
+  .search.search-open,
   .header-start,
   .header-glass-run,
-  .header-rim-run > .glass-rim {
+  .header-rim,
+  .header-rim > .rims-start > .glass-rim,
+  .header-account,
+  .header-icon.header-fold {
     transition: none;
   }
 
-  .music-tabs-glass,
-  .music-tabs[data-unrolled="yes"] .music-tabs-glass,
+  .music-tabs :is(.music-tabs-glass, .music-tabs-glass-run),
+  .music-tabs[data-unrolled="yes"] :is(.music-tabs-glass, .music-tabs-glass-run),
   .music-tabs-rim .glass-rim,
   .music-tabs[data-unrolled="yes"] .music-tabs-rim .glass-rim {
     transition: none;

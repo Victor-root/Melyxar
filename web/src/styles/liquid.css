@@ -125,20 +125,20 @@
   backdrop-filter: blur(var(--glass-blur-dense)) saturate(1.5);
 }
 
-/* The page behind a window stays to be seen through it. It dims by its colour
-   rather than by fading as a whole: while a box fades, the glass in it sees
-   nothing past it. */
+/* The page behind a window stays to be seen through it. */
 :root[data-liquid="everywhere"] :is(.modal-over, .sheet-over, .top-sheet-over) {
   --liquid-dim: color-mix(in srgb, var(--surface-deep) 45%, transparent);
   background: var(--liquid-dim);
 }
 
-:root[data-liquid="everywhere"] :is(.sheet-over, .top-sheet-over:not([data-unseen])) {
+/* Round a sheet, it dims by its colour rather than by fading as a whole:
+   while a box fades, the glass in it sees nothing past it. */
+:root[data-liquid="everywhere"] .sheet-over {
   animation-name: liquid-dim;
   transition: background var(--calm) var(--ease);
 }
 
-:root[data-liquid="everywhere"] :is(.sheet-over, .top-sheet-over)[data-leaving] {
+:root[data-liquid="everywhere"] .sheet-over[data-leaving] {
   opacity: 1;
   background: transparent;
 }
@@ -162,6 +162,16 @@
 :root[data-liquid][data-bar-away] .music-tabs[data-unrolled="no"] [data-glass="clear"] {
   backdrop-filter: none;
   transition: backdrop-filter 0s linear var(--calm);
+}
+
+/* And under a sheet let down from the top, as the plain blur is, with the
+   music player at the foot of the screen. Said of them by their own names
+   alone: told by the glass they are made of, every piece of it in the page was
+   drawn again as the sheet set off. */
+:root[data-liquid][data-under-a-sheet]
+  :is(.header-start, .header-glass-run, .music-tabs-glass-run, .music-bar-dock) {
+  backdrop-filter: none;
+  transition: none;
 }
 
 .glass-filters {
@@ -239,8 +249,10 @@
 
   /* The glass itself changes width here: bent at both its ends, it can not be
      slid out from under a window as the frosted one is. */
-  :root[data-liquid] .header-glass {
+  :root[data-liquid] .header-glass,
+  :root[data-liquid] .music-tabs[data-unrolled] .music-tabs-glass {
     overflow: visible;
+    transform: none;
   }
 
   :root[data-liquid] .header-glass-run {
@@ -256,47 +268,54 @@
     transform: none;
   }
 
-  :root[data-liquid] :is(.header-account, .header-icon.header-fold) {
-    transition: opacity 200ms var(--ease);
-  }
-
-  /* The tabs roll out over the whole bar, and clear glass would show it
-     through them: it gives way meanwhile. */
-  :root[data-liquid][data-tabs-out] :is(.header-start, .header-glass-run, .header-side > :not(.header-glass, .header-rim)) {
-    opacity: 0;
-  }
-
-  :root[data-liquid] .music-tabs-glass {
-    right: calc(var(--bubble-o) - 1px);
-    left: calc(var(--bubble-o) - 1px);
+  :root[data-liquid] .music-tabs-glass-run {
+    right: var(--bubble-o);
+    left: var(--bubble-o);
     border-radius: var(--radius-pill);
-    clip-path: none;
+    transform: none;
+    will-change: auto;
     transition:
       left 200ms var(--ease),
       right 200ms var(--ease);
   }
 
-  :root[data-liquid] .music-tabs[data-unrolled="yes"] .music-tabs-glass {
-    right: -1px;
-    left: -1px;
-    clip-path: none;
+  :root[data-liquid] .music-tabs[data-unrolled="yes"] .music-tabs-glass-run {
+    right: 0;
+    left: 0;
     transition:
       left 340ms var(--ease),
       right 340ms var(--ease);
   }
 }
 
-/* The head and the foot of a sheet let down from the top stay as its lines
-   go by: they blur them, being on the same glass. */
-@media (max-width: 600px) {
-  :root[data-liquid="everywhere"] :is(.top-sheet-head, .top-sheet-handle) {
-    background: none;
-    backdrop-filter: blur(var(--glass-blur-dense));
-  }
+/* A sheet let down from the top is clear on its way, and frosts over once it
+   has come to rest: nearly as large as the screen, it took a phone two or three
+   images to blur the page behind it once. Not bent at its edges, since what
+   tells a bend is a picture, which cannot come in little by little. */
+:root[data-liquid="everywhere"] .top-sheet > .top-sheet-window {
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+:root[data-liquid="everywhere"] .top-sheet[data-at-rest] > .top-sheet-window {
+  backdrop-filter: blur(var(--glass-blur-dense)) saturate(1.5);
+  transition: backdrop-filter 200ms linear;
+}
+
+/* A box that may fade leaves the glass in it nothing of the page to blur. */
+:root[data-liquid="everywhere"] .top-sheet:is([data-at-rest], [data-at="leaving"]) {
+  will-change: transform;
+}
+
+/* Its shadow, which would be seen through it, from its foot down only, and no
+   light of the accent round glass. */
+:root[data-liquid="everywhere"] .top-sheet::before {
+  --glow: none;
+  height: var(--sheet-glow-room);
 }
 
 @media (max-width: 600px) and (prefers-reduced-motion: reduce) {
-  :root[data-liquid] :is(.header-glass-run, .music-tabs-glass) {
+  :root[data-liquid] :is(.header-glass-run, .music-tabs-glass-run) {
     transition: none;
   }
 }

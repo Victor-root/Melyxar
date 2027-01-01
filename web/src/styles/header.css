@@ -510,6 +510,12 @@
   border-left-color: var(--border);
 }
 
+/* The name of it is said where there is room for it, and its icon where there
+   is not. */
+.search-scope > .header-link > svg:not(:last-child) {
+  display: none;
+}
+
 .search-scope > .header-link {
   height: 100%;
   max-width: 0;
@@ -767,6 +773,8 @@
   display: flex;
   flex-direction: column;
   padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* What plays on another device of the account (remote/elsewhere.tsx): the

@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Rims } from "./rims";
 
 /** How long the bubble takes to roll out, as the stylesheet draws it. */
 export const UNROLL_MS = 340;
@@ -75,15 +76,10 @@ export function BubbleParts({
 }) {
   return (
     <>
-      <span className="glass-slice music-tabs-glass" aria-hidden="true" />
-      <span className="music-tabs-rim" aria-hidden="true">
-        <span className="music-tabs-rim-start">
-          <span className="glass-rim" />
-        </span>
-        <span className="music-tabs-rim-end">
-          <span className="glass-rim" />
-        </span>
+      <span className="music-tabs-glass" aria-hidden="true">
+        <span className="glass-slice music-tabs-glass-run" />
       </span>
+      <Rims className="music-tabs-rim" />
       <button
         type="button"
         className="music-bubble"

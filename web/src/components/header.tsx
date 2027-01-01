@@ -43,8 +43,9 @@ import { useAccount } from "../account";
 import { Bell, BellLine } from "../notifications/bell";
 import { useRequests } from "../requests/store";
 import { Dropdown } from "./dropdown";
+import { useDrawnFirst, useMadeReady } from "./made-ready";
+import { Rims } from "./rims";
 import { LinkDialog } from "../pages/link";
-import { TopSheetHandle, TopSheetHead } from "./top-sheet";
 import { KINDS, nameOfKind } from "../libraries";
 import { useBranding } from "../player/logo";
 import { offeredButtons } from "../buttons";
@@ -88,6 +89,16 @@ import { RemoteButton } from "../remote/remote";
 
 /** How long the buttons of the bar stay unfolded once nobody has touched it. */
 const FOLDS_AFTER_MS = 3000;
+
+/** How long the field takes to come out of its magnifier and to go back into
+ *  it, as the stylesheet draws it. */
+const FIELD_MOVES_MS = 240;
+
+/** An Android device holds the page still while its keyboard sets off or goes,
+ *  for up to half a second, and the field stood halfway meanwhile: there the
+ *  keyboard waits for the field. Not elsewhere, since an iPhone brings its
+ *  keyboard up for the press itself or not at all. */
+const KEYBOARD_WAITS = /Android/.test(navigator.userAgent);
 
 /**
  * The two keys that reach the search field, written the way this machine
@@ -225,6 +236,17 @@ export function Header({
      there: moved into the menu, the field is not drawn at all until then. */
   const reaching = useRef(false);
   const searchForm = useRef<HTMLFormElement>(null);
+  /* What the keyboard is waiting to be told, once the field has moved. */
+  const keyboardWaits = useRef(0);
+  const onceTheFieldHasMoved = (then: () => void) => {
+    window.clearTimeout(keyboardWaits.current);
+    if (KEYBOARD_WAITS) {
+      keyboardWaits.current = window.setTimeout(then, FIELD_MOVES_MS);
+    } else {
+      then();
+    }
+  };
+  const [fieldReady, makeFieldReady, onceFieldReady] = useMadeReady();
   const { jobs } = useRunning();
   const { account, leave } = useAccount();
   const administrator = account?.is_administrator === true;
@@ -233,8 +255,10 @@ export function Header({
   const start = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLDivElement>(null);
   /* Whether the buttons of the bar are put away behind the arrow beside the
-     account, which a phone offers and nothing wider draws. */
-  const [folded, setFolded] = useState(true);
+     account, which a phone offers and nothing wider draws. Not to begin with
+     when the field is out among them. */
+  const [folded, setFolded] = useState(!looking);
+  const [buttonsReady, makeButtonsReady, onceButtonsReady] = useMadeReady();
 
   /* Unfolded, the buttons put themselves away again after a few seconds of
      nobody touching the bar, unless one of its lists or its field is open. */
@@ -359,13 +383,14 @@ export function Header({
 
   function openSearch() {
     reaching.current = true;
+    setFolded(false);
     setLooking(true);
   }
 
   useLayoutEffect(() => {
     if (looking && reaching.current) {
       reaching.current = false;
-      field.current?.focus();
+      onceTheFieldHasMoved(() => field.current?.focus());
     }
   }, [looking]);
 
@@ -411,8 +436,8 @@ export function Header({
       ask();
       return;
     }
-    field.current?.blur();
     setLooking(false);
+    onceTheFieldHasMoved(() => field.current?.blur());
   };
 
   /* Folded away again only when it is empty and nobody is in it any more. A
@@ -501,6 +526,8 @@ export function Header({
   }, looking && !parameters.has("search"));
   useBackClosesIt(() => setQuickDismissed(true), quickOpen);
 
+  useDrawnFirst(quickPanel, quickOpen);
+
   /* Measured against the bar rather than against the field: the field grows
      while somebody watches, and a panel chasing that growth would jump under
      them. The bar it hangs from is fixed to the window, so a page scrolled
@@ -511,14 +538,16 @@ export function Header({
     }
     const place = () => {
       const it = searchForm.current?.getBoundingClientRect();
-      if (it) {
-        setQuickUnder({ top: it.bottom + 8, left: it.left });
+      const bar = side.current?.getBoundingClientRect();
+      if (it && bar) {
+        /* As wide as the bar on a phone, and so under the whole of it. */
+        setQuickUnder({ top: it.bottom + 8, left: onAPhone ? bar.left : it.left });
       }
     };
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [quickOpen]);
+  }, [quickOpen, onAPhone]);
 
   useEffect(() => {
     if (!quickOpen) {
@@ -591,6 +620,97 @@ export function Header({
     );
   };
 
+  /* On a phone the field slides out of its magnifier, wherever that one
+     stands in the run of the buttons, and back into it. */
+  const comesOutFrom = (magnifier: HTMLElement) => {
+    const form = searchForm.current!;
+    const from = magnifier.getBoundingClientRect().left - form.parentElement!.getBoundingClientRect().left;
+    form.style.setProperty("--search-from", `${from}px`);
+  };
+
+  /* Among the buttons of the bar where there is room for it to grow there, and
+     over the whole run of them on a phone. */
+  const searchField = (
+    <form
+      ref={searchForm}
+      className={`search${looking ? " search-open" : ""}`}
+      data-ready={fieldReady || undefined}
+      role="search"
+      onSubmit={look}
+      onBlur={letGo}
+      /* The cursor stays in the field whatever else of it is pressed, and a
+         phone's keyboard with it: sent away by the list of the scope, it held
+         the page still halfway through the list coming out. */
+      onMouseDown={(event) => {
+        if (event.target !== field.current) {
+          event.preventDefault();
+        }
+      }}
+    >
+      {/* Where the field comes out of, and where it goes back into.
+          The two keys that reach it are said here rather than on a
+          badge inside it: there is no inside to put one in until it
+          is already open. */}
+      <button
+        type="button"
+        className="header-icon search-glass"
+        onClick={magnifier}
+        title={`${t("nav.search")} (${theShortcut()})`}
+        aria-label={t("nav.search")}
+        aria-expanded={looking}
+      >
+        <SearchIcon size={22} />
+      </button>
+      <input
+        ref={field}
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        /* The escape key steps out of the field, and the fold above
+           decides from there: empty, it goes back into its magnifier;
+           with words still in it, it stays out with them. The browser
+           would otherwise empty a field of this kind on that key and
+           leave it standing open over nothing, which is neither of
+           those two answers. */
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        placeholder={t(
+          area === "admin"
+            ? "search.placeholder_admin"
+            : area === "settings"
+              ? "search.placeholder_settings"
+              : "search.placeholder",
+        )}
+        aria-label={t("nav.search")}
+        /* Out of the way of the tab key while it is folded away: a
+           field nobody can see is not a stop on the way round. */
+        tabIndex={looking ? undefined : -1}
+      />
+      {/* The scope, next to the words rather than on the page of
+          results: it narrows what is being asked, so it belongs where
+          the asking happens. */}
+      <Scope
+        categories={categories}
+        administrator={administrator}
+        scope={scope}
+        onChoose={(chosen) => {
+          setScope(chosen);
+          // Narrowed, the question is still to be asked: back to the words.
+          field.current?.focus();
+        }}
+        reachable={looking}
+      />
+    </form>
+  );
+
+  const face = (
+    <Face className="avatar" avatar={account?.avatar ?? null} picture={account?.face_picture ?? null} />
+  );
+
   return (
     <StepsAside
       scrolling={scrolling}
@@ -626,25 +746,23 @@ export function Header({
             Three of them read as three decisions about what goes with what,
             and there is only one: this end is what you press, the other is
             where you are. */}
-        <div className="header-piece header-side" ref={side} data-folded={folded || undefined}>
+        <div
+          className="header-piece header-side"
+          ref={side}
+          data-folded={folded || undefined}
+          data-ready={buttonsReady || undefined}
+        >
           {/* The buttons of the bar in one box, which on a phone is pulled
               sideways when they are more than the width allows. Everywhere
               else it takes no room of its own. */}
           <span className="header-glass" aria-hidden="true">
             <span className="glass-slice header-glass-run" />
           </span>
-          <span className="header-rim" aria-hidden="true">
-            <span className="header-rim-run">
-              <span className="glass-rim" />
-            </span>
-            <span className="header-rim-end">
-              <span className="glass-rim" />
-            </span>
-          </span>
+          <Rims className="header-rim" />
           {/* What plays on another device of the account, as the television
               shows its song; not yet on a phone, which has no room for it. */}
           {!onAPhone && <PlayingElsewhere />}
-          <div className="header-buttons">
+          <div className="header-buttons" data-searching={(onAPhone && looking) || undefined}>
             <div className="header-buttons-track">
           {/* Everything anybody can press, one icon each, in the order this
               account put them; those it moved into its menu are drawn there
@@ -653,79 +771,29 @@ export function Header({
               under said nothing anybody needed to read twice. */}
           {offered.map((button) => {
             if (button === "search") {
-              /* Moved into the menu, the field still comes out here once
-                 asked for, and goes back into the menu once let go. */
-              return (
-                (!inTheMenu(button) || looking) && (
-                  <form
-                    ref={searchForm}
-                    key={button}
-                    className={`search${looking ? " search-open" : ""}`}
-                    role="search"
-                    onSubmit={look}
-                    onBlur={letGo}
-                  >
-                    {/* Where the field comes out of, and where it goes back into.
-                        The two keys that reach it are said here rather than on a
-                        badge inside it: there is no inside to put one in until it
-                        is already open. */}
+              if (onAPhone) {
+                return (
+                  !inTheMenu(button) && (
                     <button
+                      key={button}
                       type="button"
-                      className="header-icon search-glass"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={magnifier}
-                      title={`${t("nav.search")} (${theShortcut()})`}
+                      className="header-icon"
+                      onPointerDown={(event) => {
+                        comesOutFrom(event.currentTarget);
+                        makeFieldReady();
+                      }}
+                      onClick={() => onceFieldReady(openSearch)}
                       aria-label={t("nav.search")}
                       aria-expanded={looking}
                     >
                       <SearchIcon size={22} />
                     </button>
-                    <input
-                      ref={field}
-                      type="search"
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                      /* The escape key steps out of the field, and the fold above
-                         decides from there: empty, it goes back into its magnifier;
-                         with words still in it, it stays out with them. The browser
-                         would otherwise empty a field of this kind on that key and
-                         leave it standing open over nothing, which is neither of
-                         those two answers. */
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") {
-                          event.preventDefault();
-                          event.currentTarget.blur();
-                        }
-                      }}
-                      placeholder={t(
-                        area === "admin"
-                          ? "search.placeholder_admin"
-                          : area === "settings"
-                            ? "search.placeholder_settings"
-                            : "search.placeholder",
-                      )}
-                      aria-label={t("nav.search")}
-                      /* Out of the way of the tab key while it is folded away: a
-                         field nobody can see is not a stop on the way round. */
-                      tabIndex={looking ? undefined : -1}
-                    />
-                    {/* The scope, next to the words rather than on the page of
-                        results: it narrows what is being asked, so it belongs where
-                        the asking happens. */}
-                    <Scope
-                      categories={categories}
-                      administrator={administrator}
-                      scope={scope}
-                      onChoose={(chosen) => {
-                        setScope(chosen);
-                        // Narrowed, the question is still to be asked: back to the words.
-                        field.current?.focus();
-                      }}
-                      reachable={looking}
-                    />
-                  </form>
-                )
-              );
+                  )
+                );
+              }
+              /* Moved into the menu, the field still comes out here once
+                 asked for, and goes back into the menu once let go. */
+              return (!inTheMenu(button) || looking) && <Fragment key={button}>{searchField}</Fragment>;
             }
             if (inTheMenu(button)) {
               return null;
@@ -742,6 +810,7 @@ export function Header({
             return <Place key={button} place={button} inTheMenu={false} />;
           })}
             </div>
+            {onAPhone && searchField}
           </div>
 
           {/* The few results the field offers on its own, drawn at the end of
@@ -818,34 +887,34 @@ export function Header({
             className="header-icon header-fold"
             aria-label={t(folded ? "nav.bar_show" : "nav.bar_hide")}
             aria-expanded={!folded}
-            onClick={() => setFolded((was) => !was)}
+            onPointerDown={folded ? makeButtonsReady : undefined}
+            onClick={() => {
+              if (folded) {
+                onceButtonsReady(() => setFolded(false));
+                return;
+              }
+              /* Put away with the bar, the field is not what it comes back to. */
+              if (onAPhone) {
+                setLooking(false);
+              }
+              setFolded(true);
+            }}
           >
             {folded ? <ChevronLeftIcon size={20} /> : <ChevronRightIcon size={20} />}
           </button>
 
           <Dropdown
             className="header-account"
-            listClassName="top-sheet account-sheet"
-            placed={!onAPhone}
+            listClassName={onAPhone ? "account-sheet" : undefined}
+            sheet={onAPhone ? { title: account?.name ?? t("nav.account"), before: face } : undefined}
             reachable
             label={
               <>
-                <Face
-                  className="avatar"
-                  avatar={account?.avatar ?? null}
-                  picture={account?.face_picture ?? null}
-                />
+                {face}
                 <span className="header-who">{account?.name ?? t("nav.account")}</span>
               </>
             }
           >
-            <TopSheetHead title={account?.name ?? t("nav.account")}>
-              <Face
-                className="avatar"
-                avatar={account?.avatar ?? null}
-                picture={account?.face_picture ?? null}
-              />
-            </TopSheetHead>
             {/* What is not on the bar, in the same order as the bar, and
                 leaving last whatever was chosen. */}
             {offered.filter(inTheMenu).map((button) =>
@@ -888,7 +957,6 @@ export function Header({
               <LeaveIcon size={16} />
               {t("nav.sign_out")}
             </button>
-            <TopSheetHandle />
           </Dropdown>
           {linking && <LinkDialog onClose={() => setLinking(false)} />}
         </div>
@@ -974,7 +1042,16 @@ function Scope({
   };
 
   return (
-    <Dropdown className="search-scope" label={named(scope)} reachable={reachable}>
+    <Dropdown
+      className="search-scope"
+      label={
+        <>
+          <ScopeIcon scope={scope} categories={categories} />
+          <span className="search-scope-name">{named(scope)}</span>
+        </>
+      }
+      reachable={reachable}
+    >
       <ScopeLine value="" scope={scope} onChoose={onChoose}>
         {t("search.everywhere")}
       </ScopeLine>
@@ -1012,6 +1089,19 @@ function Scope({
       )}
     </Dropdown>
   );
+}
+
+/** What the search is narrowed to in one icon, for a phone, whose bar has no
+ *  room for its name; nothing when it looks everywhere. */
+function ScopeIcon({ scope, categories }: { scope: string; categories: Category[] }) {
+  const area = areaOf(scope);
+  if (area) {
+    return area === "admin" ? <DashboardIcon size={16} /> : <GearIcon size={16} />;
+  }
+  const narrowed = categories.find(
+    ({ kind, libraries }) => scope === `kind:${kind}` || libraries.some((it) => scope === `library:${it.id}`),
+  );
+  return narrowed ? <KindIcon kind={narrowed.kind} size={16} /> : null;
 }
 
 /**

@@ -10,6 +10,7 @@
    out. One look for all of them, so a list is recognised wherever it
    opens. */
 .header-menu-list,
+.top-sheet-window,
 .quick-search,
 .colour-picker,
 .player-menu,
@@ -27,11 +28,10 @@
   animation: header-menu-arrive var(--quick) var(--ease) both;
 }
 
-/* The scope's own list clears the piece it is dropped from rather than the
-   field inside it: the field stands shorter than the glass around it, and a
-   list hung off the field alone comes out through the glass. */
-.search-scope .header-menu-list {
-  top: calc(100% + 12px);
+/* Being drawn, before it comes in (see made-ready.ts). */
+:is(.header-menu-list, .quick-search)[data-unseen] {
+  opacity: 0.004;
+  animation: none;
 }
 
 @keyframes header-menu-arrive {

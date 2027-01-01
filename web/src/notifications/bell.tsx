@@ -2,7 +2,6 @@ import { Link, NavLink } from "react-router-dom";
 import { BellIcon, TickIcon } from "../icons";
 import { PHONE, useMediaQuery } from "../media-query";
 import { Dropdown } from "../components/dropdown";
-import { TopSheetHandle, TopSheetHead } from "../components/top-sheet";
 import { sayPoint } from "../pages/admin/activity";
 import { JobCard } from "../pages/admin/tasks";
 import { useRunning } from "../running";
@@ -65,8 +64,8 @@ export function Bell({ administrator }: { administrator: boolean }) {
     <Dropdown
       className="header-bell"
       icon={t("nav.notifications")}
-      listClassName="bell-list top-sheet"
-      placed={!onAPhone}
+      listClassName="bell-list"
+      sheet={onAPhone ? { title: t("nav.notifications") } : undefined}
       /* Looked at, so read: what was new is told by the count that goes, and
          any of them can be put back as unread. */
       onOpen={() => {
@@ -81,7 +80,6 @@ export function Bell({ administrator }: { administrator: boolean }) {
         </>
       }
     >
-      <TopSheetHead title={t("nav.notifications")} />
       {/* The work the server is doing, each piece as a notification of its own
           with its bar, which fills in as the work does. Only for an
           administrator, who is the one it concerns. */}
@@ -144,7 +142,6 @@ export function Bell({ administrator }: { administrator: boolean }) {
       <Link to="/notifications" className="bell-all">
         {t("notes.see_all")}
       </Link>
-      <TopSheetHandle />
     </Dropdown>
   );
 }

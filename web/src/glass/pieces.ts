@@ -8,7 +8,7 @@
 
 /** Clear, for what the page passes behind: the bar at the top, what is done
  *  with chosen cards, the music player. */
-const CLEAR_AT_THE_TOP = [".header-piece", ".header-glass-run", ".music-tabs-glass"];
+const CLEAR_AT_THE_TOP = [".header-piece", ".header-glass-run", ".music-tabs-glass-run"];
 const CLEAR = [...CLEAR_AT_THE_TOP, ".selection-bar", ".music-bar-dock"];
 
 /** The same to the eye, for what only ever has the painting of the page behind
@@ -20,6 +20,7 @@ const DENSE = [
   ".modal",
   ".sheet",
   ".header-menu-list",
+  ".top-sheet-window",
   ".quick-search",
   ".colour-picker",
   ".toast",
